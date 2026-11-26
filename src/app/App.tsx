@@ -1,0 +1,426 @@
+import { MouseBattery } from "@/components/controls/MouseBattery";
+import { isMayaX } from "@/services/hardware/maya";
+import { MouseSettings } from "@/components/controls/MouseSettings";
+import { KeyboardSettings } from "@/components/controls/KeyboardSettings";
+import { AudioCheck } from "@/components/controls/AudioCheck";
+import { DeviceDetails } from "@/components/controls/DeviceDetails";
+import { PixelText } from "@/components/PixelText";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { PersistentDevices } from "@/components/PersistentDevices";
+import {
+  AnimatePresence,
+  motion,
+  MotionConfig,
+  useReducedMotion,
+} from "motion/react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  ChevronRight,
+  LoaderCircle,
+  RotateCcw,
+} from "lucide-react";
+import { DeviceChoice, choices } from "@/components/DeviceChoice";
+import { type DeviceKind } from "@/components/DeviceSculpture";
+import { useDevices } from "@/stores/devices";
+import { canConnectHid, subscribeToDevices } from "@/services/browser";
+import type { Device } from "@/types/device";
+export function matchesKind(device: Device, kind: DeviceKind) {
+  return kind === "headphones"
+    ? ["headset", "audio_output"].includes(device.category)
+    : device.category === kind;
+}
+function DeviceSelection({
+  kind,
+  onBack,
+}: {
+  kind: DeviceKind;
+  onBack: () => void;
+}) {
+  const {
+    devices,
+    integrations,
+    busy,
+    error,
+    selectedId,
+    select,
+    connect,
+    refresh,
+  } = useDevices();
+  const reduce = useReducedMotion();
+  const choice = choices.find((c) => c.kind === kind)!;
+  const exact = devices.filter((d) => matchesKind(d, kind));
+  const others =
+    kind === "headphones"
+      ? []
+      : devices.filter((d) => d.source === "webhid" && d.category === "other");
+  const visible = [...exact, ...others];
+  const selected = visible.find((d) => d.id === selectedId);
+  const integration = integrations.find(
+    (i) => i.id === (kind === "headphones" ? "audio" : "webhid"),
+  );
+  return (
+    <motion.section
+      className={`selection-view selection-${kind}`}
+      aria-label={`${choice.label} selection`}
+      initial={false}
+      animate={{ opacity: 1, y: 0 }}
+      exit={reduce ? { opacity: 0 } : { opacity: 0, y: -14 }}
+      transition={{ duration: 0 }}
+    >
+      <button
+        className="back-button"
+        onClick={onBack}
+        // Move focus only after in-app navigation; a direct link keeps the
+        // page's natural focus start instead of showing a stray focus ring.
+        autoFocus={document.documentElement.classList.contains("has-navigated")}
+      >
+        <ArrowLeft size={16} />
+        All devices<span>ESC</span>
+      </button>
+      <div className="selection-body">
+        <div
+          className="selected-art configuration-model-slot"
+          aria-label="Interactive device presentation"
+        />
+        <motion.div
+          className="selection-content"
+          initial={reduce ? false : { clipPath: "inset(0 100% 0 0)", x: 24 }}
+          animate={{ clipPath: "inset(0 0% 0 0)", x: 0 }}
+          transition={{
+            duration: reduce ? 0 : 0.6,
+            delay: reduce ? 0 : 0.18,
+            ease: [0.22, 1, 0.36, 1],
+          }}
+        >
+          <span className="selection-eyebrow">
+            BROKE / DEVICE CONTROL · B-{choice.number}
+          </span>
+          <h1>
+            <PixelText text={choice.label + "."} />
+          </h1>
+          <p className="selection-description">
+            {kind === "headphones"
+              ? "Choose an audio output available to this browser."
+              : "Choose your device. Keep everything else simple."}
+          </p>
+          <div className="device-picker" aria-busy={busy}>
+            <div className="picker-heading">
+              <span>{busy ? "Looking for devices…" : "Available devices"}</span>
+              <button
+                className="refresh-button"
+                aria-label="Refresh devices"
+                title="Refresh devices"
+                onClick={refresh}
+                disabled={busy}
+              >
+                <RotateCcw size={14} className={busy ? "spin" : ""} />
+              </button>
+            </div>
+            {visible.length > 0 ? (
+              <div className="available-list">
+                {visible.map((device) => (
+                  <button
+                    className="available-device"
+                    key={device.id}
+                    onClick={() => select(device.id)}
+                    aria-pressed={selectedId === device.id}
+                  >
+                    <span className="device-indicator" />
+                    <span>
+                      <strong>{device.name}</strong>
+                      <small>
+                        {device.category === "audio_output"
+                          ? "Browser audio output"
+                          : device.category === "other"
+                            ? "HID device · type not reported"
+                            : "Permitted HID device"}
+                      </small>
+                    </span>
+                    {selectedId === device.id ? (
+                      <Check size={17} />
+                    ) : (
+                      <ChevronRight size={17} />
+                    )}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="picker-empty">
+                <span className="empty-orbit" aria-hidden="true" />
+                <p>{busy ? "One moment." : "No available devices yet."}</p>
+              </div>
+            )}
+          </div>
+          {error && (
+            <p className="selection-error" role="alert">
+              {error}
+            </p>
+          )}
+          {selected ? (
+            <p className="selection-confirmation" role="status">
+              <Check size={14} />
+              <span>
+                {kind === "keyboard" || (kind === "mouse" && isMayaX(selected))
+                  ? "Selected in BROKE. See configuration status below."
+                  : "Selected in BROKE. Device settings are unchanged."}
+              </span>
+            </p>
+          ) : null}
+          {kind === "mouse" &&
+            selected &&
+            selected.vendorId !== null &&
+            selected.productId !== null &&
+            isMayaX({
+              vendorId: selected.vendorId,
+              productId: selected.productId,
+            }) && <MouseBattery key={selected.id} device={selected} />}
+          {kind === "mouse" && <MouseSettings />}
+          {selected && kind === "keyboard" && (
+            <KeyboardSettings key={selected.id} device={selected} />
+          )}
+          {selected && (
+            <DeviceDetails
+              device={selected}
+              showCapabilities={kind !== "keyboard"}
+            />
+          )}
+          {kind !== "headphones" && (
+            <button
+              className="connect-button"
+              disabled={busy || !canConnectHid()}
+              onClick={connect}
+            >
+              {busy ? <LoaderCircle size={16} className="spin" /> : null}Choose
+              in browser
+              <ArrowRight size={16} />
+            </button>
+          )}
+          <p className="permission-note">
+            {kind === "headphones"
+              ? "The browser may hide output names. Selecting here does not change your system audio."
+              : !canConnectHid()
+                ? "Device access needs a browser with WebHID, such as desktop Chrome or Edge."
+                : "Your browser asks before sharing a device. Some standard mice and keyboards are protected."}
+          </p>
+          {kind === "headphones" && <AudioCheck />}
+          {integration?.state === "unavailable" && (
+            <p className="provider-note">{integration.message}</p>
+          )}
+        </motion.div>
+      </div>
+    </motion.section>
+  );
+}
+export function App() {
+  const fromHash = () => {
+    const value = location.hash.slice(1);
+    return (
+      ["headphones", "mouse", "keyboard"].includes(value) ? value : null
+    ) as DeviceKind | null;
+  };
+  const [kind, updateKind] = useState<DeviceKind | null>(fromHash);
+  const setKind = (value: DeviceKind | null) => {
+    document.documentElement.classList.add("has-navigated");
+    history.pushState(
+      null,
+      "",
+      value ? `#${value}` : location.pathname + location.search,
+    );
+    updateKind(value);
+  };
+  useEffect(() => {
+    const sync = () => updateKind(fromHash());
+    window.addEventListener("popstate", sync);
+    return () => window.removeEventListener("popstate", sync);
+  }, []);
+  const restoreFocus = useRef<DeviceKind | null>(null);
+  const reduce = useReducedMotion();
+  const refresh = useDevices((s) => s.refresh);
+  useEffect(() => {
+    if (reduce) return;
+    const echo = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || document.hidden) return;
+      document
+        .querySelectorAll<HTMLElement>(".keycap")
+        .forEach((key, index) => {
+          key.getAnimations().forEach((a) => a.cancel());
+          key.animate(
+            [
+              { transform: "translateY(0)" },
+              { transform: "translateY(-3px)", offset: 0.4 },
+              { transform: "translateY(0)" },
+            ],
+            { duration: 280, delay: (index % 12) * 12, easing: "ease-out" },
+          );
+        });
+    };
+    window.addEventListener("keydown", echo);
+    return () => window.removeEventListener("keydown", echo);
+  }, [reduce]);
+  const back = () => {
+    restoreFocus.current = kind;
+    setKind(null);
+  };
+  useEffect(() => {
+    document.title = "BROKE — Choose your device";
+    document.documentElement.dataset.theme = "dark";
+  }, []);
+  useEffect(() => {
+    if (!kind) return;
+    void refresh();
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        restoreFocus.current = kind;
+        setKind(null);
+      }
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [kind, refresh]);
+  useEffect(() => {
+    if (!kind) return;
+    let pending = false;
+    let disposed = false;
+    const flush = () => {
+      if (disposed || !pending || document.hidden || useDevices.getState().busy)
+        return;
+      pending = false;
+      void refresh();
+    };
+    const removeEvents = subscribeToDevices(() => {
+      pending = true;
+      flush();
+    });
+    const removeStore = useDevices.subscribe(flush);
+    document.addEventListener("visibilitychange", flush);
+    return () => {
+      disposed = true;
+      removeEvents();
+      removeStore();
+      document.removeEventListener("visibilitychange", flush);
+    };
+  }, [kind, refresh]);
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="minimal-app">
+        <header className="site-header">
+          <a
+            className="wordmark"
+            href="#"
+            aria-label="BROKE home"
+            onClick={(event) => {
+              event.preventDefault();
+              if (kind) back();
+            }}
+          >
+            <svg
+              width="27"
+              height="27"
+              viewBox="0 0 28 28"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path
+                d="M5 4h12v4h5v6h-5v2h5v7h-5v2H5V4Zm5 5v4h7V9h-7Zm0 9v3h7v-3h-7Z"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            BROKE
+          </a>
+          <span className="header-note">
+            <span />
+            Just you and your gear.
+          </span>
+        </header>
+        <main className="main-stage">
+          <>
+            {kind ? (
+              <DeviceSelection key={kind} kind={kind} onBack={back} />
+            ) : (
+              <motion.section
+                key="chooser"
+                className="chooser"
+                aria-labelledby="chooser-title"
+                initial={false}
+                animate={{ opacity: 1 }}
+                exit={
+                  reduce
+                    ? { opacity: 0 }
+                    : { opacity: 0, y: -20, filter: "blur(0px)" }
+                }
+                transition={{ duration: reduce ? 0 : 0.22 }}
+              >
+                <div className="intro">
+                  <motion.p
+                    className="intro-eyebrow"
+                    initial={reduce ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.05, duration: 0.6 }}
+                  >
+                    LESS, BUT BETTER.
+                  </motion.p>
+                  <h1 id="chooser-title">
+                    <motion.span
+                      initial={reduce ? false : { y: "110%", rotate: 3 }}
+                      animate={{ y: 0, rotate: 0 }}
+                      transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <PixelText text="Your gear. Your rules." />
+                    </motion.span>
+                  </h1>
+                  <motion.p
+                    className="intro-subtitle"
+                    initial={reduce ? false : { opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    transition={{ delay: 0.2, duration: 0.7 }}
+                  >
+                    Choose a device. Make it yours.
+                  </motion.p>
+                </div>
+                <div className="device-choices">
+                  {choices.map((choice, index) => (
+                    <DeviceChoice
+                      {...choice}
+                      index={index}
+                      key={choice.kind}
+                      onSelect={() => setKind(choice.kind)}
+                      buttonRef={(element) => {
+                        if (element && restoreFocus.current === choice.kind) {
+                          element.focus({ preventScroll: true });
+                          restoreFocus.current = null;
+                        }
+                      }}
+                    />
+                  ))}
+                </div>
+                <motion.div
+                  className="chooser-hint"
+                  initial={reduce ? false : { opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  transition={{ delay: 0.65, duration: 0.7 }}
+                >
+                  <span className="hint-line" />A little less noise. A lot more
+                  focus.
+                  <span className="hint-line" />
+                </motion.div>
+              </motion.section>
+            )}
+          </>
+        </main>
+        <PersistentDevices selected={kind} onSelect={setKind} />
+        <footer className="site-footer">
+          <span>Made for your everyday.</span>
+          <span className="privacy-note">
+            <span />
+            Private by design
+          </span>
+        </footer>
+      </div>
+    </MotionConfig>
+  );
+}

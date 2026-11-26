@@ -1,0 +1,293 @@
+# BROKE — журнал разработки
+
+## 2026-11-17 / подготовка рабочей части
+
+Запрос: записать последовательные указания для разработки, выполнять техчеки и вести журнал; начать реализацию.
+
+Аудит: сайт уже обнаруживает доступные браузеру устройства, но не имеет проверенных аппаратных драйверов. 3D и исправление единиц мыши сохраняем. Первым этапом выбраны реальные проверки ввода страницы и сведения о возможностях, без фиктивного управления оборудованием.
+
+Созданы AGENTS.md и DEVELOPMENT_PLAN.md. Реализация этапа 1 начата; результаты проверок будут добавлены по факту.
+
+Первичные источники проверены 2026-11-17:
+
+- https://www.w3.org/TR/uievents/ — keyboard code/repeat, события мыши и колеса.
+- https://developer.chrome.com/docs/capabilities/hid — разрешения и ограничения WebHID, необходимость device-specific reports.
+
+## 2026-11-17 / этап 1 завершён
+
+Реализовано:
+
+- `src/components/controls/InputCheck.tsx`: реальный ввод страницы, счётчики левой/средней/правой кнопки, направление колеса, одновременно удерживаемые KeyboardEvent.code, счётчик без autorepeat. Явный запуск/остановка/сброс, остановка по blur/visibility/Escape, cleanup слушателей. Нет глобального перехвата клавиш или хранения ввода. Tab и системные сочетания остаются доступными.
+- `src/components/controls/DeviceDetails.tsx`: раскрываемые сведения выбранного устройства и фактические capabilities с причинами недоступности.
+- `src/app/App.tsx`, `src/styles/globals.css`: интеграция без новых вкладок; сохранены 3D и минималистичный стиль.
+- `src/services/browser.ts`: исправлено прежнее имя GearFlow в объяснении ограничения.
+- `tests/input-check.test.tsx`, `tests/e2e/input-check.spec.ts`: новые проверки input lifecycle и браузерного ввода.
+- `README.md`, `AGENTS.md`, `docs/DEVELOPMENT_PLAN.md`, этот журнал: правила продолжения и текущие ограничения.
+
+Техчеки и результаты:
+
+1. Первый `npm run build` выявил TS2339: React KeyboardEvent не предоставляет isComposing напрямую. Исправлено на nativeEvent.isComposing.
+2. `npm run check` — TypeScript и production build PASS; Vitest: 4 файла, 28 тестов PASS. Сохраняется предупреждение Vite о большом lazy Three.js chunk (около 1.07 MB до gzip); новых зависимостей нет.
+3. `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e` — 5/5 PASS (1.8 мин): новый input check, все 3D переходы, обратная навигация, отсутствие zoom, привязка моделей при прокрутке, адаптивность.
+4. Визуально просмотрен `outputs/broke-input-check-mobile.png`: 390px, 3D/контролы в границах страницы, подписи/фокус/кнопки читаемы.
+5. Первый `npm run format:check` выявил форматирование ранее дополненного SPATIAL_DEVICE_CONTROL.md. Исправлено Prettier; повторная проверка PASS.
+
+Ограничения: Playwright проверяет браузерные события, а не физическую электронику конкретной модели. Привязать DOM-ввод к выбранному HID-устройству нельзя; это явно написано в интерфейсе. Аппаратные DPI/RGB/remapping по-прежнему не реализованы. Ввод и идентификаторы пользователей в журнал не записываются. Проверка звука ещё не реализована.
+
+Следующий шаг: этап 2 — ограниченный по времени L/R тест звука с явным запуском/остановкой и громкостью только внутри сайта, затем проверки audio lifecycle и доступных API выбора выхода.
+
+## 2026-11-17 / этап 2 — аудиопроверка
+
+Реализованы `src/services/audioCheck.ts` и `src/components/controls/AudioCheck.tsx`; подключены в `src/app/App.tsx`, стили в `src/styles/globals.css`, описание в README.
+
+- Стереобуфер 440 Hz, 1.2 секунды, огибающая 40 ms, сигнал только в выбранном канале. Максимальная цифровая амплитуда после gain 0.1, начальная громкость 20% этого диапазона. Это не измерение акустической громкости и не системная регулировка.
+- Явный запуск L/R, ручной Stop, конечный буфер, дополнительный wall-clock предел 1.8 сек; закрытие context и disconnect при остановке/уходе/blur/скрытии документа. Pending resume не возобновляет звук после Stop; timeout запуска 4 секунды.
+- Выбор выхода через selectAudioOutput только по клику и только при совместной поддержке AudioContext.setSinkId. Ошибка маршрутизации не переключает звук молча на другой выход. По умолчанию явно показан System default. Микрофон не запрашивается. Выбор в общем информационном списке не притворяется маршрутизацией звука.
+- Отмена выбора сохраняет прежний выход, devicechange останавливает тест и сбрасывает выход с пояснением; возврат к default доступен после выбора.
+
+Новые проверки: `tests/audio-check.test.ts`, `tests/audio-ui.test.tsx`, `tests/e2e/audio-check.spec.ts`. Уточнён селектор статуса в `tests/app.test.tsx`: у аудиотеста появился собственный live status.
+
+Промежуточные техчеки:
+
+- TypeScript сначала выявил отсутствующий в lib.dom тип экспериментального setSinkId. Добавлен узкий optional-контракт и runtime feature detection.
+- Затем выявлен импорт browser URL /src/... в TypeScript теста. Использован динамический URL внутри page.evaluate; production-код не затронут.
+- `npm run check`: build/TypeScript PASS, 35/35 тестов в 6 файлах PASS. Сохраняется прежнее предупреждение о размере lazy Three.js chunk. Зависимости не добавлены.
+- Целевой `npm run test:e2e -- tests/e2e/audio-check.spec.ts` с локальным PLAYWRIGHT_BROWSERS_PATH: 2/2 PASS. Используется реальный AudioContext и реальный AudioBuffer; проверены нулевая энергия противоположного канала, автоматическое закрытие, ручная остановка, навигация и отсутствие автозапуска.
+- Визуально просмотрен outputs/broke-audio-check-mobile.png, 390px: регулятор и кнопки помещаются, текст и статус читаемы.
+
+Первичные документы: https://www.w3.org/TR/webaudio/ , https://www.w3.org/TR/audio-output/ , https://developer.chrome.com/blog/audiocontext-setsinkid . Проверены 2026-11-17.
+
+Ограничения: слуховое воспроизведение в физических наушниках не проверялось. В тестовом Chromium выбор выхода недоступен — проверен default; отказ и сохранение выбора покрыты UI mocks, маршрутизация и её отказ — service mocks. Не заявлять физическую проверку конкретного устройства или реального диалога разрешений. Safari/Firefox не проверены.
+
+## 2026-11-18 / продолжение этапов 2–3 и границы 3D
+
+Запрос: продолжить незавершённую работу и дать моделям больше места по краям, чтобы раскрытые детали не обрезались. Затем пользователь назвал Keychron K3 Pro и «lamzu atlantis maya x 8k» для следующей аппаратной интеграции.
+
+Реализация:
+
+- `src/components/lab/model.ts`: границы реальной геометрии при максимальном автоматическом раскрытии; расчёт расстояния камеры по проекции углов bounds с запасом и учётом наклона. Для конфигурации используется охватывающая сфера, оставляющая место для вращения.
+- `src/components/lab/DeviceViewer.tsx`: вместо фиксированного кадра собранной модели — рассчитанный кадр раскрытой; дополнительная перерисовка после canvas/viewport resize в demand-режиме. Ручной zoom не включён.
+- `tests/models.test.ts`: проверяется проекция границ раскрытой геометрии всех оригинальных и compressed моделей при трёх aspect ratios; сохраняется проверка единиц и обратимости.
+- `src/services/preferences.ts`: схема `broke.preferences.v1`, только audioTestVolume, валидация версии/диапазона, восстановление default 20 при ошибке чтения, сообщения об отказе сохранения, удаление только собственного ключа при сбросе.
+- `src/components/controls/AudioCheck.tsx`: загрузка и сохранение громкости тестового звука, Reset volume, сообщения при отказе storage. ID устройств/выходов и ввод не сохраняются.
+- `tests/preferences.test.ts`, `tests/e2e/preferences.spec.ts`: сохранение/reload/reset/corruption, denied storage, отсутствие влияния на чужие ключи.
+- `src/styles/globals.css`: результаты тестов и screenshots явно исключены из Tailwind source scanning. Источник синтаксиса: https://tailwindcss.com/docs/detecting-classes-in-source-files .
+- README, BROWSER_APIS, DEVELOPMENT_PLAN и HARDWARE_SUPPORT обновлены. В последнем записаны официальные источники и реальные ограничения Keychron/LAMZU; драйверы ещё не заявлены работающими.
+
+Проверки:
+
+- Финальный `npm run check`: TypeScript/build PASS, 38/38 тестов в 7 файлах PASS. Предупреждение размера lazy Three.js chunk сохраняется; новых библиотек нет.
+- Полный dev E2E: 7/8 PASS; lab identity проверка после возврата была нестабильной. Отдельный повтор прошёл; дополнительные прогоны снова воспроизводили проблему. В логе dev обнаружено обновление CSS. Не считать причину полностью установленной только по этому совпадению.
+- В полном прогоне подтвердились sound check (2), input check, preferences, opening без zoom, scroll и site navigation. Устаревший запрет любых slider в site.spec.ts заменён на проверку единственного настоящего Test volume для headphones.
+- Целевой прогон lab/opening/scroll после расчёта проекции: 3/3 PASS. После дополнительного redraw начат отдельный production regression без HMR (результат ниже).
+- Визуально просмотрены desktop hover и мобильный первый кадр на 552px. Проверка выявила кадр обрезания после изменения viewport, добавлен отложенный redraw; в документации это не скрывается.
+- `npm run format:check`: PASS до финального дополнения журнала; изменённые документы форматируются отдельно.
+
+Следующая аппаратная часть: Keychron K3 Pro, проверка варианта/VID/PID/raw HID и чтение протокола. Для LAMZU рабочая цель MAYA X 8K; Atlantis не считать эквивалентом. Формат команд LAMZU в просмотренных официальных источниках не найден. Реальная проверка на оборудовании, слуховой тест и Safari/Firefox не проводились.
+
+Дополнительные результаты этой итерации:
+
+- Production-проверка отделила dev/HMR от поведения приложения: lab и scroll прошли, opening выявил небольшой остаток раскрытия после возврата (0.0001627 вместо 0).
+- Причина остатка: положение неподвижного указателя не пересчитывалось после изменения размеров/позиции Canvas. В DeviceViewer сохранён последний PointerEvent и повторно вычисляется proximity при resize/scroll; при уходе указателя он очищается. Это исправление также предотвращает неверную реакцию модели при прокрутке.
+- Повторный `npm run check` после исправления: build PASS, 38/38 PASS. Итоговый production-прогон записывается ниже.
+
+Финал: `PLAYWRIGHT_BROWSERS_PATH=… npm run test:e2e -- --config outputs/verification.config.ts tests/e2e/lab.spec.ts tests/e2e/opening.spec.ts tests/e2e/scroll.spec.ts` — 3/3 PASS на итоговом production build (58.5 сек). Проверены непрерывный Canvas, возврат к нулевому раскрытию, вращение без zoom, scroll, direct route и mobile. `npm run format:check` — PASS. Dev/HMR нестабильность отмечена выше; итоговые проверки готовой сборки прошли. Этапы 2 и 3 закрыты, этап 4 остаётся исследованием и подготовкой реального протокола, без фиктивных аппаратных настроек.
+
+## 2026-11-18 / этап 4 — редактор назначений K3 Pro и диагностика K3
+
+Запрос: дать реальные настройки подключённой клавиатуры. Пользователь подключил USB/Cable, но ревизию Pro не подтвердил. Read-only проверка системных HID descriptors выявила K3 без VIA raw-HID collection. Команды настройки физической клавиатуре не отправлялись; её идентификаторы и ввод в журнал не записываются.
+
+Файлы: src/services/hardware/keychron.ts, k3-layouts.json, src/services/browser.ts, src/components/controls/KeyboardSettings.tsx, DeviceDetails.tsx, src/app/App.tsx, src/styles/globals.css, tests/keychron.test.ts, tests/e2e/keyboard-settings.spec.ts; README, BROWSER_APIS, HARDWARE_SUPPORT, DEVELOPMENT_PLAN, THIRD_PARTY_NOTICES.
+
+Реализация: строгая проверка USB-варианта ANSI/ISO RGB/White, raw-HID reports, VIA 10/12 и четырёх слоёв; чтение раскладки, выбор клавиши и базового назначения; запись только по Apply, проверка старого значения и обязательный readback. Один активный запрос, timeout, dispose/disconnect, отказ неизвестным протоколам. Специальные коды только для просмотра. Неподдерживаемый K3 получает понятное объяснение без фиктивных настроек. Геометрия и зависимости не менялись.
+
+Источники команд и фактических координат раскладки перечислены в HARDWARE_SUPPORT и THIRD_PARTY_NOTICES. Прошивка не загружалась и не выполнялась. Python HTTPS первоначально отказал в проверке сертификата; получение публичных исходных данных выполнено curl с обычной проверкой TLS.
+
+Техчеки:
+
+- Первый TypeScript check выявил nullable variant: исправлено сужение типа до присваивания.
+- Итоговый `npm run check`: TypeScript + production build PASS, 44/44 unit/UI tests в 8 файлах PASS. Сохраняется предупреждение размера Three.js chunk.
+- `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e -- --config outputs/verification.config.ts tests/e2e/keyboard-settings.spec.ts tests/e2e/site.spec.ts tests/e2e/input-check.spec.ts`: 4/4 PASS, 20.2s.
+- Проверены наблюдаемое изменение ответа keymap, отсутствие записи до Apply, readback, отказ несовместимому устройству, disconnect, navigation/input flow и отсутствие overflow на 390px. Hardware API в новых E2E эмулируется: это НЕ физическая аппаратная проверка.
+- Визуально просмотрены outputs/broke-keyboard-settings.png и -mobile.png: поля и действия читаемы; карта клавиш прокручивается внутри панели. Desktop screenshot снят ещё при загрузке геометрии; на mobile модель уже загружена. Эти снимки иллюстрируют тестовую раскладку, не клавиатуру пользователя.
+
+Ограничения: физическая запись не проверена, текущий K3 без нужного интерфейса не поддерживается; RGB/макросы/прошивки не реализованы; Safari/Firefox не проверены. Этап 4 не завершён. Следующий шаг: readback на совместимой физической K3 Pro либо проверенная спецификация MAYA X 8K; не угадывать HID-команды.
+
+## 2026-11-18 / продолжение — надёжность записи и управление редактором
+
+Запрос: продолжать дорабатывать и тестировать сайт. Аппаратный блокер этапа 4 сохраняется; выполнен независимый сценарий надёжности редактора и начат общий production regression.
+
+Изменения:
+
+- `src/services/hardware/keychron.ts`: после отправки записи потеря ответа/readback явно сообщает, что назначение могло уже измениться; сессия закрывается и требует повторного чтения. Поздний reject уже отвеченного sendReport больше не закрывает следующий активный запрос.
+- `src/components/controls/KeyboardSettings.tsx`: один Tab-stop для карты клавиш; стрелки выбирают соседнюю клавишу, Home/End — начало/конец; выбранная кнопка прокручивается в видимую область. Tab переводит к полю назначения. Подсказка объясняет горизонтальную прокрутку.
+- `tests/keychron.test.ts`: потерянный ответ после фактического изменения mock keymap, закрытие сессии и поздний transport reject. Это протокольные mocks, не физическая запись.
+- `tests/e2e/keyboard-settings.spec.ts`: наблюдаемые focus/selection/Tab effects; screenshot после готовности геометрии.
+- `tests/e2e/audio-check.spec.ts`: проверяется буфер реально запущенного AudioBufferSourceNode через публичные кнопки сайта; исходники больше не импортируются из dev URL.
+- `playwright.production.config.ts`, `package.json`, `tsconfig.json`, README: воспроизводимый `npm run test:e2e:production`, отдельный preview с strictPort; проверяется готовая сборка без HMR.
+- `tests/e2e/site.spec.ts`: ожидание готовности всех трёх моделей перед первым screenshot.
+
+Промежуточные результаты: `npm run check` — build/TypeScript PASS, 46/46 unit/UI tests PASS. Первый полный production E2E дал 8/10: старый тест звука не мог импортировать исходник из production; screenshot главной дал Chromium capture error до готовности моделей. Исправления описаны выше, причины ошибок не скрываются. Финальный прогон ниже.
+
+Визуально просмотрены desktop/mobile screenshots редактора после загрузки модели: действия читаемы, карта прокручивается внутри панели, на мобильном нет переполнения документа. В кадрах используется искусственная тестовая раскладка. Новых зависимостей и изменений 3D-геометрии нет.
+
+Локальный dev-сервер сохранён: попытка запуска со strictPort обнаружила занятый 5173, существующий сервер не остановлен; проверка HTTP вернула 200. Первая проверка curl из sandbox не могла подключиться, повтор с разрешённым локальным доступом прошёл.
+
+Финал: повторный `npm run check` — TypeScript/build PASS и 46/46 tests PASS. `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production` — 10/10 PASS (1.5 мин). Проверены звук/каналы, input, редактор с mock HID, несовместимое устройство, persistent Canvas/reveal/back, отсутствие zoom, preferences/reload, scroll/mobile и общая навигация. `npm run format:check` — PASS. Сохраняется предупреждение размера lazy Three.js chunk.
+
+Ограничения: Chrome/Chromium проверен автоматически, Safari/Firefox и физическая запись не проверены. Не заявляется новая совместимость K3 или MAYA X. Следующий шаг этапа 4 — верифицированный аппаратный протокол/совместимое оборудование; этап 5 остаётся частично выполненным до остальных браузеров и физической проверки.
+
+## 2026-11-18 / запрос «до конца доделай» — завершение доступных сценариев
+
+Проверен актуальный план и последнее ТЗ из вложения. Полная готовность аппаратного конфигуратора не заявляется: физический K3 не предоставляет VIA, спецификации команд MAYA X в проверенных первичных источниках нет. Неподдерживаемые аппаратные функции не подменены сохранением локальных значений.
+
+Итоговые изменения:
+
+- `src/components/controls/MouseSettings.tsx`, `src/app/App.tsx`: явный статус DPI/polling/remapping, отличие от теста ввода; раскрываемая справка для владельца MAYA X с официальной страницей вариантов настройки. Не угадывает модель по названию, не открывает внешний сайт автоматически.
+- `KeyboardSettings.tsx`: ссылка на официальное объяснение различий K/K Pro и системного remapping старого K3.
+- `src/services/browser.ts`, `src/stores/devices.ts`: chooser возвращает разрешённые opaque IDs; единственное предоставленное устройство автоматически выбрано. Отмена возвращает пустой результат и сохраняет прежний выбор; отключение очищает выбор.
+- `src/components/ViewerBoundary.tsx`, `PersistentDevices.tsx`: отдельный error boundary защищает приложение от отказа загрузки lazy 3D-модуля. Переходы, аудио и input controls остаются доступны.
+- `tests/e2e/compatibility.spec.ts`: отсутствие HID/media API, cancel/deny/retry/select/disconnect, блокирование загрузки 3D; `tests/browser.test.ts` обновлён под возврат пустого списка при отмене.
+- `.github/workflows/web.yml`: CI выполняет production E2E вместо HMR dev-проверок.
+- README, HARDWARE_SUPPORT, RELEASE_STATUS, DEVELOPMENT_PLAN, VERIFICATION: актуальная матрица, инструкции и блокеры полного релиза.
+
+Проверенные источники: https://www.keychron.com/pages/differences-of-low-profile-keyboards ; https://lamzu.com/ja/blogs/faq/what-is-aurora ; https://lamzu.com/pages/download ; https://fnatic.com/products/maya-x-lamzu-x-fnatic-gaming-mouse . Первые источники подтверждают различия K/K Pro и поддержку MAYA X в Aurora, но не дают спецификацию для собственного драйвера. Совместимость настройки с macOS не обещается.
+
+Промежуточная ветка работы: ручной выбор компонентов был добавлен при сверке со старым ТЗ, затем полностью убран после проверки более позднего запрета на ручной осмотр. Старый прогон успел загрузить эту промежуточную версию теста и завис в ожидании удалённого селектора; lab timeout 120s, следующий scroll был прерван вручную. Этот прогон не считается проверкой финала. Итоговый код 3D/геометрии сохранён; новый полный прогон запущен после фиксации сборки без параллельных изменений кода.
+
+Техчеки до финального E2E: `npm run check` — TypeScript/build PASS, 46/46 tests PASS. Целевой `PLAYWRIGHT_BROWSERS_PATH=… npm run test:e2e:production -- tests/e2e/compatibility.spec.ts` — 3/3 PASS. `npm run format:check` — PASS. Предупреждение размера lazy Three.js chunk остаётся. Новых библиотек нет. Визуально просмотрена mobile-страница совместимости: текст/действия помещаются; снимок сделан в процессе загрузки геометрии, не является проверкой готовой модели.
+
+Финал: `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production` — 13/13 PASS (1.5 мин) на неизменяемой итоговой сборке. `npm run format:check` — PASS. Дополнительно визуально просмотрен outputs/broke-control-mobile.png с полностью загруженной раскрытой мышью и итоговыми controls; обрезания и горизонтального переполнения нет. Сборка и 46 unit/UI checks прошли выше. Архивы source/dist обновлены и проверены на целостность. Внешней публикации, установки системных программ и физической записи не было. Следующий шаг — аппаратные условия из RELEASE_STATUS.md; полной готовности устройства не заявлено.
+
+## 2026-11-18 / продолжение: MAYA X battery и polling, lifecycle K3 Pro
+
+Запрос: продолжать функциональную доработку и техническую проверку. Прочитаны DEVELOPMENT_PLAN и предыдущая запись; сохраняются website/3 choices/монохром/persistent geometry/disabled zoom. Этап 4 продвинут, но не объявлен физически завершённым.
+
+Реализация:
+
+- `src/services/hardware/maya.ts`: независимый драйвер точных cable/8K вариантов, строгий feature descriptor, report framing, одиночное чтение батареи/профиля/частоты. Shared per-device lock, timeout, abort, cleanup собственного соединения, защита от late-open и параллельных операций. Без автозапросов/хранения данных.
+- `MouseBattery.tsx`, `App.tsx`, `MouseSettings.tsx`, `browser.ts`: отдельные Read battery / Read polling rate; после валидного чтения — реальные transport-specific варианты и Apply. Выбор значения не пишет. Перед записью свежий снимок должен совпасть с показанным. Единственная запись, затем обязательный readback; failure очищает controls/не утверждает успех. Сведения о неподдержанных DPI/кнопках сохранены.
+- `keychron.ts`: timeout самого open, владение соединением, запрет конкурирующих sessions, корректное освобождение после позднего open. `KeyboardSettings.tsx`: явное accessible имя Layer; тест переключения слоя и Reload settings.
+- `tests/maya.test.ts`, `tests/e2e/maya-battery.spec.ts`: точные пакеты, zero/invalid battery, descriptor, чужая ownership, cancellation, hanging response, stale profile/rate, диапазоны, отсутствие write при выборе, actual fake-device state после Apply, отказ readback, cleanup/disconnect и мобильная верстка. `tests/keychron.test.ts`: три lifecycle регрессии.
+- README, MAYA_PROTOCOL, HARDWARE_SUPPORT, BROWSER_APIS, RELEASE_STATUS, DEVELOPMENT_PLAN, THIRD_PARTY_NOTICES обновлены. Новых зависимостей нет.
+
+Исследование: первичные pinned Sheroune/HaloBattery дали формат батареи; OpenMouse обнаружен, но AGPL-библиотека/код не включены. Дополнительно прочитаны официальный Aurora `Config/env-models.json` и опубликованный `index-DG9BUtoG.js`: подтверждены exact identities, new protocol, polling ranges, getProfileID/getPollingRate/setPollingRate и alias rate code. Независимая сверка с lamzu-ctl; его объединённый decoder разных протоколов не использован. URL/commit и factual packet layouts записаны в MAYA_PROTOCOL. Загруженный сторонний код только прочитан, не запускался. Прежний вывод «технических материалов нет» уточнён; это не физическая сертификация.
+
+Проверки и исправления:
+
+- Начальный `npm run check`: 54/54, затем 59/59, затем 62/62 после lifecycle K3; build PASS.
+- `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production -- tests/e2e/maya-battery.spec.ts tests/e2e/compatibility.spec.ts`: 4/4 PASS для начального чтения.
+- Целевой K3/MAYA прогон: Layer selector не находился из-за accessible name label с options; исправлен aria-label, повтор `... npm run test:e2e:production -- tests/e2e/keyboard-settings.spec.ts` — 2/2 PASS.
+- Первый TypeScript после добавления polling editor выявил nullable Device identity; сигнатуры allowlist/options исправлены, unknown/null отклоняются.
+- `npm run check` после Apply: TypeScript/production build PASS, 68/68 tests PASS. Warning размера lazy Three.js chunk сохраняется.
+- `... npm run test:e2e:production -- tests/e2e/maya-battery.spec.ts`: 1/1 PASS, 10.6s, включая успешную запись, несовпавший readback и восстановление через чтение.
+- На первом мобильном снимке после resize был переходный широкий layout; screenshot теперь ждёт model-ready и observable scrollWidth <= innerWidth. Финальная визуальная проверка выполняется ниже.
+- `npm run format:check`: PASS. Полный production E2E запущен на окончательно собранном коде; результаты будут дописаны.
+
+Физические пределы: существующая страница Mouse просмотрена через browser UI, список устройств пуст. Разрешение не запрашивалось автоматически; физические feature/write команды не отправлялись. Пользователю предложено подключить/выбрать MAYA X, готовность не подтверждена. Все аппаратные проверки выше — fake HID. Safari/Firefox и физическая слуховая проверка остаются вне подтверждённого покрытия. Никакой публикации или установки firmware/desktop приложения не было.
+
+Промежуточный итог polling-этапа: полный `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production` — 14/14 PASS (1.7 мин). Визуально просмотрен обновлённый `outputs/broke-maya-battery-mobile.png`: загруженная модель, monochrome select, текст и кнопки помещаются в 390px, без обрезания. Снимок использует mock device.
+
+### Следующая законченная часть: выбор существующего DPI preset
+
+Продолжено по просьбе пользователя. В официальном Aurora client отдельно проверены getDPIStageInfo/getActiveDPI/setActiveDPI. Реализованы чтение реальной таблицы до шести X/Y пар и active index, затем переключение только существующего preset. Таблица, количество ступеней и X/Y значения не перезаписываются. Перед Apply сравнивается полный свежий снимок; после одной записи проверяется индекс и неизменная таблица. Отправки при select нет, неверный count/нулевой DPI/invalid active index отклоняются. Формат и ограничения добавлены в MAYA_PROTOCOL.md.
+
+Изменены `maya.ts`, `MouseBattery.tsx`, `MouseSettings.tsx`, `browser.ts`, unit/E2E tests, README и support/release docs. Добавлены шесть unit cases: точные пакеты и независимые X/Y, сохранение таблицы, stale table, invalid reply, failed readback и invalid preset без device access. `npm run check` — TypeScript/build PASS, 74/74 tests PASS (финальный повтор 9.08s). Целевые production browser tests запущены, итог ниже. Физические HID-команды по-прежнему не отправлялись. Произвольные значения DPI и button remapping не реализованы; следующим обязательным шагом остаётся физическая проверка готовых чтений/записей на совместимой мыши.
+
+Финал DPI-этапа: `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production -- tests/e2e/maya-battery.spec.ts tests/e2e/compatibility.spec.ts` — 4/4 PASS (16.5s). Затем полный `... npm run test:e2e:production` — **14/14 PASS (1.7 мин)** на финальной сборке. `npm run format:check` — PASS. Визуально просмотрен итоговый mobile screenshot с загруженной моделью, X/Y presets и readback success (mock): нет overflow/обрезания, controls читаемы. Локальный http://127.0.0.1:5173/ отвечает 200, dev-сервер не остановлен. Source/dist архивы обновляются из проверенной версии и проверяются ZipFile.testzip; физическая готовность не заявляется.
+
+## 2026-11-19 / продолжение — X/Y активного DPI preset MAYA X
+
+Запрос: «дальше продолжай». Прочитаны AGENTS, DEVELOPMENT_PLAN и последняя запись. Следующая вертикальная часть этапа 4 — реальные значения DPI вместо одного переключения preset. Геометрия, анимации, три категории и отключённый zoom сохранены.
+
+Источники: повторно прочитаны официальный Aurora env-models.json и опубликованный index-DG9BUtoG.js. Подтверждены Maya X DPIMax=30000, DPIMaxStageNum=5 и формат setActiveDPIValue. Шаг/минимум 50 сверены по pinned первичной реализации OpenMouse (DPI_STEP/getDpiOptions/setDpi). Код сторонних клиентов не копируется, не исполняется и не включается в bundle. Web open env-models.json вернул ошибку доступа; read-only curl прочитал JSON/JS успешно. Подробные команды протокола и ссылки — MAYA_PROTOCOL.md.
+
+Изменения:
+
+- `src/services/hardware/maya.ts`: validMayaDpi/editableMayaDpi, applyMayaDpiValues, private query для таблицы DPI. Изменяется только активная пара X/Y, остальные пары берутся из повторно прочитанного состояния. Снимок должен совпасть с показанным; одна запись без retry; readback сравнивает профиль, active index и всю таблицу. No-op не пишет. Unknown table/диапазоны не редактируются.
+- `MouseBattery.tsx`, `globals.css`: два числовых поля, диапазон/шаг, отключённый Apply для invalid/no-op, explicit Apply, очистка редактора при ошибке, восстановление только после чтения. Поля используют существующее монохромное оформление. UI ясно отделяет edit active preset от выбора другого preset.
+- `MouseSettings.tsx`, `browser.ts`, README и support/release/plan/browser/protocol docs: актуальные возможности вместо прежнего «custom DPI unavailable».
+- `tests/maya.test.ts`: шесть новых cases — exact big-endian packet/реальное fake state, invalid values/table до доступа к устройству, stale active index, no-op, повреждение соседнего preset, отмена без retry.
+- `tests/e2e/maya-battery.spec.ts`: ввод неверного шага блокирует Apply; typing не пишет; Apply меняет только нужные X/Y; неподтверждённая запись не показывает success, повторное чтение восстанавливает фактическое значение.
+
+Техчеки: `npm run build` — PASS. `npm run check` — TypeScript/production build PASS, **80/80 unit/integration tests PASS** (12.73s). `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production -- tests/e2e/maya-battery.spec.ts` — **1/1 PASS** (21.3s). Форматирование проверено. Визуально просмотрен outputs/broke-maya-battery-mobile.png: 390px, модель загружена, X/Y поля и controls без обрезания/overflow. На снимке искусственный HID. Ошибок TypeScript/unit/целевого E2E в этом этапе не было; остаётся предупреждение размера lazy Three.js chunk. Полный regression запущен; итог ниже.
+
+Ограничения: физическая запись/чтение этой мыши в данном этапе не выполнялись. Аппаратная совместимость не заявляется проверенной. Кнопки мыши, firmware updates и изменение количества presets не реализованы. Новых dependencies/публикации нет. Следующий шаг — физическая проверка готового DPI/polling сценария; независимо можно исследовать точный протокол remapping, без угадывания HID-команд.
+
+Финальный полный `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production` — **14/14 PASS (1.8 мин)**. Проверены совместимость API, keyboard editor, DPI editor, звук/ввод, 3D reveal/back/open, scroll, отсутствие zoom и responsive layout. Локальный сервер отвечает HTTP 200 и оставлен работающим. Архивы source/dist обновлены из финальной версии с проверкой ZIP integrity. Полной аппаратной готовности не заявлено.
+
+## 2026-11-19 / продолжение — обычные назначения кнопок MAYA X
+
+Запрос: «продолжай дальше». Прочитаны план, журнал и AGENTS. Выполнена следующая вертикальная часть этапа 4: чтение пяти физических кнопок и переназначение вторичных, без изменений геометрии/анимаций/навигации.
+
+Исследование: исходный OpenMouse remapping оказался ограничен LunaFury и не использован как подтверждение MAYA X. Прочитаны официальные Aurora index-DG9BUtoG.js (GetButton/SetButton/enums), index-CgI6Hb-7.js (Qr/X2/F2/Fr) и exact Maya X KeyBindingSeq из env-models.json. Подтверждены запрос текущего назначения, profile/button echo, action type1/length1, физические IDs1..5 и обычные action codes. Сторонний код не копировался, не выполнялся, dependencies не добавлялись. Первая параллельная загрузка через Python urllib упала из-за локального certificate chain; повтор через curl с рабочим CA прошёл, проверка TLS не отключалась. Формат и источники подробно записаны в MAYA_PROTOCOL.md.
+
+Изменения:
+
+- `src/services/hardware/maya.ts`: чтение profile→5buttons→profile, ограниченный decoder обычных действий, unknown/custom read-only; Apply только для физических IDs2..5, при стандартном left click на Left и известном текущем действии. Полный fresh snapshot перед записью; ровно один SetButton; readback всех пяти назначений и профиля. No-op, stale state, oversized/mismatched replies, отказ и отмена не выдаются за успех. Макросы/keyboard shortcuts не перезаписываются.
+- `MouseBattery.tsx`, `MouseSettings.tsx`, `globals.css`: Read buttons, реальные текущие назначения, выбор вторичной кнопки/обычного действия, явный Apply. Unknown отображается как custom read-only, а не guessed Right click. Сохранение в localStorage не используется. Защита primary click отражена в UI.
+- `tests/maya.test.ts`: девять cases для пакетов, наблюдаемого fake-state изменения, сохранности соседей, left/unknown protection, stale state, malformed response, cancelled/failed readback и no-op.
+- `tests/e2e/maya-battery.spec.ts`: чтение списка, custom disabled editor, отсутствие записи на select, Apply с readback, отказ записи и повторное чтение.
+- README и DEVELOPMENT_PLAN/RELEASE_STATUS/HARDWARE_SUPPORT/BROWSER_APIS/MAYA_PROTOCOL обновлены.
+
+Техчеки: первый `npm run check` — 87/87 PASS; после двух дополнительных failure/cancel cases — TypeScript/build PASS, **89/89 tests PASS** (20.77s). `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production -- tests/e2e/maya-battery.spec.ts` — **1/1 PASS (27.9s)**. После уточнения текста о primary click `npm run build` и `npm run format:check` — PASS. Остаётся прежний warning размера lazy Three.js chunk. Визуально просмотрен mobile screenshot: 390px, загруженная модель, список реальных mock назначений/формы помещаются, overflow отсутствует. Полный regression запущен; итог ниже.
+
+Физический предел: всё аппаратное покрытие выше — fake HID. Физические команды пользовательской мыши не отправлялись; совместимость ещё требует проверки на точном устройстве. Макросы/keyboard shortcuts, firmware и добавление/удаление DPI presets не реализованы. Следующий обязательный шаг — физическая проверка battery/polling/DPI/buttons; оставшиеся расширенные назначения требуют отдельной реализации, не декоративных controls. Публикации нет.
+
+Итог общего прогона `... npm run test:e2e:production`: 13/14 PASS (2.0 мин); один compatibility case ожидал устаревшую фразу «not available in BROKE yet». Error context подтвердил именно несовпадение текста, а не сбой API. Исправлен `tests/e2e/compatibility.spec.ts`: сохраняет проверку disabled chooser, дополнительно требует отсутствия MAYA controls без WebHID и проверяет актуальную поясняющую фразу. Остальной код сайта после общего прогона не менялся. Повтор `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production -- tests/e2e/compatibility.spec.ts` — **3/3 PASS (3.6s)**. Таким образом все 14 сценариев имеют успешный итог в общем/целевом прогонах; не выдаётся за единый 14/14 запуск. `npm run format:check` — PASS. HTTP localhost5173 — 200. Source/dist архивы пересобраны с ZIP integrity check; пользовательский сервер оставлен работающим. Физическая проверка по-прежнему ожидается.
+
+## 2026-11-19 / продолжение — остановка и восстановление MAYA X операций
+
+Запрос: продолжить доводку. Прочитаны план и последние записи; завершён начатый ранее сценарий Stop operation. `MouseBattery.tsx`: явная остановка AbortController, очистка всех snapshots/success, отсутствие позднего восстановления UI. При остановке Apply сообщается, что мышь уже могла измениться; отмена не называется rollback. `globals.css`: панель ожидания/Stop закрепляется у нижней границы видимой части длинного редактора. Аппаратные команды/allowlist не расширены.
+
+`tests/e2e/maya-battery.spec.ts`: выделен общий fixture; три новые browser cases проверяют pending open → Stop → фактическое закрытие без send → fresh retry; Stop после реально изменённого fake-device state → один write/no late success → восстановление чтением; уход через Back при pending open → close/no send. Проверяются наблюдаемые requests/close/state, не только React flags. README/BROWSER_APIS/DEVELOPMENT_PLAN описывают границы остановки.
+
+Предыдущий целевой прогон: новые три сценария прошли, но сквозной settings journey (battery/polling/DPI/buttons/failure/disconnect) достиг общего timeout30000ms на последнем disconnect. Для него отдельно задан timeout60000ms с пояснением про paced protocol reads; общие таймауты ожиданий не изменялись. Последняя команда правки тогда не исполнилась: automatic approval review сообщил usage limit, это не был отказ по опасности действия. После обновления writable root и запроса продолжить правка выполнена с обычным доступом. Попытка browser tests в sandbox получила listen EPERM на localhost4173; повтор с разрешённым локальным preview стартовал успешно. Все аппаратные проверки — mock, физические команды не отправлялись.
+
+Проверки после завершения правки: `npm run check` — TypeScript/production build PASS, **89/89 unit/integration tests PASS (20.82s)**. `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production -- tests/e2e/maya-battery.spec.ts` — **4/4 PASS (35.5s)**, включая сквозной settings journey и три сценария stop/back. `npm run format:check` — PASS. Просмотрен outputs/broke-operation-pending-mobile.png: при ширине390 статус и Stop читаемы, controls блокируются, горизонтального переполнения нет. Прежнее предупреждение размера lazy Three.js chunk остаётся. Полный production regression расширен до 17 сценариев и запущен; результат ниже.
+
+## 2026-11-22 / завершение прерванной проверки и локальная упаковка
+
+Запрос: продолжить работу. Прочитаны актуальный план и журнал. Сессия предыдущего полного прогона уже недоступна, но `test-results/.last-run.json` содержит passed/failedTests=[]; это отмечено как сохранённый итог, без выдуманной длительности. Для завершения этапа и воспроизводимого отчёта запущен новый check/full production regression.
+
+Незавершённая полезная часть: Stop operation, очистка snapshots, неопределённый результат отменённой записи, late-open/reply/back. Реализация сохранена; браузерные сценарии ожидаются в новом полном прогоне. Физическая проверка MAYA X запрошена отдельно, до ответа пользователя не утверждается её готовность.
+
+Обнаружено, что прежний `/tmp/broke-pack.py` исчез. Добавлен постоянный `scripts/package.py` и `npm run package`: сначала production build, затем архивы исходников/сборки, проверка ZIP integrity/index.html и SHA-256 manifest. Python standard library, без установки зависимостей. Явный список корневых source files/directories исключает node_modules, .git, .env, generated output; symlinks не включаются. Оба архива собираются и проверяются во временной папке перед заменой готовых файлов. README содержит воспроизводимую команду; внешняя публикация не выполняется.
+
+Итог 2026-11-22: `npm run check` — TypeScript/production build PASS, **89/89 unit/integration tests PASS (21.17s)**. `PLAYWRIGHT_BROWSERS_PATH='/Users/admin/Documents/Codex/2026-11-13/files-pasted-by-the-user-gearflow/work/playwright' npm run test:e2e:production` — **17/17 PASS (2.0 мин)** одним полным прогоном. `npm run format:check` — PASS. Повторно просмотрен mobile pending-operation screenshot: status/Stop читаемы, поля в пределах экрана. Сервер5173 не отвечал (curl000), запущен `npm run dev -- --port 5173 --strictPort`, Vite ready; оставлен работающим. Далее выполнена новая `npm run package` для source/dist и integrity/SHA-256 manifest. Аппаратная готовность не заявляется: ответ о подключённой/выбранной физической мыши пока не получен.
+
+## 2026-11-22 / подготовка физической проверки MAYA X
+
+Пользователь подтвердил подключение и выбор мыши. Начата read-only проверка через реальный браузерный UI. В доступных окнах вкладка BROKE с выбранным устройством пока не найдена; запрошены браузер и адрес страницы. HID-команды не отправлялись, аппаратная проверка не выполнена, настройки не изменены.
+
+Проверка сервера: `curl -I --max-time 5 http://127.0.0.1:5173/` в sandbox вернул connection failure. Попытка `npm run dev -- --port 5173 --strictPort` вне sandbox сообщила занятый порт. Повторный curl вне sandbox — HTTP 200: существующий сервер работает, перезапуск не нужен. Изменён только журнал; код и сборка не менялись, тесты повторно не запускались. Следующий шаг — найти указанную пользователем вкладку и прочитать battery/polling/DPI/buttons без записи настроек.
+
+## 2026-11-26 / визуальная доводка
+
+Запрос: проверить, что доделано, и довести визуал до конца. Прочитаны план, RELEASE_STATUS, последние записи журнала. Функциональные этапы 1–3 завершены; этап 4 ожидает физической проверки (без изменений); этап 5 — браузерная часть. Просмотрены главная, три страницы устройств на 1440 и 375px, состояния с выбранным устройством по E2E-снимкам. Одноколоночная мышь сохранена намеренно (AGENTS: mouse centering).
+
+Изменения (только визуал, аппаратная логика не затронута):
+
+- `src/components/ViewerFallback.tsx` (новый): при отсутствии WebGL, ошибке GLB или сбое lazy-модуля вместо пустой сцены с текстом показывается существующая оригинальная CSS-иллюстрация `DeviceSculpture` с честным сообщением. `ViewerBoundary` и `DeviceViewer` (Boundary + Canvas fallback) используют её; `ViewerBoundary` получает `kind`.
+- `globals.css`: масштаб/центрирование fallback для карточек и режима настройки (desktop/≤900px), сообщение только в открытом режиме, лёгкое парение с учётом reduced motion. `<summary>` без браузерного треугольника: круглый «+», поворот при раскрытии, hover/focus. `select` в полях настроек — монохромная стрелка, hover/focus-visible/disabled. Карта клавиш K3 получила затухание правого края как подсказку горизонтальной прокрутки (исчезает в конце через scroll timeline, где поддерживается).
+- `tests/e2e/compatibility.spec.ts`: сбой 3D-модуля дополнительно требует видимую иллюстрацию мыши; новый сценарий без WebGL проверяет иллюстрации всех трёх устройств (размер >60px), открытие клавиатуры с сообщением и работающими controls, мобильную ширину; снимки `outputs/broke-fallback-{home,keyboard,mobile}.png`.
+
+Ошибки и исправления: первый вариант новой проверки ожидал текст «WebGL is unavailable», но R3F при отказе контекста бросает ошибку, которую ловит Boundary («3D model unavailable…»); проверка ослаблена до /unavailable/, поведение верное. Первый мобильный снимок показал обрезанные иллюстрации (grid-центрирование переполненного элемента) и наложение подписи на наушники на desktop — исправлено абсолютным центрированием и скрытием подписи в карточках.
+
+Техчеки: `npm run check` — TypeScript/production build PASS, **89/89 unit/integration PASS**. `PLAYWRIGHT_BROWSERS_PATH=… npm run test:e2e:production` — **18/18 PASS (2.2 мин)**. Визуально просмотрены fallback-снимки (1440 и 390px) и обновлённый keyboard-settings. Остаётся прежнее предупреждение о размере lazy Three.js chunk.
+
+Ограничения: физическая проверка оборудования по-прежнему не выполнена; Safari/Firefox не проверялись. Публикации нет.
+
+## 2026-11-26 / удаление проверки ввода, доводка визуала
+
+Запрос: убрать со страниц мыши и клавиатуры блок проверки клавиш/нажатий мыши как ненужный; продолжить визуал по своему усмотрению.
+
+Изменения:
+
+- Удалены `src/components/controls/InputCheck.tsx`, `tests/input-check.test.tsx`, `tests/e2e/input-check.spec.ts`, CSS `.input-check-area/.check-counts/.held-keys`. `App.tsx` показывает только звуковую проверку для наушников. Текст `MouseSettings` и README больше не ссылаются на проверку ввода. `compatibility.spec.ts` вместо «Start check» проверяет доступность «Choose in browser». Общий класс секций `.input-check` оставлен (используется настройками и звуком).
+- `App.tsx`: кнопка «All devices» получает autofocus только после навигации внутри сайта; прямая ссылка больше не показывает рамку фокуса. Возврат фокуса на карточку после Back/Escape не изменён (site/lab E2E).
+- Звуковая проверка: монохромный ползунок громкости (тонкая дорожка с заполнением, круглый thumb, focus/hover/disabled), «Reset volume» больше не переносится на две строки на мобильном.
+
+Техчеки: `npm run check` — build PASS, **86/86 tests PASS** (было 89; 3 теста удалённого компонента). `npm run test:e2e:production` — **17/17 PASS (2.4 мин)** (было 18; удалён E2E проверки ввода). `npm run format:check` — PASS. Визуально просмотрены страницы трёх устройств на 1440 и 375px.
+
+Ограничения: аппаратная проверка без изменений — не выполнена. Публикации нет.

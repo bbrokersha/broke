@@ -1,0 +1,126 @@
+[
+  {
+    "id": "demo:mouse",
+    "name": "Gaming Mouse",
+    "manufacturer": "GearFlow Demo",
+    "model": null,
+    "category": "mouse",
+    "vendorId": null,
+    "productId": null,
+    "connection": null,
+    "connected": true,
+    "source": "demo",
+    "capabilities": [
+      {
+        "kind": "dpi_control",
+        "state": "requires_integration",
+        "reason": "A verified device integration is required.",
+        "value": null
+      },
+      {
+        "kind": "polling_rate_control",
+        "state": "requires_integration",
+        "reason": "A verified device integration is required.",
+        "value": null
+      },
+      {
+        "kind": "battery_level",
+        "state": "read_only",
+        "reason": "Illustrative value. No hardware is connected.",
+        "value": 78
+      }
+    ]
+  },
+  {
+    "id": "demo:keyboard",
+    "name": "Mechanical Keyboard",
+    "manufacturer": "GearFlow Demo",
+    "model": null,
+    "category": "keyboard",
+    "vendorId": null,
+    "productId": null,
+    "connection": null,
+    "connected": true,
+    "source": "demo",
+    "capabilities": [
+      {
+        "kind": "rgb_control",
+        "state": "requires_integration",
+        "reason": "A verified browser-compatible RGB driver is required. None is included yet.",
+        "value": null
+      },
+      {
+        "kind": "button_remapping",
+        "state": "unsupported",
+        "reason": "Button remapping is not available in this version.",
+        "value": null
+      }
+    ]
+  },
+  {
+    "id": "demo:headset",
+    "name": "Wireless Headset",
+    "manufacturer": "GearFlow Demo",
+    "model": null,
+    "category": "headset",
+    "vendorId": null,
+    "productId": null,
+    "connection": null,
+    "connected": true,
+    "source": "demo",
+    "capabilities": [
+      {
+        "kind": "volume_control",
+        "state": "supported",
+        "reason": "Simulated control. Changes only this demo session.",
+        "value": 64
+      },
+      {
+        "kind": "battery_level",
+        "state": "read_only",
+        "reason": "Illustrative value. No hardware is connected.",
+        "value": 92
+      }
+    ]
+  },
+  {
+    "id": "demo:monitor",
+    "name": "External Monitor",
+    "manufacturer": "GearFlow Demo",
+    "model": null,
+    "category": "monitor",
+    "vendorId": null,
+    "productId": null,
+    "connection": null,
+    "connected": true,
+    "source": "demo",
+    "capabilities": [
+      {
+        "kind": "brightness_control",
+        "state": "unavailable",
+        "reason": "Websites cannot control physical monitor brightness. This is a simulated monitor.",
+        "value": null
+      }
+    ]
+  },
+  {
+    "id": "demo:rgb",
+    "name": "RGB Controller",
+    "manufacturer": "GearFlow Demo",
+    "model": null,
+    "category": "rgb_controller",
+    "vendorId": null,
+    "productId": null,
+    "connection": null,
+    "connected": true,
+    "source": "demo",
+    "capabilities": [
+      {
+        "kind": "rgb_control",
+        "state": "requires_integration",
+        "reason": "A verified browser-compatible RGB driver is required. None is included yet.",
+        "value": null
+      }
+    ]
+  }
+]
