@@ -2315,51 +2315,6 @@ body {
   margin-top: 8px;
 }
 
-.audio-output {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  font-size: 11px;
-  margin: 20px 0 8px;
-}
-.audio-output > span {
-  color: #aaa;
-}
-.audio-output strong {
-  font-weight: 400;
-  text-align: right;
-  overflow-wrap: anywhere;
-}
-.audio-volume {
-  display: block;
-  font-size: 12px;
-  margin: 22px 0;
-}
-.audio-volume > span {
-  float: right;
-  color: #aaa;
-}
-.audio-volume input {
-  display: block;
-  width: 100%;
-  margin-top: 16px;
-  accent-color: #eee;
-}
-.audio-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  align-items: center;
-}
-.audio-buttons .connect-button {
-  margin: 0;
-  padding: 12px 16px;
-}
-.audio-check button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
 .setting-field {
   display: grid;
   gap: 10px;
@@ -2616,63 +2571,959 @@ body {
   }
 }
 
-/* Test volume: a thin monochrome track with a filled portion and a round thumb. */
-.audio-volume input[type="range"] {
-  appearance: none;
-  -webkit-appearance: none;
-  height: 24px;
-  background: transparent;
-  cursor: pointer;
+/* ───────────── Hover choreography ─────────────
+   Driven by --presence (0…1, cursor proximity reported by each 3D viewer),
+   --mx/--my (pointer position inside the card) and .is-active. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
-.audio-volume input[type="range"]::-webkit-slider-runnable-track {
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(
-    to right,
-    #eee var(--fill, 0%),
-    #ffffff26 var(--fill, 0%)
+.scramble-text {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+}
+@property --orbit-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+/* Soft light that trails the cursor behind the model. */
+.choice-light {
+  position: absolute;
+  inset: 0;
+  -webkit-mask: radial-gradient(closest-side, #000 55%, transparent);
+  mask: radial-gradient(closest-side, #000 55%, transparent);
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(
+    260px circle at var(--mx, 50%) var(--my, 40%),
+    #ffffff12,
+    #ffffff05 45%,
+    transparent 75%
   );
+  opacity: var(--presence, 0);
+  transition: opacity 0.35s;
 }
-.audio-volume input[type="range"]::-moz-range-track {
-  height: 2px;
-  background: #ffffff26;
+
+/* Viewfinder corners close in on the model as the cursor approaches. */
+.choice-frame {
+  position: absolute;
+  inset: 4px 10px;
+  pointer-events: none;
+  --gap: calc((1 - var(--presence, 0)) * 14px);
 }
-.audio-volume input[type="range"]::-moz-range-progress {
-  height: 2px;
-  background: #eee;
-}
-.audio-volume input[type="range"]::-webkit-slider-thumb {
-  -webkit-appearance: none;
+.choice-frame i {
+  position: absolute;
   width: 14px;
   height: 14px;
-  margin-top: -6px;
+  border: 0 solid #ffffff;
+  opacity: calc(var(--presence, 0) * 0.55);
+  transition:
+    translate 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.3s;
+}
+.choice-frame i:nth-child(1) {
+  top: 0;
+  left: 0;
+  border-width: 1px 0 0 1px;
+  translate: calc(var(--gap) * -1) calc(var(--gap) * -1);
+}
+.choice-frame i:nth-child(2) {
+  top: 0;
+  right: 0;
+  border-width: 1px 1px 0 0;
+  translate: var(--gap) calc(var(--gap) * -1);
+}
+.choice-frame i:nth-child(3) {
+  bottom: 0;
+  left: 0;
+  border-width: 0 0 1px 1px;
+  translate: calc(var(--gap) * -1) var(--gap);
+}
+.choice-frame i:nth-child(4) {
+  bottom: 0;
+  right: 0;
+  border-width: 0 1px 1px 0;
+  translate: var(--gap) var(--gap);
+}
+
+/* A thin turntable ring under the model; a highlight orbits it while active. */
+.choice-orbit {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  width: calc(46% + var(--presence, 0) * 22%);
+  height: 22px;
+  translate: -50% 0;
   border-radius: 50%;
-  background: #f5f5f5;
-  border: 3px solid #242424;
-  box-shadow: 0 0 0 1px #f5f5f5;
-  transition: transform 0.2s;
+  border: 1px solid #ffffff;
+  opacity: calc(0.05 + var(--presence, 0) * 0.2);
+  pointer-events: none;
+  -webkit-mask: conic-gradient(
+    from var(--orbit-angle),
+    #000 0deg 70deg,
+    #0005 120deg 300deg,
+    #000 360deg
+  );
+  mask: conic-gradient(
+    from var(--orbit-angle),
+    #000 0deg 70deg,
+    #0005 120deg 300deg,
+    #000 360deg
+  );
+  transition:
+    width 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.35s;
 }
-.audio-volume input[type="range"]::-moz-range-thumb {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #f5f5f5;
-  border: 3px solid #242424;
-  box-shadow: 0 0 0 1px #f5f5f5;
+.device-choice.is-active .choice-orbit {
+  animation: orbit-spin 3.2s linear infinite;
 }
-.audio-volume input[type="range"]:hover:not(:disabled)::-webkit-slider-thumb,
-.audio-volume input[type="range"]:focus-visible::-webkit-slider-thumb {
-  transform: scale(1.2);
+@keyframes orbit-spin {
+  to {
+    --orbit-angle: 360deg;
+  }
 }
-.audio-volume input[type="range"]:focus-visible {
-  outline: 1px solid #ddd;
-  outline-offset: 4px;
+
+/* The model lifts off its ring as the cursor approaches. */
+.persistent-device:not(.is-configuring):not(.is-split) .persistent-hit {
+  translate: 0 calc(var(--presence, 0) * -10px);
+  transition:
+    translate 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.4s;
 }
-.audio-volume input[type="range"]:disabled {
-  opacity: 0.4;
-  cursor: default;
+.persistent-device.is-configuring .persistent-hit {
+  translate: none;
 }
-.audio-check .check-actions .back-button {
-  flex: none;
+
+/* Focus: the other two devices step back while one is approached. */
+.device-choice {
+  transition: opacity 0.4s;
+}
+.device-choices:has(.device-choice.is-active)
+  .device-choice:not(.is-active):not(:focus-within) {
+  opacity: 0.45;
+}
+.minimal-app:has(.choice-headphones.is-active)
+  [data-persistent-device]:not([data-persistent-device="headphones"])
+  .persistent-hit,
+.minimal-app:has(.choice-mouse.is-active)
+  [data-persistent-device]:not([data-persistent-device="mouse"])
+  .persistent-hit,
+.minimal-app:has(.choice-keyboard.is-active)
+  [data-persistent-device]:not([data-persistent-device="keyboard"])
+  .persistent-hit {
+  opacity: 0.35;
+}
+
+/* Index: "01" extends to "01 / 03"; the caption rule fills with presence. */
+.choice-index {
+  display: inline-block;
+  margin-left: 0.6ch;
+  color: #6a6a6a;
+  opacity: 0;
+  translate: -6px 0;
+  transition:
+    opacity 0.3s,
+    translate 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.device-choice.is-active .choice-index {
+  opacity: 1;
+  translate: 0 0;
+}
+.choice-caption {
+  position: relative;
+}
+.choice-caption::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: 0;
+  width: 100%;
+  height: 1px;
+  background: #f2f2f2;
+  transform-origin: left;
+  transform: scaleX(var(--presence, 0));
+  transition: transform 0.25s;
+}
+.choice-caption p {
+  transition: color 0.3s;
+}
+.device-choice.is-active .choice-caption p {
+  color: #d0d0d0;
+}
+
+/* Arrow: square outline that inverts, with the vector redrawn on arrival. */
+.device-choice .choice-arrow {
+  transform: none;
+  transition:
+    color 0.3s,
+    translate 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.device-choice.is-active .choice-arrow,
+.device-choice .choice-arrow:focus-visible {
+  color: #fff;
+  transform: none;
+  translate: 4px -4px;
+}
+.device-choice.is-active .vector-shaft,
+.device-choice.is-active .vector-head {
+  stroke-dasharray: 30;
+  animation: vector-draw 0.5s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.device-choice.is-active .vector-head {
+  animation-delay: 0.12s;
+}
+@keyframes vector-draw {
+  from {
+    stroke-dashoffset: 30;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.device-choice:active .choice-arrow {
+  translate: 1px -1px;
+  scale: 0.94;
+}
+
+@media (hover: none), (max-width: 700px) {
+  .choice-frame,
+  .choice-orbit,
+  .choice-light {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .choice-light,
+  .choice-frame i,
+  .choice-orbit,
+  .persistent-device .persistent-hit,
+  .device-choice,
+  .choice-index,
+  .choice-caption::before,
+  .choice-caption p,
+  .device-choice .choice-arrow {
+    transition: none;
+  }
+  .device-choice.is-active .choice-orbit,
+  .device-choice.is-active .vector-shaft,
+  .device-choice.is-active .vector-head {
+    animation: none;
+  }
+  .persistent-device:not(.is-configuring) .persistent-hit,
+  .device-choice.is-active .choice-arrow {
+    translate: none;
+  }
+}
+
+/* ───────────── Split configuration (desktop) ─────────────
+   The opened device owns the whole left half of the screen and is cropped by
+   its edges; the right half is the technical panel. */
+@media (min-width: 901px) {
+  .selection-view {
+    padding: 0 0 60px calc(50% + clamp(24px, 4vw, 72px));
+  }
+  .selection-view .selection-body,
+  .selection-mouse .selection-body {
+    display: block;
+    margin-top: 28px;
+  }
+  .selection-view .configuration-model-slot,
+  .selection-mouse .configuration-model-slot {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: 50vw;
+    height: 100vh;
+    height: 100svh;
+    min-height: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+  .selection-view .selection-content,
+  .selection-mouse .selection-content {
+    width: 100%;
+    max-width: 480px;
+    justify-self: auto;
+  }
+  .persistent-device.is-split {
+    z-index: 2;
+    overflow: hidden;
+  }
+  /* Header and back link stay readable above the model. */
+  .site-header {
+    position: relative;
+    z-index: 5;
+  }
+  .minimal-app:has(.selection-view) .site-footer {
+    margin-left: 50%;
+    padding-left: clamp(24px, 4vw, 72px);
+    position: relative;
+    z-index: 5;
+  }
+  .minimal-app:has(.selection-view) .main-stage {
+    align-items: start;
+  }
+  /* Hairline seam and soft vignette where the model meets the panel. */
+  .persistent-device.is-split::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 50vw;
+    pointer-events: none;
+    background:
+      linear-gradient(to left, #ffffff14, #ffffff14) right / 1px 100% no-repeat,
+      linear-gradient(to left, #222 0, transparent 22%),
+      linear-gradient(to bottom, #222 0, #22222200 150px),
+      linear-gradient(to top, #222 0, #22222200 120px),
+      radial-gradient(ellipse at 35% 50%, transparent 55%, #1d1d1d 100%);
+    opacity: var(--stage, 0);
+  }
+  .persistent-device.is-split .model-gesture-note {
+    z-index: 1;
+    left: clamp(24px, 5.3vw, 96px);
+    right: auto;
+    bottom: 28px;
+    text-align: left;
+    color: #8a8a8a;
+    letter-spacing: 0.4px;
+  }
+  @keyframes split-seam {
+    to {
+      opacity: 1;
+    }
+  }
+  /* The panel arrives once the device has flown into the left half: each
+     block wipes up from a hairline, one after another. */
+  .selection-view .selection-content {
+    clip-path: none !important;
+    transform: none !important;
+  }
+  .selection-view .selection-content::before {
+    animation-delay: 0.85s;
+  }
+  .selection-view .selection-content > * {
+    animation: panel-rise 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: calc(0.95s + var(--i, 0) * 0.08s);
+  }
+  .selection-view .selection-content > :nth-child(2) {
+    --i: 1;
+  }
+  .selection-view .selection-content > :nth-child(3) {
+    --i: 2;
+  }
+  .selection-view .selection-content > :nth-child(4) {
+    --i: 3;
+  }
+  .selection-view .selection-content > :nth-child(5) {
+    --i: 4;
+  }
+  .selection-view .selection-content > :nth-child(n + 6) {
+    --i: 5;
+  }
+  .selection-view .back-button {
+    animation: panel-rise 0.7s 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes panel-rise {
+    from {
+      opacity: 0;
+      translate: 0 22px;
+      clip-path: inset(100% 0 0 0);
+    }
+    to {
+      opacity: 1;
+      translate: 0 0;
+      clip-path: inset(-20% -10% -20% -10%);
+    }
+  }
+}
+@media (min-width: 901px) and (prefers-reduced-motion: reduce) {
+  .persistent-device.is-split::after,
+  .selection-view .selection-content > *,
+  .selection-view .back-button {
+    animation: none;
+    opacity: 1;
+  }
+}
+
+/* ───────────── Split stage overlay ─────────────
+   Viewfinder corners, a single scan pass and a parts readout on the left half.
+   --stage (0…1) is the opening timeline written by the 3D viewer. */
+.split-readout {
+  display: none;
+}
+@media (min-width: 901px) {
+  .split-readout {
+    display: block;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 50vw;
+    pointer-events: none;
+    z-index: 1;
+    --inset: clamp(20px, 3.2vw, 48px);
+  }
+  .split-corner {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border: 0 solid #ffffff;
+    opacity: 0;
+    transition:
+      opacity 0.5s,
+      translate 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .split-corner:nth-child(1) {
+    top: calc(var(--inset) + 92px);
+    left: var(--inset);
+    border-width: 1px 0 0 1px;
+    translate: -18px -18px;
+  }
+  .split-corner:nth-child(2) {
+    top: calc(var(--inset) + 92px);
+    right: var(--inset);
+    border-width: 1px 1px 0 0;
+    translate: 18px -18px;
+  }
+  .split-corner:nth-child(3) {
+    bottom: calc(var(--inset) + 34px);
+    left: var(--inset);
+    border-width: 0 0 1px 1px;
+    translate: -18px 18px;
+  }
+  .split-corner:nth-child(4) {
+    bottom: calc(var(--inset) + 34px);
+    right: var(--inset);
+    border-width: 0 1px 1px 0;
+    translate: 18px 18px;
+  }
+  .is-open .split-corner {
+    opacity: 0.32;
+    translate: 0 0;
+    transition-delay: 0.85s;
+  }
+  /* One luminous pass down the opened device, then it rests. */
+  .split-scan {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 1px;
+    background: linear-gradient(
+      to right,
+      transparent,
+      #ffffffb0 30%,
+      #ffffff 50%,
+      #ffffffb0 70%,
+      transparent
+    );
+    box-shadow: 0 0 24px 4px #ffffff22;
+    opacity: 0;
+  }
+  .is-open .split-scan {
+    animation: split-scan 1.6s 0.75s cubic-bezier(0.45, 0, 0.2, 1) both;
+  }
+  @keyframes split-scan {
+    0% {
+      top: 6%;
+      opacity: 0;
+    }
+    12% {
+      opacity: 0.9;
+    }
+    85% {
+      opacity: 0.6;
+    }
+    100% {
+      top: 94%;
+      opacity: 0;
+    }
+  }
+  .split-readout p {
+    position: absolute;
+    left: var(--inset);
+    bottom: var(--inset);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 0;
+    font-size: 10px;
+    letter-spacing: 1.2px;
+    text-transform: uppercase;
+    color: #9a9a9a;
+    opacity: 0;
+    translate: 0 8px;
+    transition:
+      opacity 0.3s,
+      translate 0.3s;
+  }
+  .split-readout b {
+    color: #f2f2f2;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .split-rule {
+    width: 18px;
+    height: 1px;
+    background: #ffffff30;
+  }
+  .is-open .split-readout p {
+    opacity: 1;
+    translate: 0 0;
+    transition:
+      opacity 0.6s 0.5s,
+      translate 0.8s 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .split-corner,
+  .split-readout p {
+    transition: none !important;
+  }
+  .is-open .split-scan {
+    animation: none;
+  }
+}
+
+/* ───────────── Split stage: drawing-board layer ───────────── */
+@media (min-width: 901px) {
+  .persistent-device.is-split .persistent-hit {
+    position: relative;
+    z-index: 1;
+  }
+  .persistent-device.is-split::after {
+    z-index: 2;
+  }
+  .persistent-device.is-split .split-readout {
+    z-index: 3;
+  }
+  .split-backdrop {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 50vw;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+  }
+  /* Blueprint grid that resolves from the centre as the stage opens. */
+  .split-grid {
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(#ffffff09 1px, transparent 1px) 0 0 / 64px 64px,
+      linear-gradient(90deg, #ffffff09 1px, transparent 1px) 0 0 / 64px 64px;
+    -webkit-mask: radial-gradient(
+      ellipse 70% 60% at 42% 50%,
+      #000 0%,
+      transparent calc(20% + var(--stage, 0) * 60%)
+    );
+    mask: radial-gradient(
+      ellipse 70% 60% at 42% 50%,
+      #000 0%,
+      transparent calc(20% + var(--stage, 0) * 60%)
+    );
+    opacity: var(--stage, 0);
+  }
+  /* Oversized outline name behind the model, cropped by the screen edge. */
+  .split-word {
+    position: absolute;
+    left: -0.06em;
+    bottom: -0.2em;
+    font-size: clamp(120px, 17vw, 300px);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: transparent;
+    -webkit-text-stroke: 1px #ffffff26;
+    opacity: var(--stage, 0);
+    translate: calc((1 - var(--stage, 0)) * 18vw) 0;
+  }
+  .is-open .split-word {
+    animation: word-drift 40s 1.6s linear infinite alternate;
+  }
+  @keyframes word-drift {
+    to {
+      transform: translateX(-12vw);
+    }
+  }
+  /* Rulers along the bottom and the seam. */
+  .split-ruler {
+    position: absolute;
+    opacity: calc(var(--stage, 0) * 0.9);
+  }
+  .split-ruler-x {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 10px;
+    background:
+      linear-gradient(90deg, #ffffff40 1px, transparent 1px) 0 100% / 80px 10px
+        repeat-x,
+      linear-gradient(90deg, #ffffff22 1px, transparent 1px) 0 100% / 16px 5px
+        repeat-x;
+  }
+  .split-ruler-y {
+    top: 0;
+    bottom: 0;
+    right: 0;
+    width: 10px;
+    background:
+      linear-gradient(#ffffff40 1px, transparent 1px) 100% 0 / 10px 80px
+        repeat-y,
+      linear-gradient(#ffffff22 1px, transparent 1px) 100% 0 / 5px 16px repeat-y;
+  }
+
+  /* Callouts: dot on the part, elbow line, label in the right column. */
+  .split-callouts {
+    position: absolute;
+    inset: 0;
+    width: 100vw;
+  }
+  .callout-lines {
+    position: absolute;
+    inset: 0;
+    width: 100vw;
+    height: 100vh;
+    overflow: visible;
+  }
+  .callout-lines polyline {
+    fill: none;
+    stroke: #ffffff8c;
+    stroke-width: 1;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .callout-lines circle {
+    fill: #f2f2f2;
+    stroke: #242424;
+    stroke-width: 2;
+    opacity: 0;
+  }
+  .callout-tag {
+    position: absolute;
+    top: 0;
+    left: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 3px 8px 3px 6px;
+    background: #1f1f1fd9;
+    border-left: 1px solid #ffffff66;
+    font-size: 10px;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: #cfcfcf;
+    opacity: 0;
+    will-change: transform, opacity;
+  }
+  .callout-tag b {
+    font-weight: 500;
+    color: #f2f2f2;
+    font-variant-numeric: tabular-nums;
+  }
+  .callout-tag span {
+    clip-path: inset(0 calc((1 - var(--reveal, 0)) * 100%) 0 0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .is-open .split-word {
+    animation: none;
+  }
+}
+
+/* ───────────── Desktop home: one stage, a list of names ─────────────
+   Every card's model slot is placed on the same large stage; only the
+   current device is visible there (see PersistentDevices `is-dormant`). */
+.hero-word {
+  display: none;
+}
+@media (min-width: 901px) {
+  .chooser {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(320px, 5fr) 7fr;
+    grid-template-rows: auto 1fr auto;
+    column-gap: 4vw;
+    min-height: calc(100svh - 110px - 85px);
+    padding: 3vh 0 2vh;
+    align-items: start;
+  }
+  .chooser .intro {
+    grid-column: 1;
+    grid-row: 1;
+    text-align: left;
+    margin: 0;
+    position: relative;
+    z-index: 5;
+  }
+  .chooser .intro h1 {
+    font-size: clamp(34px, 3.6vw, 60px);
+    letter-spacing: -2px;
+    line-height: 1.08;
+    max-width: 9.5em;
+  }
+  .chooser .intro-subtitle {
+    margin-top: 18px;
+  }
+  .chooser .device-choices {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: center;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin: 5vh 0 0;
+    position: static;
+    z-index: 5;
+  }
+  .chooser .chooser-hint {
+    grid-column: 1;
+    grid-row: 3;
+    justify-content: flex-start;
+    margin-top: 4vh;
+  }
+  .chooser .device-choice {
+    position: static;
+    display: grid;
+    grid-template-columns: 48px 1fr;
+    align-items: center;
+    padding: 0;
+    border-radius: 0;
+    perspective: none;
+    border-top: 1px solid #ffffff12;
+    opacity: 1 !important;
+  }
+  .chooser .device-choice:last-child {
+    border-bottom: 1px solid #ffffff12;
+  }
+  .chooser .device-choice .choice-light,
+  .chooser .device-choice .choice-index {
+    display: none;
+  }
+  .chooser .choice-number {
+    grid-column: 1;
+    align-self: start;
+    padding-top: 26px;
+    color: #5a5a5a;
+    transition: color 0.3s;
+  }
+  .chooser .device-choice .choice-caption {
+    grid-column: 2;
+    border: 0;
+    margin: 0;
+    padding: 18px 0;
+    transform: none;
+    position: relative;
+  }
+  .chooser .device-choice .choice-caption::before {
+    top: -1px;
+    left: -48px;
+    width: calc(100% + 48px);
+    transform: scaleX(0);
+    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .chooser .device-choice.is-current .choice-caption::before {
+    transform: scaleX(1);
+  }
+  .chooser .choice-caption h2 {
+    font-size: clamp(30px, 3.3vw, 54px);
+    font-weight: 500;
+    letter-spacing: -1.5px;
+    line-height: 1.15;
+    color: #4f4f4f;
+    transition:
+      color 0.35s,
+      translate 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .chooser .choice-caption p {
+    max-height: 0;
+    opacity: 0;
+    margin-top: 0;
+    overflow: hidden;
+    transition:
+      max-height 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.35s,
+      margin-top 0.45s;
+  }
+  .chooser .device-choice.is-current .choice-number {
+    color: #f2f2f2;
+  }
+  .chooser .device-choice.is-current .choice-caption h2 {
+    color: #f2f2f2;
+    translate: 10px 0;
+  }
+  .chooser .device-choice.is-current .choice-caption p {
+    max-height: 30px;
+    opacity: 1;
+    margin-top: 8px;
+    translate: 10px 0;
+  }
+  .chooser .device-choice .choice-arrow {
+    opacity: 0;
+    translate: -10px 0;
+    transition:
+      opacity 0.3s,
+      translate 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+      color 0.3s;
+  }
+  .chooser .device-choice.is-current .choice-arrow,
+  .chooser .device-choice .choice-arrow:focus-visible {
+    opacity: 1;
+    translate: 0 0;
+    color: #fff;
+  }
+  /* The shared stage on the right. */
+  .chooser .device-choice .model-stage {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 58%;
+    height: auto;
+    pointer-events: none;
+  }
+  .chooser .device-choice:not(.is-current) .choice-frame,
+  .chooser .device-choice:not(.is-current) .choice-orbit {
+    display: none;
+  }
+  .chooser .choice-orbit {
+    bottom: 9%;
+    height: 34px;
+  }
+  .chooser .choice-frame {
+    inset: 6% 4%;
+  }
+  .chooser .choice-frame i {
+    width: 22px;
+    height: 22px;
+  }
+  /* Oversized outline name of the current device behind the stage. */
+  .hero-word {
+    display: block;
+    position: absolute;
+    right: -1vw;
+    bottom: 6%;
+    width: 64%;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 0;
+    text-align: right;
+  }
+  .hero-word span {
+    display: inline-block;
+    font-size: clamp(110px, 13vw, 260px);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.06em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: transparent;
+    -webkit-text-stroke: 1px #ffffff1f;
+    animation: hero-word-in 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  @keyframes hero-word-in {
+    from {
+      opacity: 0;
+      translate: 0 40%;
+      letter-spacing: 0.04em;
+    }
+  }
+  /* Stage switches: the outgoing device dissolves, the new one assembles. */
+  .persistent-device {
+    transition:
+      filter 0.45s,
+      scale 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .persistent-device.is-dormant {
+    filter: blur(10px);
+    scale: 0.92;
+  }
+}
+@media (min-width: 901px) and (prefers-reduced-motion: reduce) {
+  .hero-word span {
+    animation: none;
+  }
+  .persistent-device {
+    transition: none;
+  }
+}
+.pixel-word {
+  display: inline;
   white-space: nowrap;
+}
+
+/* Narrow layout: outline name behind the opened model. */
+.configuration-model-slot {
+  position: relative;
+}
+.slot-word {
+  position: absolute;
+  left: 50%;
+  bottom: 4%;
+  translate: -50% 0;
+  font-size: clamp(64px, 21vw, 150px);
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: transparent;
+  -webkit-text-stroke: 1px #ffffff1f;
+  pointer-events: none;
+  animation: slot-word-in 0.9s 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes slot-word-in {
+  from {
+    opacity: 0;
+    translate: -50% 40%;
+  }
+}
+@media (min-width: 901px) {
+  .slot-word {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .slot-word {
+    animation: none;
+  }
+}
+
+/* Returning home: let the device fly back first, then bring the list in. */
+@media (min-width: 901px) and (prefers-reduced-motion: no-preference) {
+  /* Animate the text only: a transformed ancestor would become the
+     containing block of the shared model stage and move it. */
+  html.has-navigated .chooser .intro,
+  html.has-navigated .chooser .choice-number,
+  html.has-navigated .chooser .choice-caption,
+  html.has-navigated .chooser .chooser-hint {
+    animation: chooser-return 0.7s 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  html.has-navigated .chooser .choice-number,
+  html.has-navigated .chooser .choice-caption {
+    animation-delay: 0.7s;
+  }
+  @keyframes chooser-return {
+    from {
+      opacity: 0;
+      translate: -18px 0;
+    }
+  }
+}
+
+/* R3F re-enables pointer events on its own wrapper; a dormant or staged
+   device must never catch the cursor meant for the page around it. */
+.persistent-device.is-dormant,
+.persistent-device.is-dormant *,
+.persistent-device.is-split,
+.persistent-device.is-split * {
+  pointer-events: none !important;
 }

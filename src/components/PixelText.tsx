@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useRef } from "react";
 import {
   motion,
   useMotionValue,
@@ -59,10 +59,21 @@ function Glyph({ char, index }: { char: string; index: number }) {
   );
 }
 export function PixelText({ text }: { text: string }) {
+  // Words stay unbreakable; lines wrap only at the spaces between them.
+  let index = 0;
+  const words = text.split(" ");
   return (
     <span className="pixel-text" aria-label={text}>
-      {Array.from(text).map((char, index) => (
-        <Glyph key={`${index}-${char}`} char={char} index={index} />
+      {words.map((word, w) => (
+        <Fragment key={`${w}-${word}`}>
+          {w > 0 && (index++, " ")}
+          <span className="pixel-word">
+            {Array.from(word).map((char) => {
+              const i = index++;
+              return <Glyph key={`${i}-${char}`} char={char} index={i} />;
+            })}
+          </span>
+        </Fragment>
       ))}
     </span>
   );

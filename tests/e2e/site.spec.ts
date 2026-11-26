@@ -22,13 +22,7 @@ test("minimal device chooser: selection, keyboard access and responsive layout",
     await expect(
       page.getByRole("region", { name: new RegExp(`${kind} selection`, "i") }),
     ).toBeVisible();
-    await expect(page.getByRole("slider")).toHaveCount(
-      kind === "headphones" ? 1 : 0,
-    );
-    if (kind === "headphones")
-      await expect(
-        page.getByRole("slider", { name: "Test volume" }),
-      ).toBeEnabled();
+    await expect(page.getByRole("slider")).toHaveCount(0);
     await expect(
       page.getByRole("button", { name: "Refresh devices" }),
     ).toBeEnabled();

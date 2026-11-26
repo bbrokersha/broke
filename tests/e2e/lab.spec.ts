@@ -2,7 +2,8 @@ import { test, expect } from "@playwright/test";
 test("continuous real model selection, automatic reveal and reverse navigation", async ({
   page,
 }) => {
-  test.setTimeout(120000);
+  // Three full open/close cycles with software WebGL in headless runs.
+  test.setTimeout(300000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto("/");
@@ -20,6 +21,11 @@ test("continuous real model selection, automatic reveal and reverse navigation",
     await canvas.evaluate((n) => {
       (window as any).originalCanvas = n;
     });
+    // The home stage shows one device at a time: pick it from the list.
+    await page
+      .getByRole("button", { name: `Choose ${kind}`, exact: true })
+      .hover();
+    await expect(visual).not.toHaveClass(/is-dormant/);
     await visual.hover();
     await expect
       .poll(async () => Number(await canvas.getAttribute("data-reveal")))
@@ -43,12 +49,21 @@ test("continuous real model selection, automatic reveal and reverse navigation",
       path: `outputs/broke-${kind}-control.png`,
       fullPage: true,
     });
-    await canvas.focus();
-    const before = await canvas.getAttribute("data-camera");
-    await page.keyboard.press("ArrowRight");
+    // No manual rotation: the model turns slowly on its own.
     await expect
-      .poll(() => canvas.getAttribute("data-camera"))
-      .not.toBe(before);
+      .poll(async () => Number(await canvas.getAttribute("data-stage")), {
+        timeout: 20000,
+      })
+      .toBe(1);
+    const spin = async () => Number(await canvas.getAttribute("data-spin"));
+    const before = await spin();
+    await expect.poll(spin, { timeout: 10000 }).toBeGreaterThan(before + 0.05);
+    const camera = await canvas.getAttribute("data-camera");
+    await page.mouse.move(300, 400);
+    await page.mouse.down();
+    await page.mouse.move(500, 420, { steps: 6 });
+    await page.mouse.up();
+    expect(await canvas.getAttribute("data-camera")).toBe(camera);
     await page.getByRole("button", { name: /All devices/ }).click();
     await expect(
       page.getByRole("button", { name: `Choose ${kind}`, exact: true }),

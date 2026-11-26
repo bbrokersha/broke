@@ -1,22 +1,88 @@
 import { ViewerBoundary } from "./ViewerBoundary";
-import { lazy, Suspense, useLayoutEffect, useState, useEffect } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { DeviceKind } from "./DeviceSculpture";
+import type { SplitStage, ViewRect } from "./lab/DeviceViewer";
+import { choices } from "./DeviceChoice";
 const Viewer = lazy(() => import("./lab/DeviceViewer"));
 const kinds: DeviceKind[] = ["headphones", "mouse", "keyboard"];
-type Rect = { left: number; top: number; width: number; height: number };
+type Rect = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  // Desktop configuration: the slot is the fixed left half of the viewport.
+  fixed?: boolean;
+};
+const toView = (r: Rect): ViewRect => ({
+  x: r.left - (r.fixed ? 0 : window.scrollX),
+  y: r.top - (r.fixed ? 0 : window.scrollY),
+  w: r.width,
+  h: r.height,
+});
+/** Small centred frame used when a split view is opened by direct link. */
+const centred = (panel: ViewRect): ViewRect => ({
+  x: panel.x + panel.w * 0.3,
+  y: panel.y + panel.h * 0.36,
+  w: panel.w * 0.4,
+  h: panel.h * 0.28,
+});
+const HERO_QUERY = "(min-width: 901px)";
 export function PersistentDevices({
   selected,
+  current,
   onSelect,
 }: {
   selected: DeviceKind | null;
+  current: DeviceKind;
   onSelect: (kind: DeviceKind) => void;
 }) {
+  // Desktop home is one large stage: only the current device is shown there.
+  const [hero, setHero] = useState(() => window.matchMedia(HERO_QUERY).matches);
+  useEffect(() => {
+    const query = window.matchMedia(HERO_QUERY);
+    const update = () => setHero(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
   const [rects, setRects] = useState<Partial<Record<DeviceKind, Rect>>>({});
+  const [stages, setStages] = useState<Partial<Record<DeviceKind, SplitStage>>>(
+    {},
+  );
+  const [viewport, setViewport] = useState({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
   const reduce = useReducedMotion();
   const [animateLayout, setAnimateLayout] = useState(true);
+  const lastCard = useRef<Partial<Record<DeviceKind, ViewRect>>>({});
+  const lastPanel = useRef<ViewRect | null>(null);
+  // Set when a split stage hands back to its card: that move must be instant.
+  const instant = useRef<Partial<Record<DeviceKind, boolean>>>({});
+  useEffect(() => {
+    instant.current = {};
+  });
   useLayoutEffect(() => {
     setAnimateLayout(true);
+    // Capture where the chosen card was before the chooser disappears.
+    if (selected) {
+      const known = rects[selected];
+      const before = Number(document.documentElement.dataset.fromScroll ?? 0);
+      if (known && !known.fixed)
+        lastCard.current[selected] = {
+          x: known.left - window.scrollX,
+          y: known.top - before,
+          w: known.width,
+          h: known.height,
+        };
+    }
     const measure = () => {
       const next: Partial<Record<DeviceKind, Rect>> = {};
       for (const kind of kinds) {
@@ -25,18 +91,45 @@ export function PersistentDevices({
             ? ".configuration-model-slot"
             : `[data-model-slot="${kind}"]`,
         );
-        if (node) {
-          const r = node.getBoundingClientRect();
-          if (r.width && r.height)
-            next[kind] = {
-              left: r.left + window.scrollX,
-              top: r.top + window.scrollY,
-              width: r.width,
-              height: r.height,
-            };
-        }
+        if (!node) continue;
+        const r = node.getBoundingClientRect();
+        if (!r.width || !r.height) continue;
+        const fixed = getComputedStyle(node).position === "fixed";
+        next[kind] = {
+          left: r.left + (fixed ? 0 : window.scrollX),
+          top: r.top + (fixed ? 0 : window.scrollY),
+          width: r.width,
+          height: r.height,
+          fixed,
+        };
+        if (fixed) lastPanel.current = toView(next[kind]!);
+        else lastCard.current[kind] = toView(next[kind]!);
       }
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
       setRects((old) => ({ ...old, ...next }));
+      setStages((old) => {
+        const out = { ...old };
+        const panel = lastPanel.current;
+        for (const kind of kinds) {
+          const stage = old[kind];
+          if (selected === kind) {
+            if (next[kind]?.fixed && panel)
+              out[kind] = {
+                card: stage?.card ?? lastCard.current[kind] ?? centred(panel),
+                panel,
+                open: true,
+              };
+            else if (next[kind]) out[kind] = undefined; // narrow layout
+          } else if (stage) {
+            out[kind] = {
+              card: lastCard.current[kind] ?? stage.card,
+              panel: stage.panel,
+              open: false,
+            };
+          }
+        }
+        return out;
+      });
     };
     measure();
     const observer =
@@ -62,27 +155,49 @@ export function PersistentDevices({
       {kinds.map((kind) => {
         const rect = rects[kind];
         if (!rect) return null;
+        const stage = stages[kind] ?? null;
         const active = selected === kind,
-          hidden = !!selected && !active;
+          hidden = !!selected && !active && !stage;
+        const dormant = hero && !selected && !stage && kind !== current;
+        const { fixed, ...box } = rect;
+        const number = choices.find((c) => c.kind === kind)?.number;
+        // A split stage covers the viewport; the zoom happens inside WebGL.
+        const target = stage
+          ? { left: 0, top: 0, width: viewport.width, height: viewport.height }
+          : box;
         return (
           <motion.div
             key={kind}
-            className={`persistent-device ${active ? "is-configuring" : ""}`}
+            className={`persistent-device ${active ? "is-configuring" : ""} ${
+              dormant ? "is-dormant" : ""
+            } ${stage ? "is-split" : ""} ${stage?.open ? "is-open" : ""}`}
             data-persistent-device={kind}
             aria-hidden={hidden}
             initial={false}
-            animate={{ ...rect, opacity: hidden ? 0 : 1 }}
+            animate={{ ...target, opacity: hidden || dormant ? 0 : 1 }}
             transition={{
-              duration: reduce || !animateLayout ? 0 : 0.78,
+              duration:
+                reduce || !animateLayout || stage || instant.current[kind]
+                  ? 0
+                  : 0.78,
               ease: [0.22, 1, 0.36, 1],
-              opacity: { duration: reduce ? 0 : 0.18 },
+              opacity: { duration: reduce ? 0 : hero ? 0.45 : 0.18 },
             }}
-            style={{ pointerEvents: hidden ? "none" : "auto" }}
+            style={{
+              pointerEvents: hidden || dormant || stage ? "none" : "auto",
+              position: stage ? "fixed" : undefined,
+            }}
           >
+            {stage && (
+              <div className="split-backdrop" aria-hidden="true">
+                <span className="split-grid" />
+                <span className="split-word">{kind}</span>
+              </div>
+            )}
             <div
               className="persistent-hit"
               role={active ? undefined : "button"}
-              tabIndex={active || hidden ? -1 : 0}
+              tabIndex={active || hidden || dormant || stage ? -1 : 0}
               aria-label={active ? undefined : `Open ${kind} controls`}
               onClick={() => {
                 if (!active) onSelect(kind);
@@ -100,6 +215,12 @@ export function PersistentDevices({
                 >
                   <Viewer
                     kind={kind}
+                    stage={stage}
+                    dormant={dormant}
+                    onClosed={() => {
+                      instant.current[kind] = true;
+                      setStages((old) => ({ ...old, [kind]: undefined }));
+                    }}
                     inspection={active}
                     automaticReveal
                     persistent
@@ -107,10 +228,26 @@ export function PersistentDevices({
                 </Suspense>
               </ViewerBoundary>
             </div>
-            {active && (
-              <span className="model-gesture-note">
-                Drag to rotate · Arrow keys to rotate
-              </span>
+            {stage && (
+              <div className="split-readout" aria-hidden="true">
+                <span className="split-corner" />
+                <span className="split-corner" />
+                <span className="split-corner" />
+                <span className="split-corner" />
+                <span className="split-scan" />
+                <span className="split-ruler split-ruler-x" />
+                <span className="split-ruler split-ruler-y" />
+                <div className="split-callouts" />
+                <p>
+                  <span>B-{number}</span>
+                  <span className="split-rule" />
+                  <span>
+                    <b data-part-count>00</b> parts
+                  </span>
+                  <span className="split-rule" />
+                  <span>auto-rotate</span>
+                </p>
+              </div>
             )}
           </motion.div>
         );

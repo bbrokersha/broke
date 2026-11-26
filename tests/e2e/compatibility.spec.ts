@@ -128,8 +128,9 @@ test("failed 3D module does not take down device controls", async ({
     .getByRole("button", { name: "Choose headphones", exact: true })
     .click();
   await expect(
-    page.getByRole("region", { name: "Headphone sound check" }),
+    page.getByRole("region", { name: "Headphones selection" }),
   ).toBeVisible();
+  await expect(page.getByRole("slider")).toHaveCount(0);
 });
 
 test("without WebGL each stage keeps a device illustration", async ({

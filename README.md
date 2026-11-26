@@ -19,7 +19,8 @@ Open the Local URL printed by Vite, normally http://127.0.0.1:5173. If dependenc
 ## Interface
 
 - Three interactive device illustrations with cursor tilt, spring motion and individually animated parts.
-- Headphones includes a 1.2-second left/right sound check, test-only volume and Stop. Browser output selection is offered only when both permission selection and AudioContext routing APIs exist; otherwise the labeled system default is used. No microphone permission is requested.
+- Desktop home is one large stage: hover or focus a name in the list to bring that device onto it. Opening flies the model into the whole left half, opened, with callouts tracking real parts; the right half holds the technical panel. Below 901px the home uses cards and the configuration view is a single column. Models turn on their own; there is no manual rotation.
+- Headphones lists browser-exposed audio outputs; no sound is played and no microphone permission is requested.
 - Selected devices expose read-only identity and capability details.
 - A single device granted in the browser chooser is selected automatically; cancellation preserves an existing selection.
 - A failed 3D module leaves device controls and navigation usable.
@@ -75,6 +76,6 @@ Move near a device to reveal a little of its construction. Click the model or it
 
 Read [AGENTS.md](AGENTS.md), the [ordered implementation plan](docs/DEVELOPMENT_PLAN.md) and [work log](docs/WORK_LOG.md). Every functional stage includes technical checks and a record of what was actually verified.
 
-## Local test preferences
+## Local storage
 
-Test volume is remembered under `broke.preferences.v1`. Reset volume removes only this preference and restores 20%. Corrupt/unsupported data falls back to the default with a notice; denied storage does not prevent using the current page. Device IDs, selected outputs and input history are never stored. See [hardware integration research](docs/HARDWARE_SUPPORT.md) for the next device-specific work.
+The site stores nothing in the browser. Device IDs, selected outputs and input history are never stored. See [hardware integration research](docs/HARDWARE_SUPPORT.md) for the next device-specific work.

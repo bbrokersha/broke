@@ -2,7 +2,6 @@ import { MouseBattery } from "@/components/controls/MouseBattery";
 import { isMayaX } from "@/services/hardware/maya";
 import { MouseSettings } from "@/components/controls/MouseSettings";
 import { KeyboardSettings } from "@/components/controls/KeyboardSettings";
-import { AudioCheck } from "@/components/controls/AudioCheck";
 import { DeviceDetails } from "@/components/controls/DeviceDetails";
 import { PixelText } from "@/components/PixelText";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -83,7 +82,11 @@ function DeviceSelection({
         <div
           className="selected-art configuration-model-slot"
           aria-label="Interactive device presentation"
-        />
+        >
+          <span className="slot-word" aria-hidden="true">
+            {kind}
+          </span>
+        </div>
         <motion.div
           className="selection-content"
           initial={reduce ? false : { clipPath: "inset(0 100% 0 0)", x: 24 }}
@@ -204,7 +207,6 @@ function DeviceSelection({
                 ? "Device access needs a browser with WebHID, such as desktop Chrome or Edge."
                 : "Your browser asks before sharing a device. Some standard mice and keyboards are protected."}
           </p>
-          {kind === "headphones" && <AudioCheck />}
           {integration?.state === "unavailable" && (
             <p className="provider-note">{integration.message}</p>
           )}
@@ -221,8 +223,22 @@ export function App() {
     ) as DeviceKind | null;
   };
   const [kind, updateKind] = useState<DeviceKind | null>(fromHash);
+  // The device shown on the home stage; follows hover/focus on the name list.
+  const [current, setCurrent] = useState<DeviceKind>(
+    () => fromHash() ?? "headphones",
+  );
+  // The desktop split view pins the model to the viewport. Start every
+  // transition from the top so page and viewport coordinates coincide.
+  const alignForSplit = () => {
+    // Remember where the page was so the opening starts from the card as seen.
+    document.documentElement.dataset.fromScroll = String(window.scrollY);
+    if (window.matchMedia("(min-width: 901px)").matches && window.scrollY)
+      window.scrollTo(0, 0);
+  };
   const setKind = (value: DeviceKind | null) => {
     document.documentElement.classList.add("has-navigated");
+    alignForSplit();
+    if (value) setCurrent(value);
     history.pushState(
       null,
       "",
@@ -231,7 +247,12 @@ export function App() {
     updateKind(value);
   };
   useEffect(() => {
-    const sync = () => updateKind(fromHash());
+    const sync = () => {
+      alignForSplit();
+      const next = fromHash();
+      if (next) setCurrent(next);
+      updateKind(next);
+    };
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, []);
@@ -382,12 +403,17 @@ export function App() {
                     Choose a device. Make it yours.
                   </motion.p>
                 </div>
+                <div className="hero-word" aria-hidden="true">
+                  <span key={current}>{current}</span>
+                </div>
                 <div className="device-choices">
                   {choices.map((choice, index) => (
                     <DeviceChoice
                       {...choice}
                       index={index}
                       key={choice.kind}
+                      current={current === choice.kind}
+                      onPreview={() => setCurrent(choice.kind)}
                       onSelect={() => setKind(choice.kind)}
                       buttonRef={(element) => {
                         if (element && restoreFocus.current === choice.kind) {
@@ -412,7 +438,11 @@ export function App() {
             )}
           </>
         </main>
-        <PersistentDevices selected={kind} onSelect={setKind} />
+        <PersistentDevices
+          selected={kind}
+          current={current}
+          onSelect={setKind}
+        />
         <footer className="site-footer">
           <span>Made for your everyday.</span>
           <span className="privacy-note">

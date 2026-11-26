@@ -3,47 +3,73 @@ import {
   Component,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import {
-  Environment,
-  Lightformer,
-  OrbitControls,
-  useGLTF,
-} from "@react-three/drei";
-import {
-  Group,
-  Mesh,
-  MeshStandardMaterial,
-  Vector3,
-  PerspectiveCamera,
-} from "three";
-import type { OrbitControls as OrbitImpl } from "three-stdlib";
+import { Environment, Lightformer, useGLTF } from "@react-three/drei";
+import { DirectionalLight, Group, Vector3, PerspectiveCamera } from "three";
 import { useReducedMotion } from "motion/react";
 import type { DeviceKind } from "../DeviceSculpture";
 import { ViewerFallback } from "../ViewerFallback";
-import {
-  applyExplosion,
-  prepareModel,
-  cameraDistance,
-  previewDistance,
-} from "./model";
+import { prepareModel, cameraDistance, previewDistance } from "./model";
+import { anchorsFor, updateCallouts } from "./callouts";
+
+export type ViewRect = { x: number; y: number; w: number; h: number };
+/**
+ * Desktop split stage. The canvas covers the whole viewport and never resizes
+ * while it runs; the zoom from the card to the left half happens inside WebGL
+ * (camera + view offset) and through a clip window on the container.
+ */
+export type SplitStage = { card: ViewRect; panel: ViewRect; open: boolean };
+
+// Split framing per device: camera distance factor (smaller = closer),
+// horizontal view offset (share of panel width; the model shifts left and is
+// cropped by the screen edge) and how far the parts open.
+// `yaw`/`lift` swing the camera around the device while it zooms in.
+const SPLIT = {
+  headphones: { zoom: 0.66, shift: 0.2, open: 1.05, yaw: -0.55, lift: 0.1 },
+  mouse: { zoom: 0.62, shift: 0.16, open: 1.15, yaw: 0.7, lift: 0.18 },
+  keyboard: { zoom: 0.8, shift: 0.2, open: 1.0, yaw: -0.45, lift: 0.22 },
+} as const;
+const OPEN_SECONDS = 1.6;
+const CLOSE_SECONDS = 1.0;
+// How far parts open in the single-column (narrow) configuration view.
+const MOBILE_OPEN = { headphones: 0.6, mouse: 0.8, keyboard: 0.55 } as const;
+const SWAY = 0.32; // rad, idle sway of the models on the device cards
+const SPIN_SPEED = 0.2; // rad/s, slow turntable while inspected
+
 export type ViewerProps = {
   kind: DeviceKind;
   automaticReveal?: boolean;
   persistent?: boolean;
   inspection?: boolean;
-  exploded?: boolean;
-  reset?: number;
-  selected?: string;
-  onSelect?: (name: string) => void;
+  stage?: SplitStage | null;
+  /** Hidden behind another device on the desktop home stage. */
+  dormant?: boolean;
+  onClosed?: () => void;
   onParts?: (parts: { id: string; label: string }[]) => void;
   onReady?: () => void;
 };
+
+const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+const easeInOutCubic = (t: number) =>
+  t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+const easeOutBack = (t: number) => {
+  const c = 1.15;
+  return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2);
+};
+const smoothstep = (a: number, b: number, v: number) => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+const wrapAngle = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const Y_AXIS = new Vector3(0, 1, 0);
+
 class Boundary extends Component<
   { kind: DeviceKind; children: ReactNode },
   { error: boolean }
@@ -63,35 +89,62 @@ class Boundary extends Component<
     );
   }
 }
+
 function Model(props: ViewerProps) {
   const {
     kind,
     inspection = false,
-    exploded = false,
-    reset = 0,
-    selected = "",
-    onSelect,
     onParts,
     onReady,
     automaticReveal = false,
+    stage = null,
+    onClosed,
+    dormant = false,
   } = props;
   const gltf = useGLTF(modelAssets[kind]);
   const data = useMemo(
     () => prepareModel(gltf.scene, kind),
     [gltf.scene, kind],
   );
-  const { camera, invalidate, size, gl } = useThree();
-  const controls = useRef<OrbitImpl>(null),
-    presentation = useRef<Group>(null),
+  const { camera, invalidate, size, gl, scene } = useThree();
+  const presentation = useRef<Group>(null),
     centered = useRef<Group>(null);
-  const progress = useRef(0),
-    targetRotation = useRef([0, 0]),
+  const targetRotation = useRef([0, 0]),
     frameTarget = useRef<Vector3 | null>(null);
   const framed = useRef(false);
   const openingTime = useRef(2);
+  const glint = useRef<DirectionalLight>(null),
+    glintTime = useRef(1);
+  const dormantRef = useRef(dormant);
+  dormantRef.current = dormant;
   const reveal = useRef(0),
     revealTarget = useRef(0);
+  // Split stage timeline (0 = card framing, 1 = opened on the left half).
+  const stageProgress = useRef(0),
+    spin = useRef(0),
+    spinAtClose = useRef<number | null>(null),
+    closedSent = useRef(false);
+  const stageRef = useRef(stage);
+  stageRef.current = stage;
+  const onClosedRef = useRef(onClosed);
+  onClosedRef.current = onClosed;
   const reduce = useReducedMotion();
+  const direction = useMemo(
+    () =>
+      (kind === "headphones"
+        ? new Vector3(0.8, 0.35, 1.8)
+        : new Vector3(1.1, 1.4, 1.7)
+      ).normalize(),
+    [kind],
+  );
+  const anchors = useMemo(() => anchorsFor(kind, data.scene), [data, kind]);
+  const swing = useMemo(() => new Vector3(), []);
+  const idleTime = useRef(Math.random() * 10);
+  const maxOrder = useMemo(
+    () => Math.max(1, ...data.parts.map((p) => p.order)),
+    [data],
+  );
+
   useEffect(() => {
     // Demand rendering needs a frame after the renderer has applied its new size.
     let frame = 0;
@@ -110,75 +163,145 @@ function Model(props: ViewerProps) {
   }, [size.width, size.height, invalidate]);
   useEffect(() => {
     openingTime.current = inspection ? 0 : 2;
+    if (!inspection && !stageRef.current && presentation.current)
+      presentation.current.rotation.y = wrapAngle(
+        presentation.current.rotation.y,
+      );
     invalidate();
   }, [inspection, invalidate]);
   useEffect(() => {
     onParts?.(data.parts.map((p) => ({ id: p.node.name, label: p.label })));
     onReady?.();
+    gl.domElement.dataset.parts = String(data.parts.length);
     return () => data.materials.forEach((m) => m.dispose());
   }, [data]);
+
+  // Apply the split framing for progress `e` (eased) to the camera and the
+  // container's clip window. Shared by the frame loop and resize handling.
+  const applyStage = (e: number) => {
+    const s = stageRef.current;
+    if (!s) return;
+    const cam = camera as PerspectiveCamera;
+    const W = size.width,
+      H = size.height;
+    const fov = (cam.fov * Math.PI) / 180;
+    const { card, panel } = s;
+    const config = SPLIT[kind];
+    const dCard = previewDistance(
+      data.previewBounds,
+      direction,
+      card.w / card.h,
+      fov,
+    );
+    const dPanel =
+      cameraDistance(data.previewRadius, panel.w / panel.h, fov) * config.zoom;
+    const final = {
+      x: panel.x - config.shift * panel.w,
+      y: panel.y,
+      w: panel.w,
+      h: panel.h,
+    };
+    const frame = {
+      x: mix(card.x, final.x, e),
+      y: mix(card.y, final.y, e),
+      w: mix(card.w, final.w, e),
+      h: mix(card.h, final.h, e),
+    };
+    // Interpolate apparent scale (frame height / distance) geometrically so the
+    // growth reads as one continuous zoom.
+    const scaleCard = card.h / dCard,
+      scalePanel = final.h / dPanel;
+    const scale = scaleCard * Math.pow(scalePanel / scaleCard, e);
+    const distance = frame.h / scale;
+    // Swing around the device while zooming: yaw about Y, then a slight lift.
+    swing.copy(direction).applyAxisAngle(Y_AXIS, config.yaw * e);
+    swing.y += config.lift * e;
+    camera.position.copy(swing.normalize()).multiplyScalar(distance);
+    camera.lookAt(0, 0, 0);
+    cam.aspect = frame.w / frame.h;
+    cam.setViewOffset(frame.w, frame.h, -frame.x, -frame.y, W, H);
+    // Clip window: card bounds at 0, the left half at 1.
+    const clip = {
+      top: mix(card.y, panel.y, e),
+      left: mix(card.x, panel.x, e),
+      right: mix(W - card.x - card.w, W - panel.x - panel.w, e),
+      bottom: mix(H - card.y - card.h, H - panel.y - panel.h, e),
+    };
+    const container = gl.domElement.closest<HTMLElement>(".persistent-device");
+    if (container) {
+      container.style.clipPath = `inset(${clip.top.toFixed(1)}px ${clip.right.toFixed(1)}px ${clip.bottom.toFixed(1)}px ${clip.left.toFixed(1)}px)`;
+      container.style.setProperty("--stage", e.toFixed(3));
+    }
+    gl.domElement.dataset.viewShift = String(
+      e === 1 ? config.shift : config.shift * e,
+    );
+  };
+
+  // A stage change resizes the canvas once (card → viewport or back). Render
+  // that frame synchronously so the resize never shows an empty canvas.
+  useLayoutEffect(() => {
+    if (size.width <= 0 || size.height <= 0) return;
+    const cam = camera as PerspectiveCamera;
+    if (stageRef.current) {
+      applyStage(easeInOutCubic(stageProgress.current));
+    } else {
+      cam.clearViewOffset();
+      cam.aspect = size.width / size.height;
+      cam.updateProjectionMatrix();
+      const container =
+        gl.domElement.closest<HTMLElement>(".persistent-device");
+      container?.style.removeProperty("clip-path");
+    }
+    gl.render(scene, camera);
+  }, [size.width, size.height, !!stage]);
+
   useEffect(() => {
+    if (stage) return;
     if (size.width <= 0 || size.height <= 0) return;
     const aspect = size.width / size.height;
     const fov = ((camera as PerspectiveCamera).fov * Math.PI) / 180;
-    const radius = inspection && exploded ? data.radius : data.previewRadius;
-    const direction =
-      kind === "headphones"
-        ? new Vector3(0.8, 0.35, 1.8)
-        : new Vector3(1.1, 1.4, 1.7);
     const distance = inspection
-      ? cameraDistance(radius, aspect, fov)
+      ? // Frame the opened (not assembled) device in the single column.
+        cameraDistance(
+          mix(data.previewRadius, data.radius, MOBILE_OPEN[kind] * 0.75),
+          aspect,
+          fov,
+        )
       : previewDistance(data.previewBounds, direction, aspect, fov);
-    frameTarget.current = direction.normalize().multiplyScalar(distance);
+    frameTarget.current = direction.clone().multiplyScalar(distance);
     if (!framed.current || reduce) {
       camera.position.copy(frameTarget.current);
       camera.lookAt(0, 0, 0);
       frameTarget.current = null;
     }
     framed.current = true;
-    controls.current?.target.set(0, 0, 0);
     invalidate();
   }, [
     camera,
-    data.radius,
     data.previewRadius,
-    exploded,
+    direction,
     inspection,
     invalidate,
     kind,
     reduce,
-    reset,
     size,
+    !!stage,
   ]);
+
   useEffect(() => {
-    invalidate();
-  }, [exploded, invalidate]);
-  useEffect(() => {
-    data.scene.traverse((n) => {
-      if (!(n instanceof Mesh)) return;
-      let member = false;
-      let p: typeof n.parent = n;
-      while (p) {
-        if (p.name === selected) member = true;
-        p = p.parent;
+    if (stage) {
+      closedSent.current = false;
+      if (!stage.open && spinAtClose.current === null && presentation.current)
+        spinAtClose.current = wrapAngle(presentation.current.rotation.y);
+      if (stage.open) {
+        spinAtClose.current = null;
+        if (presentation.current)
+          spin.current = presentation.current.rotation.y;
       }
-      for (const m of (Array.isArray(n.material)
-        ? n.material
-        : [n.material]) as MeshStandardMaterial[]) {
-        if (m.color && m.userData.baseColor)
-          m.color
-            .copy(m.userData.baseColor)
-            .multiplyScalar(!selected || member ? 1 : 0.48);
-        if (m.emissive)
-          m.emissive.setRGB(
-            member && selected ? 0.075 : 0,
-            member && selected ? 0.075 : 0,
-            member && selected ? 0.075 : 0,
-          );
-      }
-    });
+    }
     invalidate();
-  }, [selected, data, invalidate]);
+  }, [stage?.open, !!stage, invalidate]);
+
   useEffect(() => {
     if (reduce) return;
     const canvas = gl.domElement;
@@ -191,21 +314,29 @@ function Model(props: ViewerProps) {
     };
     const move = (e: PointerEvent) => {
       if (e.pointerType === "touch" || document.hidden) return;
+      if (stageRef.current || inspection || dormantRef.current) return;
       lastPointer = e;
       const dx = (e.clientX - rect.left - rect.width / 2) / rect.width,
         dy = (e.clientY - rect.top - rect.height / 2) / rect.height;
       const strength = Math.max(0, 1 - Math.hypot(dx, dy) / 1.15);
-      const next = inspection
-        ? [0, 0]
-        : [dy * 0.12 * strength, dx * 0.28 * strength];
+      const next = [dy * 0.16 * strength, dx * 0.36 * strength];
       const previousReveal = revealTarget.current;
       revealTarget.current =
         Math.pow(strength, 2.2) *
         (kind === "headphones" ? 0.55 : kind === "mouse" ? 0.7 : 0.45);
       const card = document.querySelector<HTMLElement>(`.choice-${kind}`);
-      card?.style.setProperty("--presence", String(strength));
-      card?.classList.toggle("is-active", strength > 0.55);
-
+      if (card) {
+        const presence = String(Math.round(strength * 1000) / 1000);
+        card.style.setProperty("--presence", presence);
+        canvas
+          .closest<HTMLElement>(".persistent-device")
+          ?.style.setProperty("--presence", presence);
+        card.dispatchEvent(
+          new CustomEvent("device-presence", {
+            detail: { near: strength > 0.55 },
+          }),
+        );
+      }
       if (
         Math.abs(next[0] - targetRotation.current[0]) +
           Math.abs(next[1] - targetRotation.current[1]) <
@@ -218,10 +349,19 @@ function Model(props: ViewerProps) {
     };
     const clear = () => {
       lastPointer = null;
+      const card = document.querySelector<HTMLElement>(`.choice-${kind}`);
+      card?.style.setProperty("--presence", "0");
+      card?.dispatchEvent(
+        new CustomEvent("device-presence", { detail: { near: false } }),
+      );
+      canvas
+        .closest<HTMLElement>(".persistent-device")
+        ?.style.setProperty("--presence", "0");
       revealTarget.current = 0;
       targetRotation.current = [0, 0];
       invalidate();
     };
+    if (inspection) clear();
     const observer = new ResizeObserver(measure);
     observer.observe(canvas);
     window.addEventListener("pointermove", move);
@@ -235,57 +375,122 @@ function Model(props: ViewerProps) {
       window.removeEventListener("scroll", measure);
       document.documentElement.removeEventListener("pointerleave", clear);
     };
-  }, [gl, inspection, reduce, invalidate]);
+  }, [gl, inspection, reduce, invalidate, kind]);
+
+  // Stepping onto the home stage: the device assembles itself from an
+  // exploded state, swings into place and catches a passing highlight.
   useEffect(() => {
-    if (!inspection) return;
-    const canvas = gl.domElement;
-    canvas.tabIndex = 0;
-    canvas.setAttribute("aria-label", "3D camera: arrow keys rotate");
-    const keyboard = (event: KeyboardEvent) => {
-      if (
-        !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)
-      )
-        return;
-      event.preventDefault();
-      frameTarget.current = null;
-      const axis =
-        event.key === "ArrowLeft" || event.key === "ArrowRight"
-          ? new Vector3(0, 1, 0)
-          : new Vector3()
-              .crossVectors(camera.position, new Vector3(0, 1, 0))
-              .normalize();
-      camera.position.applyAxisAngle(
-        axis,
-        event.key === "ArrowLeft" || event.key === "ArrowUp" ? 0.08 : -0.08,
-      );
-      camera.position.clampLength(1.2, 18);
-      camera.lookAt(0, 0, 0);
-      controls.current?.update();
-      invalidate();
-    };
-    canvas.addEventListener("keydown", keyboard);
-    return () => {
-      canvas.removeEventListener("keydown", keyboard);
-      canvas.tabIndex = -1;
-    };
-  }, [inspection, gl, camera, invalidate]);
-  useFrame((_, dt) => {
-    if (document.hidden) return;
-    let moving = false;
-    const target = exploded ? 1 : 0;
-    const next = reduce
-      ? target
-      : progress.current +
-        Math.sign(target - progress.current) *
-          Math.min(
-            Math.abs(target - progress.current),
-            Math.min(dt, 0.05) / 1.55,
-          );
-    if (next !== progress.current) {
-      progress.current = next;
-      applyExplosion(data.parts, next);
-      moving = true;
+    if (dormant || reduce || stageRef.current || inspection) return;
+    reveal.current = 1.1;
+    placeParts(reveal.current, false);
+    if (presentation.current) presentation.current.rotation.y -= 1.1;
+    glintTime.current = 0;
+    invalidate();
+  }, [dormant]);
+
+  const placeParts = (amount: number, staggered: boolean) => {
+    for (const part of data.parts) {
+      let k = amount;
+      if (staggered) {
+        // Outer parts lead, inner parts follow: a cascade rather than a pop.
+        const delay = (1 - part.order / maxOrder) * 0.45;
+        const t = clamp01((amount - delay) / 0.55);
+        k = t <= 0 ? 0 : t >= 1 ? 1 : easeOutBack(t);
+      }
+      part.node.position.copy(part.origin).addScaledVector(part.offset, k);
     }
+  };
+
+  useFrame((_, rawDt) => {
+    if (document.hidden) return;
+    const dt = Math.min(rawDt, 0.05);
+    let moving = false;
+    const s = stageRef.current;
+
+    if (s) {
+      // ── Split stage: one eased timeline drives zoom, clip, reveal, spin.
+      const target = s.open ? 1 : 0;
+      const seconds = s.open ? OPEN_SECONDS : CLOSE_SECONDS;
+      const previous = stageProgress.current;
+      const next = reduce
+        ? target
+        : previous +
+          Math.sign(target - previous) *
+            Math.min(Math.abs(target - previous), dt / seconds);
+      stageProgress.current = next;
+      const e = easeInOutCubic(next);
+      applyStage(e);
+      if (glint.current) {
+        // A highlight sweeps across the metal during the opening.
+        glint.current.position.set(mix(-7, 7, e), 3, 4);
+        glint.current.intensity = reduce
+          ? 0
+          : Math.pow(Math.sin(Math.PI * e), 2) * 9;
+      }
+      const open = SPLIT[kind].open;
+      const rv = reduce ? (s.open ? 1 : 0) : smoothstep(0.3, 1, next);
+      placeParts(rv, !reduce);
+      reveal.current = rv * open;
+      if (kind === "mouse" && centered.current)
+        centered.current.position
+          .copy(data.center)
+          .negate()
+          .addScaledVector(data.revealCenter, -reveal.current);
+      if (presentation.current) {
+        const g = presentation.current;
+        g.rotation.x += (0 - g.rotation.x) * (1 - Math.exp(-dt * 6));
+        if (s.open) {
+          if (!reduce)
+            spin.current += dt * SPIN_SPEED * smoothstep(0.55, 1, next);
+          g.rotation.y = mix(
+            g.rotation.y,
+            spin.current,
+            smoothstep(0, 0.5, next),
+          );
+          spin.current = g.rotation.y;
+        } else {
+          const from = spinAtClose.current ?? 0;
+          g.rotation.y = from * e;
+          spin.current = g.rotation.y;
+        }
+      }
+      // Parts readout counts up with the cascade.
+      const readout = gl.domElement
+        .closest(".persistent-device")
+        ?.querySelector<HTMLElement>("[data-part-count]");
+      if (readout)
+        readout.textContent = String(
+          Math.round(data.parts.length * rv),
+        ).padStart(2, "0");
+      const host = gl.domElement
+        .closest(".persistent-device")
+        ?.querySelector<HTMLElement>(".split-callouts");
+      if (host) {
+        presentation.current?.updateMatrixWorld(true);
+        updateCallouts(
+          host,
+          anchors,
+          camera,
+          { w: size.width, h: size.height },
+          s.panel,
+          reduce ? (s.open ? 1 : 0) : smoothstep(0.3, 1, next),
+        );
+      }
+      gl.domElement.dataset.callouts = String(anchors.length);
+      gl.domElement.dataset.reveal = String(reveal.current);
+      gl.domElement.dataset.spin = String(spin.current);
+      gl.domElement.dataset.stage = String(next);
+      gl.domElement.dataset.camera = camera.position.toArray().join(",");
+      if (!s.open && next === 0 && !closedSent.current) {
+        closedSent.current = true;
+        onClosedRef.current?.();
+      }
+      if (next !== target || (s.open && !reduce)) moving = true;
+      if (moving) invalidate();
+      return;
+    }
+
+    // ── Card / single-column inspection.
     if (frameTarget.current) {
       camera.position.lerp(
         frameTarget.current,
@@ -299,30 +504,51 @@ function Model(props: ViewerProps) {
       moving = true;
     }
     if (presentation.current) {
+      const g = presentation.current;
       const a =
         1 -
         Math.exp(-dt * (kind === "mouse" ? 15 : kind === "headphones" ? 6 : 9));
-      const [x, y] = inspection ? [0, 0] : targetRotation.current;
-      presentation.current.rotation.x +=
-        (x - presentation.current.rotation.x) * a;
-      presentation.current.rotation.y +=
-        (y - presentation.current.rotation.y) * a;
-      if (
-        Math.abs(x - presentation.current.rotation.x) +
-          Math.abs(y - presentation.current.rotation.y) >
-        0.0001
-      )
+      if (inspection) {
+        // Slow turntable instead of manual rotation.
+        g.rotation.x += (0 - g.rotation.x) * a;
+        if (!reduce) {
+          spin.current = g.rotation.y + dt * SPIN_SPEED;
+          g.rotation.y = spin.current;
+          moving = true;
+        }
+      } else {
+        // Cards: a slow idle sway plus the cursor tilt.
+        let sway = 0;
+        if (!reduce && !dormant) {
+          idleTime.current += dt;
+          sway = Math.sin(idleTime.current * 0.42) * SWAY;
+          moving = true;
+        }
+        const [x, y] = targetRotation.current;
+        g.rotation.x += (x - g.rotation.x) * a;
+        g.rotation.y += (y + sway - g.rotation.y) * a;
+        if (
+          Math.abs(x - g.rotation.x) + Math.abs(y + sway - g.rotation.y) >
+          0.0001
+        )
+          moving = true;
+      }
+      gl.domElement.dataset.spin = String(g.rotation.y);
+    }
+    if (glint.current) {
+      if (glintTime.current < 1 && !reduce) {
+        glintTime.current = Math.min(1, glintTime.current + dt / 1.2);
+        const t = glintTime.current;
+        glint.current.position.set(mix(-7, 7, t), 3, 4);
+        glint.current.intensity = Math.pow(Math.sin(Math.PI * t), 2) * 8;
         moving = true;
+      } else glint.current.intensity = 0;
     }
     if (automaticReveal) {
-      const opening =
-        kind === "mouse" ? 0.65 : kind === "headphones" ? 0.12 : 0.085;
+      const opening = MOBILE_OPEN[kind];
       let pulse = 0;
       if (inspection && !reduce && openingTime.current < 1.35) {
-        openingTime.current = Math.min(
-          1.35,
-          openingTime.current + Math.min(dt, 0.05),
-        );
+        openingTime.current = Math.min(1.35, openingTime.current + dt);
         pulse =
           Math.sin((Math.PI * openingTime.current) / 1.35) *
           (kind === "keyboard" ? 0.3 : kind === "mouse" ? 0.2 : 0.42);
@@ -344,10 +570,7 @@ function Model(props: ViewerProps) {
                 ));
       if (next !== reveal.current) {
         reveal.current = next;
-        for (const part of data.parts)
-          part.node.position
-            .copy(part.origin)
-            .addScaledVector(part.offset, next);
+        placeParts(next, false);
         moving = true;
       }
       if (kind === "mouse" && centered.current)
@@ -357,8 +580,9 @@ function Model(props: ViewerProps) {
           .addScaledVector(data.revealCenter, -reveal.current);
       gl.domElement.dataset.reveal = String(reveal.current);
     }
+    gl.domElement.dataset.stage = "0";
+    gl.domElement.dataset.viewShift = "0";
     gl.domElement.dataset.cameraSettled = String(frameTarget.current === null);
-    gl.domElement.dataset.progress = String(progress.current);
     gl.domElement.dataset.camera = camera.position.toArray().join(",");
     if (moving) invalidate();
   });
@@ -371,45 +595,19 @@ function Model(props: ViewerProps) {
   }, [invalidate]);
   return (
     <>
+      {/* Moving highlight for openings and stage changes. */}
+      <directionalLight ref={glint} position={[-7, 3, 4]} intensity={0} />
       <group ref={presentation}>
         <group scale={data.scale}>
           <group ref={centered} position={data.center.clone().negate()}>
-            <primitive
-              object={data.scene}
-              dispose={null}
-              onClick={(e: {
-                stopPropagation: () => void;
-                object: Mesh;
-                delta: number;
-              }) => {
-                if (!inspection || !exploded || e.delta > 4) return;
-                e.stopPropagation();
-                onSelect?.(e.object.name);
-              }}
-            />
+            <primitive object={data.scene} dispose={null} />
           </group>
         </group>
       </group>
-      {inspection && (
-        <OrbitControls
-          ref={controls}
-          makeDefault
-          enablePan={false}
-          enableZoom={false}
-          minDistance={1.2}
-          maxDistance={18}
-          minPolarAngle={0.12}
-          maxPolarAngle={Math.PI * 0.88}
-          enableDamping
-          dampingFactor={0.12}
-          onStart={() => {
-            frameTarget.current = null;
-          }}
-        />
-      )}
     </>
   );
 }
+
 export default function DeviceViewer(props: ViewerProps) {
   const ref = useRef<HTMLDivElement>(null),
     [visible, setVisible] = useState(false),
@@ -431,7 +629,7 @@ export default function DeviceViewer(props: ViewerProps) {
     <div
       ref={ref}
       className={`device-viewer ${props.inspection ? "inspection-viewer" : ""}`}
-      aria-label={`${props.kind} interactive 3D model`}
+      aria-label={`${props.kind} 3D model`}
       data-ready={ready}
     >
       <Boundary kind={props.kind}>
@@ -439,6 +637,11 @@ export default function DeviceViewer(props: ViewerProps) {
         {visible && (
           <Canvas
             frameloop="demand"
+            // Apply size changes immediately (the default 50 ms debounce froze
+            // the picture while the container animated) and measure layout
+            // size, not transformed size, so CSS scale transitions on the
+            // container never leave the canvas stretched.
+            resize={{ scroll: false, debounce: 0, offsetSize: true }}
             dpr={[1, 1.5]}
             camera={{ position: [3, 3, 5], fov: 34, near: 0.01, far: 80 }}
             gl={{ antialias: true, alpha: true }}
@@ -452,6 +655,13 @@ export default function DeviceViewer(props: ViewerProps) {
             <ambientLight intensity={0.55} />
             <directionalLight position={[4, 6, 5]} intensity={3.5} />
             <directionalLight position={[-4, 3, -3]} intensity={2} />
+            {/* Cool rim light from behind separates the silhouette. */}
+            <directionalLight
+              position={[-2, 4, -7]}
+              intensity={4.5}
+              color="#e4ebff"
+            />
+            <directionalLight position={[6, -2, -4]} intensity={1.6} />
             <Environment resolution={128} frames={1}>
               <Lightformer
                 position={[0, 4, 1]}

@@ -11,24 +11,50 @@ test("opening reveals compressed model smoothly; wheel and +/- cannot zoom", asy
   await page.getByRole("button", { name: "Choose mouse", exact: true }).click();
   const canvas = page.locator("[data-persistent-device=mouse] canvas");
   await page.mouse.move(10, 10);
+  // Software WebGL in CI renders slowly; wait on the stage, not on time.
   await expect
-    .poll(async () => Number(await canvas.getAttribute("data-reveal")))
+    .poll(async () => Number(await canvas.getAttribute("data-reveal")), {
+      timeout: 30000,
+    })
     .toBeGreaterThan(0.6);
-  await expect(canvas).toHaveAttribute("data-camera-settled", "true");
   const distance = () =>
     canvas.evaluate((n) =>
       Math.hypot(...n.dataset.camera!.split(",").map(Number)),
     );
+  // Desktop split: the canvas covers the viewport without resizing during the
+  // zoom; a clip window grows from the card to the left half.
+  await expect
+    .poll(async () => Number(await canvas.getAttribute("data-stage")), {
+      timeout: 30000,
+    })
+    .toBe(1);
   const rect = await canvas.boundingBox();
-  expect(Math.abs(rect!.x + rect!.width / 2 - 720)).toBeLessThan(3);
+  expect(Math.abs(rect!.x)).toBeLessThan(2);
+  expect(Math.abs(rect!.width - 1440)).toBeLessThan(2);
+  const clip = await page
+    .locator("[data-persistent-device=mouse]")
+    .evaluate((n) => (n as HTMLElement).style.clipPath);
+  const [top, right, bottom, left] = clip
+    .match(/[\d.]+px/g)!
+    .map((v) => parseFloat(v));
+  expect(top).toBeLessThan(1);
+  expect(bottom).toBeLessThan(1);
+  expect(left).toBeLessThan(1);
+  expect(Math.abs(right - 720)).toBeLessThan(2);
+  expect(Number(await canvas.getAttribute("data-view-shift"))).toBeGreaterThan(
+    0.15,
+  );
+  await page.evaluate(() => window.scrollTo(0, 400));
+  expect((await canvas.boundingBox())!.y).toBeCloseTo(0, 0);
+  await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForTimeout(1800);
   expect(Number(await canvas.getAttribute("data-reveal"))).toBeGreaterThan(0.6);
   const before = await distance();
-  await canvas.hover();
+  // The opened model ignores the pointer; wheel over it must not zoom.
+  await page.mouse.move(300, 450);
   await page.mouse.wheel(0, -400);
   await page.waitForTimeout(250);
   expect(await distance()).toBeCloseTo(before, 5);
-  await canvas.focus();
   await page.keyboard.press("+");
   await page.keyboard.press("-");
   await page.waitForTimeout(100);
@@ -40,6 +66,32 @@ test("opening reveals compressed model smoothly; wheel and +/- cannot zoom", asy
   await page.getByRole("button", { name: /All devices/ }).click();
   await page.mouse.move(0, 0);
   await expect
-    .poll(async () => Number(await canvas.getAttribute("data-reveal")))
+    .poll(async () => Number(await canvas.getAttribute("data-reveal")), {
+      timeout: 30000,
+    })
     .toBe(0);
+  await expect
+    .poll(async () => Number(await canvas.getAttribute("data-view-shift")), {
+      timeout: 30000,
+    })
+    .toBe(0);
+  // Handed back to the card: no clip, canvas sized to the card slot again.
+  await expect
+    .poll(
+      async () => {
+        const slot = (await page
+          .locator('[data-model-slot="mouse"]')
+          .boundingBox())!;
+        const back = (await canvas.boundingBox())!;
+        return Math.max(
+          Math.abs(back.width - slot.width),
+          Math.abs(back.y - slot.y),
+        );
+      },
+      { timeout: 10000 },
+    )
+    .toBeLessThan(2);
+  await expect(page.locator("[data-persistent-device=mouse]")).not.toHaveClass(
+    /is-split/,
+  );
 });
