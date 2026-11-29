@@ -94,9 +94,12 @@ test("any VIA keyboard: layout from its definition, a key and a lighting value a
   });
   await page.goto("/");
   await connectButton(page).click();
-  await expect(page).toHaveURL(/#keyboard$/);
+  // A cold page still decodes its 3D models with software WebGL here.
+  await expect(page).toHaveURL(/#keyboard$/, { timeout: 15000 });
   const panel = page.getByRole("region", { name: "VIA keyboard" });
-  await expect(panel.getByRole("heading", { name: "Test 60" })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Test 60" })).toBeVisible({
+    timeout: 15000,
+  });
   const keymap = panel.getByRole("group", { name: "Keymap" });
   await expect(keymap.getByRole("button")).toHaveCount(6);
   await keymap.getByRole("button", { name: "Row 0, column 0: A" }).click();

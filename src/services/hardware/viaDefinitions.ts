@@ -347,7 +347,10 @@ export async function fetchDefinition(
   productId: number,
   fetcher: typeof fetch = fetch,
 ): Promise<ViaDefinition | null> {
-  supported ??= fetcher(`${BASE}/supported_kbs.json`)
+  // Never leave the panel loading forever if usevia.app does not answer.
+  const get = (url: string) =>
+    fetcher(url, { signal: AbortSignal.timeout(10000) });
+  supported ??= get(`${BASE}/supported_kbs.json`)
     .then((r) => {
       if (!r.ok) throw new Error();
       return r.json();
@@ -365,7 +368,7 @@ export async function fetchDefinition(
       ? "v2"
       : null;
   if (!version) return null;
-  const response = await fetcher(`${BASE}/${version}/${id}.json`);
+  const response = await get(`${BASE}/${version}/${id}.json`);
   if (!response.ok) throw new Error("The VIA definition could not be loaded.");
   return parseDefinition(await response.json(), version);
 }
