@@ -4,6 +4,7 @@ import { isAtkMouse, isAtkNewMouse } from "./hardware/atk";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
 import { razerInterface } from "./hardware/razer";
+import { headsetSpecFor } from "./hardware/headsets";
 import { k3Variant, type HidReport } from "./hardware/keychron";
 import type { Device, Integration, Snapshot, Category } from "@/types/device";
 
@@ -51,6 +52,7 @@ export const chooserFilters: {
     { vendorId: 0x3554 }, // CompX (VXE R1, Dragonfly)
     { vendorId: 0x046d }, // Logitech (HID++)
     { vendorId: 0x1532 }, // Razer
+    { vendorId: 0x03f0 }, // HP / HyperX headsets
     { usagePage: 0x01, usage: 0x02 }, // any mouse
     { usagePage: 0x01, usage: 0x06 }, // any keyboard
   ],
@@ -149,18 +151,19 @@ export function normalizeHid(device: BrowserHidDevice): Device {
   const usages = device.collections
     .filter((c) => c.usagePage === 1)
     .map((c) => c.usage);
-  const category: Category = isArctisNova5(device)
-    ? "headset"
-    : k3Variant(device)
-      ? "keyboard"
-      : isMayaX(device) ||
-          isAtkMouse(device) ||
-          isAtkNewMouse(device) ||
-          usages.includes(2)
-        ? "mouse"
-        : usages.includes(6)
-          ? "keyboard"
-          : nameCategory(device.productName);
+  const category: Category =
+    isArctisNova5(device) || headsetSpecFor(device)
+      ? "headset"
+      : k3Variant(device)
+        ? "keyboard"
+        : isMayaX(device) ||
+            isAtkMouse(device) ||
+            isAtkNewMouse(device) ||
+            usages.includes(2)
+          ? "mouse"
+          : usages.includes(6)
+            ? "keyboard"
+            : nameCategory(device.productName);
   return {
     id: identify(device),
     name: device.productName.trim() || "Unnamed HID device",

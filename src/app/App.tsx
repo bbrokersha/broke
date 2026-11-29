@@ -10,6 +10,8 @@ import { KeyTester } from "@/components/controls/KeyTester";
 import { ViaConsole } from "@/components/controls/ViaConsole";
 import { LogitechConsole } from "@/components/controls/LogitechConsole";
 import { RazerConsole } from "@/components/controls/RazerConsole";
+import { HeadsetSpecConsole } from "@/components/controls/HeadsetSpecConsole";
+import { headsetSpecFor } from "@/services/hardware/headsets";
 import { FnGuide } from "@/components/controls/FnGuide";
 import { k3Variant } from "@/services/hardware/keychron";
 import { DeviceDetails } from "@/components/controls/DeviceDetails";
@@ -207,6 +209,9 @@ function DeviceSelection({
               vendorId: selected.vendorId,
               productId: selected.productId,
             }) && <MouseConsole key={selected.id} device={selected} />}
+          {kind === "headphones" && selected && headsetSpecFor(selected) && (
+            <HeadsetSpecConsole key={selected.id} device={selected} />
+          )}
           {kind === "headphones" && selected && isArctisNova5(selected) && (
             <HeadsetConsole key={selected.id} device={selected} />
           )}
