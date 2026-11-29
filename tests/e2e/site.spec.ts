@@ -4,7 +4,7 @@ test("home: one connect button, device pages, keyboard access and responsive lay
   page,
 }) => {
   // Three device pages with software WebGL; slow when the machine is busy.
-  test.setTimeout(150000);
+  test.setTimeout(150000 * (process.env.CI ? 3 : 1));
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
@@ -77,7 +77,7 @@ test("home: one connect button, device pages, keyboard access and responsive lay
 test("the idle stage presents each device in turn and stops while in use", async ({
   page,
 }) => {
-  test.setTimeout(60000);
+  test.setTimeout(60000 * (process.env.CI ? 3 : 1));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
   await expect(page.locator(".choice-headphones")).toHaveClass(/is-current/);

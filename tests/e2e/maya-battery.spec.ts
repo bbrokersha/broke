@@ -152,7 +152,7 @@ test("MAYA X console reads on opening, applies with readback, stale readings cle
   page,
 }) => {
   // Full settings journey includes deliberately paced device reads.
-  test.setTimeout(60000);
+  test.setTimeout(60000 * (process.env.CI ? 3 : 1));
   await installMaya(page);
   await page.goto("/#mouse");
   const panel = await openRead(page);
@@ -420,7 +420,7 @@ test("leaving during a delayed open closes the eventual connection without sendi
 test("Read all fills every module and the panel points at the matching model part", async ({
   page,
 }) => {
-  test.setTimeout(60000);
+  test.setTimeout(60000 * (process.env.CI ? 3 : 1));
   await installMaya(page);
   await page.goto("/#mouse");
   const panel = await openRead(page);

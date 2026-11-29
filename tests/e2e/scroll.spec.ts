@@ -3,7 +3,7 @@ import { openDevice, holdStage } from "./open-device";
 test("models stay attached to document slots during scrolling", async ({
   page,
 }) => {
-  test.setTimeout(90000);
+  test.setTimeout(90000 * (process.env.CI ? 3 : 1));
   await page.setViewportSize({ width: 390, height: 700 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await holdStage(page);

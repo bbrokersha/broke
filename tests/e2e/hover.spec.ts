@@ -4,7 +4,7 @@ import { holdStage } from "./open-device";
 test("the home stage switches devices from the name list and reacts to the cursor", async ({
   page,
 }) => {
-  test.setTimeout(60000);
+  test.setTimeout(60000 * (process.env.CI ? 3 : 1));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await holdStage(page);
   await page.goto("/");

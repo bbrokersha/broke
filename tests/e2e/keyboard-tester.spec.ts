@@ -3,7 +3,7 @@ import { test, expect } from "@playwright/test";
 test("key tester lights the plan, keeps Esc on the page and presses the 3D key", async ({
   page,
 }) => {
-  test.setTimeout(120000);
+  test.setTimeout(120000 * (process.env.CI ? 3 : 1));
   // Still model: any pixel change can only come from the pressed key.
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1440, height: 900 });

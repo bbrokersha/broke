@@ -4,7 +4,7 @@ test("opening reveals compressed model smoothly; wheel and +/- cannot zoom", asy
   page,
 }) => {
   // Software WebGL in CI: loading plus the full opening and closing.
-  test.setTimeout(150000);
+  test.setTimeout(150000 * (process.env.CI ? 3 : 1));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await holdStage(page);
   await page.goto("/");

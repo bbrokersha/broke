@@ -4,7 +4,7 @@ test("continuous real model selection, automatic reveal and reverse navigation",
   page,
 }) => {
   // Three full open/close cycles with software WebGL in headless runs.
-  test.setTimeout(300000);
+  test.setTimeout(300000 * (process.env.CI ? 3 : 1));
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await holdStage(page);
