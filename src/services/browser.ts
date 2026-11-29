@@ -2,6 +2,7 @@ import { isMayaX } from "./hardware/maya";
 import { isArctisNova5 } from "./hardware/arctis";
 import { isAtkMouse, isAtkNewMouse } from "./hardware/atk";
 import { viaInterface } from "./hardware/via";
+import { hidppInterface } from "./hardware/logitech";
 import { k3Variant, type HidReport } from "./hardware/keychron";
 import type { Device, Integration, Snapshot, Category } from "@/types/device";
 
@@ -47,6 +48,7 @@ export const chooserFilters: {
     { vendorId: 0x1038 }, // SteelSeries
     { vendorId: 0x373b }, // ATK / VXE
     { vendorId: 0x3554 }, // CompX (VXE R1, Dragonfly)
+    { vendorId: 0x046d }, // Logitech (HID++)
     { usagePage: 0x01, usage: 0x02 }, // any mouse
     { usagePage: 0x01, usage: 0x06 }, // any keyboard
   ],
@@ -106,6 +108,14 @@ function groupProducts(granted: BrowserHidDevice[]) {
     if (group.some(viaInterface)) {
       device.via = true;
       if (device.category === "other") device.category = "keyboard";
+    }
+    // Logitech HID++ (also its receivers, whose name says nothing).
+    if (group.some(hidppInterface)) {
+      device.hidpp = true;
+      if (device.category === "other")
+        device.category = /keyboard|keys|craft|\bk\d/i.test(device.name)
+          ? "keyboard"
+          : "mouse";
     }
     return device;
   });

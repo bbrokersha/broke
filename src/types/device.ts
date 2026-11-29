@@ -42,6 +42,8 @@ export interface Device {
   capabilities: Capability[];
   /** Has a VIA (QMK raw HID) configuration interface. */
   via?: boolean;
+  /** Has a Logitech HID++ interface (device or its receiver). */
+  hidpp?: boolean;
 }
 export interface Integration {
   id: string;

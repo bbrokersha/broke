@@ -8,6 +8,7 @@ import { MouseSettings } from "@/components/controls/MouseSettings";
 import { KeyboardSettings } from "@/components/controls/KeyboardSettings";
 import { KeyTester } from "@/components/controls/KeyTester";
 import { ViaConsole } from "@/components/controls/ViaConsole";
+import { LogitechConsole } from "@/components/controls/LogitechConsole";
 import { FnGuide } from "@/components/controls/FnGuide";
 import { k3Variant } from "@/services/hardware/keychron";
 import { DeviceDetails } from "@/components/controls/DeviceDetails";
@@ -208,6 +209,9 @@ function DeviceSelection({
           {kind === "headphones" && selected && isArctisNova5(selected) && (
             <HeadsetConsole key={selected.id} device={selected} />
           )}
+          {(kind === "mouse" || kind === "keyboard") && selected?.hidpp && (
+            <LogitechConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" && selected && isAtkMouse(selected) && (
             <AtkConsole key={selected.id} device={selected} />
           )}
@@ -218,11 +222,13 @@ function DeviceSelection({
             !(
               selected &&
               (isMayaX(selected) ||
+                selected.hidpp ||
                 isAtkMouse(selected) ||
                 isAtkNewMouse(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&
+            !selected.hidpp &&
             (selected.via && !isK3Pro(selected) ? (
               <ViaConsole key={selected.id} device={selected} />
             ) : (
