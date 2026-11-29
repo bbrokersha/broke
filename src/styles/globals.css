@@ -4338,3 +4338,93 @@ body {
   translate: -50% -50%;
   transition: left 0.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
+
+/* Arctis equalizer: ten vertical faders, value above, frequency below. */
+.eq-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.eq-presets button {
+  padding: 7px 14px;
+  border: 1px solid #ffffff26;
+  border-radius: 999px;
+  background: transparent;
+  color: #b8b8b8;
+  font-size: 11px;
+  transition:
+    border-color 0.2s,
+    color 0.2s,
+    background 0.2s;
+}
+.eq-presets button:hover:not(:disabled) {
+  border-color: #ffffff80;
+  color: #f2f2f2;
+}
+.eq-presets button[aria-pressed="true"] {
+  border-color: #f2f2f2;
+  background: #f2f2f2;
+  color: #111111;
+}
+.eq-presets button:disabled {
+  opacity: 0.4;
+}
+.eq {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+  margin: 18px 0 4px;
+  padding: 0;
+  border: 0;
+}
+.eq-band {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: #7a7a7a;
+}
+.eq-value {
+  min-height: 1.2em;
+  color: #cfcfcf;
+  font-variant-numeric: tabular-nums;
+}
+.eq-band[data-changed] .eq-value {
+  color: #ffffff;
+}
+.eq-band input[type="range"] {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 22px;
+  height: 140px;
+  margin: 0;
+  accent-color: #f2f2f2;
+  cursor: pointer;
+}
+.eq-band input[type="range"]:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.eq-freq {
+  letter-spacing: 0.04em;
+}
+@media (max-width: 420px) {
+  .eq-band input[type="range"] {
+    height: 110px;
+  }
+  .eq-band {
+    font-size: 9px;
+  }
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

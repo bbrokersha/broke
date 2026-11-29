@@ -16,14 +16,14 @@ export const specs: Record<DeviceKind, Spec[]> = {
       note: "read from the base station",
     },
     {
-      label: "ChatMix",
-      values: ["Game", "Balanced", "Chat"],
-      note: "where the dial sits",
+      label: "Equalizer",
+      values: ["Flat", "Bass", "Voice", "Bright"],
+      note: "ten bands, read back from the headset",
     },
     {
-      label: "Sidetone",
-      values: ["Off", "3 / 10", "7 / 10"],
-      note: "your own voice, Arctis Nova 5",
+      label: "Mic",
+      values: ["15 / 15", "Sidetone 3", "Limiter on"],
+      note: "volume, sidetone, limiter · Arctis Nova 5",
     },
   ],
   mouse: [

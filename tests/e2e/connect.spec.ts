@@ -94,11 +94,24 @@ async function fakeHid(
           },
           // Arctis base station: answers status (0xB0) and settings (0x20)
           // like the physical Nova 5 (37 %, not charging, sidetone 0).
+          // Stored settings: flat EQ (gain byte 20), mic 15, sidetone 0.
+          settings: (() => {
+            const b = new Uint8Array(64);
+            b[0] = 0x20;
+            for (let i = 0; i < 10; i++) b[1 + i * 6 + 3] = 20;
+            b[61] = 15;
+            return b;
+          })(),
+          novaCommands: [] as number[],
           async sendReport(_id: number, data: Uint8Array) {
             this.sent++;
+            this.novaCommands.push(data[0]);
+            if (data[0] === 0x39) this.settings[62] = data[1];
+            if (data[0] === 0x33) this.settings.set(data.slice(1, 61), 1);
+            if (data[0] !== 0xb0 && data[0] !== 0x20) return;
             const reply = new Uint8Array(64);
             if (data[0] === 0xb0) reply.set([0xb0, 3, 2, 37, 3, 0, 0]);
-            else reply[0] = 0x20;
+            else reply.set(this.settings);
             queueMicrotask(() =>
               this.dispatchEvent(
                 Object.assign(new Event("inputreport"), {
@@ -238,4 +251,34 @@ test("Arctis Nova 5 headphones are recognised and read on opening", async ({
       (window as any).hidLog.devices.map((d: any) => d.sent),
     ),
   ).toEqual([0, 2, 0]);
+  // Sidetone: choose 4, apply once, confirmed by reading back.
+  await panel.getByRole("radio", { name: "4 / 10" }).click();
+  await panel.getByRole("button", { name: "Apply sidetone" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Sidetone applied and read back",
+    { timeout: 10000 },
+  );
+  await expect(panel.getByRole("region", { name: "Sidetone" })).toContainText(
+    "4 / 10",
+  );
+  // Equalizer: the Bass preset, applied and read back.
+  await panel.getByRole("button", { name: "Bass" }).click();
+  await panel.getByRole("button", { name: "Apply equalizer" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Equalizer applied and read back",
+    { timeout: 10000 },
+  );
+  await expect(panel.getByRole("region", { name: "Equalizer" })).toContainText(
+    "Bass",
+  );
+  const sent: number[] = await page.evaluate(
+    () => (window as any).hidLog.devices[1].novaCommands,
+  );
+  // Each write exactly once, each followed by save and a read back.
+  expect(sent.filter((c) => c === 0x39)).toHaveLength(1);
+  expect(sent.filter((c) => c === 0x33)).toHaveLength(1);
+  await page.screenshot({
+    path: "outputs/broke-arctis-panel.png",
+    fullPage: true,
+  });
 });
