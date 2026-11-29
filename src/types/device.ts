@@ -44,6 +44,8 @@ export interface Device {
   via?: boolean;
   /** Has a Logitech HID++ interface (device or its receiver). */
   hidpp?: boolean;
+  /** Has the Razer 90-byte control report. */
+  razer?: boolean;
 }
 export interface Integration {
   id: string;
