@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Device } from "@/types/device";
 import { findGrantedHid, getHid } from "@/services/browser";
+import { ConsoleModule, focusPart } from "./console";
 import {
   KeychronSession,
   k3Variant,
@@ -152,65 +153,119 @@ export function KeyboardSettings({ device }: { device: Device }) {
       if (token === generation.current) setBusy(false);
     }
   };
-  if (!supported)
+  if (!supported) {
+    const hex = (n: number | null) =>
+      n === null ? "----" : n.toString(16).padStart(4, "0").toUpperCase();
+    const k3 = /keychron k3/i.test(device.name);
     return (
       <section
-        className="input-check keyboard-settings"
+        className="mouse-console keyboard-console"
         aria-label="Keyboard settings"
       >
-        <h2>Device settings unavailable</h2>
-        <p className="control-note">
-          This connection does not match a supported Keychron K3 Pro
-          configuration interface. Selecting a device does not make its firmware
-          programmable.
+        <header className="console-head">
+          <div>
+            <p className="console-kicker">
+              <span className="console-led" data-on="" />
+              {k3 ? "Keychron K3" : device.name} · USB {hex(device.vendorId)}:
+              {hex(device.productId)}
+            </p>
+            <h2>Device settings unavailable</h2>
+          </div>
+        </header>
+        <p className="console-note">
+          The keyboard is connected and recognised. Its firmware has no
+          configuration interface a browser can talk to, so BROKE sends it
+          nothing.
         </p>
-        <p className="control-note">
-          For K3 Pro, connect by USB in Cable mode and choose its configuration
-          interface. A standard K3 / K3 V2 needs different firmware support and
-          cannot use this driver. For the original K3 / K3 V2, Keychron
-          documents system-level remapping rather than VIA configuration.
-        </p>
-        <a
-          className="back-button"
-          href="https://www.keychron.com/products/keychron-k3-pro-qmk-via-wireless-custom-mechanical-keyboard"
-          target="_blank"
-          rel="noreferrer"
+        <ConsoleModule
+          index="01"
+          title="Why"
+          part="B03_GRP_PCB"
+          value={k3 ? "No VIA" : "Unknown protocol"}
         >
-          Check the K3 Pro model guide ↗
-        </a>
-        <p className="control-note">
-          <a
-            href="https://www.keychron.com/pages/differences-of-low-profile-keyboards"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Keychron compatibility explanation ↗
-          </a>
-        </p>
+          <ul className="console-list">
+            <li>
+              Browsers block the standard keyboard interface, so keystrokes stay
+              private.
+            </li>
+            <li>
+              {k3
+                ? "The original K3 / K3 V2 firmware exposes no VIA or raw-HID channel. Remapping lives on the K3 Pro (QMK/VIA)."
+                : "This connection does not match a supported Keychron K3 Pro configuration interface."}
+            </li>
+          </ul>
+        </ConsoleModule>
+        <ConsoleModule
+          index="02"
+          title="What works"
+          part="B03_GRP_KEYCAPS"
+          value="System"
+        >
+          <ul className="console-list">
+            <li>
+              macOS: System Settings → Keyboard → Keyboard Shortcuts → Modifier
+              Keys remaps Caps Lock, Control, Option and Command per keyboard.
+            </li>
+            <li>
+              Keychron documents system-level remapping for this series rather
+              than VIA configuration.{" "}
+              <a
+                href="https://www.keychron.com/pages/differences-of-low-profile-keyboards"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Keychron compatibility explanation ↗
+              </a>
+            </li>
+            <li>
+              K3 Pro owners: connect by USB in Cable mode and choose its
+              configuration interface.{" "}
+              <a
+                href="https://www.keychron.com/products/keychron-k3-pro-qmk-via-wireless-custom-mechanical-keyboard"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Check the K3 Pro model guide ↗
+              </a>
+            </li>
+          </ul>
+        </ConsoleModule>
       </section>
     );
+  }
   const current = values[index];
   const advanced =
     current !== undefined && !keyChoices.some((k) => k.code === current);
   return (
     <section
-      className="input-check keyboard-settings"
+      className="mouse-console keyboard-console keyboard-settings"
       aria-label="Keyboard settings"
       aria-busy={busy}
+      onPointerEnter={() => focusPart("B03_GRP_KEYCAPS")}
+      onPointerLeave={() => focusPart(null)}
     >
-      <div className="check-heading">
-        <h2>Key assignments</h2>
+      <header className="console-head">
+        <div>
+          <p className="console-kicker">
+            <span
+              className="console-led"
+              data-on={values.length ? "" : undefined}
+            />
+            Keychron · {supported.name}
+          </p>
+          <h2>Key assignments</h2>
+        </div>
         <button
-          className="back-button"
+          className="console-read"
           disabled={busy}
           onClick={() => setReload((v) => v + 1)}
         >
           Reload settings
         </button>
-      </div>
-      <p className="control-note">
-        {supported.name} · Changes are written to the keyboard. Select a layer
-        and key, then apply its new assignment.
+      </header>
+      <p className="console-note">
+        Changes are written to the keyboard. Select a layer and key, then apply
+        its new assignment.
       </p>
       <label className="setting-field">
         Layer

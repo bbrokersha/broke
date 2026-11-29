@@ -3416,10 +3416,15 @@ body {
     pointer-events: none;
     z-index: 0;
     text-align: right;
+    container-type: inline-size;
   }
   .hero-word span {
     display: inline-block;
-    font-size: clamp(110px, 13vw, 260px);
+    /* Never wider than the stage: a mono glyph with this tracking is 0.54em. */
+    font-size: min(
+      clamp(110px, 13vw, 260px),
+      100cqi / (var(--chars, 10) * 0.54) - 1px
+    );
     font-weight: 600;
     line-height: 1;
     letter-spacing: -0.06em;
@@ -3526,4 +3531,494 @@ body {
 .persistent-device.is-split,
 .persistent-device.is-split * {
   pointer-events: none !important;
+}
+
+/* ───────────── Technical panel: instrument console ─────────────
+   Monochrome modules with one large reading each. Values come only from
+   the device; "— not read" until the user asks. */
+.mouse-console {
+  margin-top: 28px;
+  display: grid;
+  gap: 10px;
+}
+.console-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #ffffff20;
+}
+.console-head h2 {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+}
+.console-kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 10px;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #8c8c8c;
+}
+.console-led {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  border: 1px solid #ffffff55;
+  transition:
+    background 0.3s,
+    box-shadow 0.3s;
+}
+.console-led[data-on] {
+  background: #f2f2f2;
+  box-shadow: 0 0 10px #ffffffaa;
+}
+.console-read,
+.apply-button {
+  flex: none;
+  padding: 10px 16px;
+  border-radius: 6px;
+  border: 1px solid #ffffff;
+  background: #f2f2f2;
+  color: #111;
+  font: inherit;
+  font-size: 11px;
+  letter-spacing: 0.4px;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    transform 0.2s,
+    opacity 0.2s;
+}
+.console-read:hover:not(:disabled),
+.apply-button:hover:not(:disabled) {
+  background: #dcdcdc;
+  transform: translateY(-1px);
+}
+.console-read:disabled,
+.apply-button:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+.console-note {
+  font-size: 11px;
+  line-height: 1.7;
+  color: #8f8f8f;
+  margin: 4px 0 6px;
+}
+.console-module {
+  position: relative;
+  padding: 16px 16px 16px;
+  border: 1px solid #ffffff17;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #ffffff07, #ffffff02);
+  transition:
+    border-color 0.25s,
+    background 0.25s;
+}
+.console-module:hover,
+.console-module:focus-within {
+  border-color: #ffffff3d;
+  background: linear-gradient(180deg, #ffffff0d, #ffffff03);
+}
+.module-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.module-index {
+  font-size: 10px;
+  color: #6f6f6f;
+  font-variant-numeric: tabular-nums;
+}
+.module-head h3 {
+  flex: 1;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 1.4px;
+  text-transform: uppercase;
+  color: #cfcfcf;
+}
+.module-read {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #ffffff30;
+  background: transparent;
+  color: #d6d6d6;
+  font: inherit;
+  font-size: 10px;
+  letter-spacing: 0.6px;
+  cursor: pointer;
+  transition:
+    border-color 0.2s,
+    color 0.2s,
+    background 0.2s;
+}
+.module-read:hover:not(:disabled) {
+  border-color: #ffffffaa;
+  color: #fff;
+}
+.module-read:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.module-value {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 2px;
+  font-size: clamp(30px, 3vw, 42px);
+  font-weight: 300;
+  line-height: 1;
+  letter-spacing: -1px;
+  color: #f5f5f5;
+  font-variant-numeric: tabular-nums;
+  animation: value-in 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.module-value small {
+  font-size: 10px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #8a8a8a;
+}
+.module-unread {
+  font-size: 12px;
+  letter-spacing: 0.4px;
+  color: #5e5e5e;
+}
+@keyframes value-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(4px);
+  }
+}
+.module-caption {
+  margin-top: 10px;
+  font-size: 10px;
+  line-height: 1.7;
+  color: #8a8a8a;
+}
+.module-caption[data-invalid] {
+  color: #e6e6e6;
+}
+.battery-meter {
+  display: grid;
+  grid-template-columns: repeat(20, 1fr);
+  gap: 3px;
+  margin-top: 14px;
+}
+.battery-meter i {
+  height: 12px;
+  border-radius: 1px;
+  background: #ffffff14;
+  transition: background 0.3s;
+}
+.battery-meter i[data-on] {
+  background: #ededed;
+  animation: segment-in 0.5s both;
+}
+.battery-meter i {
+  animation-delay: calc(var(--i, 0) * 20ms);
+}
+@keyframes segment-in {
+  from {
+    background: #ffffff14;
+  }
+}
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 14px;
+}
+.segmented[aria-disabled] {
+  opacity: 0.5;
+}
+.segmented > button {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 10px 12px;
+  border: 1px solid #ffffff14;
+  border-radius: 6px;
+  background: #ffffff05;
+  color: #bdbdbd;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color 0.2s,
+    background 0.2s,
+    color 0.2s;
+}
+.segmented > button::after {
+  /* Level bar: polling rate or DPI relative to the others. */
+  content: "";
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: calc(var(--level, 0) * 100%);
+  background: currentColor;
+  opacity: 0.35;
+  transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.segmented > button:hover:not(:disabled):not([aria-checked="true"]) {
+  border-color: #ffffff40;
+  color: #fff;
+}
+.segmented > button[aria-checked="true"] {
+  border-color: #f2f2f2;
+  background: #f2f2f2;
+  color: #111;
+}
+.segmented > button[aria-checked="true"]::after {
+  opacity: 0.6;
+}
+.segmented > button:disabled {
+  cursor: default;
+  color: #707070;
+}
+.segmented > button.is-live::before {
+  /* The value stored on the device right now. */
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.segment-label {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.segmented small {
+  font-size: 9px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+  opacity: 0.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.segmented[style*="--columns: 1"] > button {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  padding: 9px 12px;
+}
+.apply-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px dashed #ffffff17;
+}
+.apply-diff {
+  font-size: 10px;
+  letter-spacing: 0.4px;
+  color: #6c6c6c;
+  font-variant-numeric: tabular-nums;
+}
+.apply-row[data-changed] .apply-diff {
+  color: #bdbdbd;
+}
+.apply-diff b {
+  font-weight: 500;
+  color: #fff;
+}
+.dpi-editor {
+  border: 0;
+  margin: 16px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid #ffffff12;
+  min-width: 0;
+}
+.dpi-editor legend {
+  font-size: 10px;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  color: #8a8a8a;
+  padding: 0;
+  margin-bottom: 12px;
+}
+.dpi-slider {
+  width: 100%;
+  accent-color: #f2f2f2;
+  margin: 4px 0 12px;
+}
+.dpi-fields {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: end;
+  gap: 8px;
+}
+.dpi-fields label {
+  display: grid;
+  gap: 6px;
+  font-size: 10px;
+  color: #8a8a8a;
+}
+.dpi-fields input {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 6px;
+  border: 1px solid #ffffff24;
+  background: #0f0f0f;
+  color: #f2f2f2;
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.dpi-fields input:focus-visible {
+  outline: none;
+  border-color: #f2f2f2;
+}
+.dpi-link {
+  padding: 9px 10px;
+  border-radius: 6px;
+  border: 1px solid #ffffff24;
+  background: transparent;
+  color: #9a9a9a;
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.dpi-link[aria-pressed="true"] {
+  color: #f2f2f2;
+  border-color: #ffffff66;
+}
+.console-status {
+  min-height: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: #bdbdbd;
+}
+.console-status [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.console-status[data-state="ok"] [role="status"]::before {
+  content: "✓";
+  color: #fff;
+}
+.console-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #f2f2f2;
+  animation: console-pulse 0.9s ease-in-out infinite;
+}
+@keyframes console-pulse {
+  50% {
+    opacity: 0.2;
+  }
+}
+.console-list {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #a8a8a8;
+}
+.console-list li {
+  padding-left: 14px;
+  position: relative;
+}
+.console-list li::before {
+  content: "—";
+  position: absolute;
+  left: 0;
+  color: #5e5e5e;
+}
+.console-list a {
+  color: #e6e6e6;
+}
+.keyboard-console .module-value {
+  font-size: clamp(22px, 2.2vw, 30px);
+}
+/* Panel blocks arrive one after another once the split view settles. */
+.mouse-console > * {
+  animation: module-in 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.mouse-console > :nth-child(2) {
+  animation-delay: 0.05s;
+}
+.mouse-console > :nth-child(3) {
+  animation-delay: 0.1s;
+}
+.mouse-console > :nth-child(4) {
+  animation-delay: 0.15s;
+}
+.mouse-console > :nth-child(5) {
+  animation-delay: 0.2s;
+}
+.mouse-console > :nth-child(6) {
+  animation-delay: 0.25s;
+}
+.mouse-console > :nth-child(7) {
+  animation-delay: 0.3s;
+}
+@keyframes module-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+/* The callout the panel is talking about. */
+.callout-tag.is-focus {
+  background: #f2f2f2;
+  color: #111;
+  border-left-color: #fff;
+}
+.callout-tag.is-focus b {
+  color: #111;
+}
+.callout-lines polyline.is-focus {
+  stroke: #ffffff;
+  stroke-width: 1.5;
+}
+@media (max-width: 560px) {
+  .segmented {
+    grid-template-columns: repeat(min(var(--columns), 3), minmax(0, 1fr));
+  }
+  .console-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mouse-console > *,
+  .module-value,
+  .battery-meter i[data-on],
+  .console-pulse {
+    animation: none;
+  }
 }

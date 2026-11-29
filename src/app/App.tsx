@@ -1,4 +1,4 @@
-import { MouseBattery } from "@/components/controls/MouseBattery";
+import { MouseConsole } from "@/components/controls/MouseConsole";
 import { isMayaX } from "@/services/hardware/maya";
 import { MouseSettings } from "@/components/controls/MouseSettings";
 import { KeyboardSettings } from "@/components/controls/KeyboardSettings";
@@ -178,8 +178,10 @@ function DeviceSelection({
             isMayaX({
               vendorId: selected.vendorId,
               productId: selected.productId,
-            }) && <MouseBattery key={selected.id} device={selected} />}
-          {kind === "mouse" && <MouseSettings />}
+            }) && <MouseConsole key={selected.id} device={selected} />}
+          {kind === "mouse" && !(selected && isMayaX(selected)) && (
+            <MouseSettings />
+          )}
           {selected && kind === "keyboard" && (
             <KeyboardSettings key={selected.id} device={selected} />
           )}
@@ -404,7 +406,12 @@ export function App() {
                   </motion.p>
                 </div>
                 <div className="hero-word" aria-hidden="true">
-                  <span key={current}>{current}</span>
+                  <span
+                    key={current}
+                    style={{ ["--chars" as string]: current.length }}
+                  >
+                    {current}
+                  </span>
                 </div>
                 <div className="device-choices">
                   {choices.map((choice, index) => (

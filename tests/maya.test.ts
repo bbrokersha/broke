@@ -358,6 +358,8 @@ class DpiMouse extends Mouse {
     bytes.set([0xa1, 0, 2, packet[3], packet[4], packet[5], 2]);
     const view = new DataView(bytes.buffer);
     if (packet[5] === 0x81) {
+      // Real firmware states the table length: 2 + 4 bytes per stage.
+      bytes[3] = 2 + this.count * 4;
       bytes[7] = this.count;
       this.stages.forEach((s, i) => {
         view.setUint16(8 + i * 4, s.x);
@@ -764,4 +766,82 @@ it("cancelled button writes never retry or return success", async () => {
     1,
   );
   expect(mouse.closes).toBe(1);
+});
+
+it("accepts the DPI table reply captured from a physical MAYA X (one stage)", async () => {
+  // Bytes recorded 2026-11-26 from a cable-connected MAYA X (373E:001C).
+  const mouse = new DpiMouse();
+  mouse.count = 1;
+  mouse.stages = [{ x: 800, y: 800 }];
+  const reading = await readMayaDpi(mouse, new AbortController().signal);
+  expect(reading).toEqual({
+    profile: 2,
+    active: 1,
+    stages: [{ x: 800, y: 800 }],
+  });
+});
+
+// The 8K dongle relays a command and answers 0xA0 when the mouse's reply was
+// lost; seen on hardware for about one query right after a write.
+class DongleMouse extends WritableMouse {
+  silent = new Set<number>();
+  async receiveFeatureReport() {
+    if (this.silent.has(this.commands.length - 1)) {
+      const packet = this.commands.at(-1)!;
+      const bytes = new Uint8Array(64);
+      bytes.set([0xa0, 0, 2, packet[3], packet[4], packet[5]]);
+      return new DataView(bytes.buffer);
+    }
+    return super.receiveFeatureReport();
+  }
+}
+it("sends a lost dongle query again, but never more than three times", async () => {
+  const mouse = new DongleMouse();
+  mouse.silent.add(1);
+  expect(await readMayaPolling(mouse, new AbortController().signal)).toEqual({
+    profile: 2,
+    hertz: 4000,
+  });
+  expect(mouse.commands.map((p) => p[5])).toEqual([0x85, 0x80, 0x80, 0x85]);
+  const silent = new DongleMouse();
+  [0, 1, 2, 3].forEach((i) => silent.silent.add(i));
+  await expect(
+    readMayaPolling(silent, new AbortController().signal),
+  ).rejects.toThrow("got no reply from the mouse");
+  expect(silent.commands).toHaveLength(3);
+});
+it("does not resend over the cable, where 0xA0 means the dongle path", async () => {
+  const mouse = new DongleMouse();
+  mouse.productId = 0x001c;
+  mouse.rate = 1;
+  mouse.silent.add(0);
+  await expect(
+    readMayaPolling(mouse, new AbortController().signal),
+  ).rejects.toThrow("No valid device");
+  expect(mouse.commands).toHaveLength(1);
+});
+it("sends a dongle write once; a lost acknowledgement is settled by readback", async () => {
+  const mouse = new DongleMouse();
+  mouse.silent.add(3);
+  expect(
+    await applyMayaPolling(
+      mouse,
+      { profile: 2, hertz: 4000 },
+      8000,
+      new AbortController().signal,
+    ),
+  ).toEqual({ profile: 2, hertz: 8000 });
+  expect(mouse.commands.filter((p) => p[5] === 0)).toHaveLength(1);
+  const lost = new DongleMouse();
+  lost.silent.add(3);
+  lost.ignoreWrite = true;
+  await expect(
+    applyMayaPolling(
+      lost,
+      { profile: 2, hertz: 4000 },
+      8000,
+      new AbortController().signal,
+    ),
+  ).rejects.toThrow("could not be confirmed");
+  expect(lost.commands.filter((p) => p[5] === 0)).toHaveLength(1);
 });

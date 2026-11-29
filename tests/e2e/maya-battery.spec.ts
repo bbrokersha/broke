@@ -89,6 +89,7 @@ async function installMaya(page: Page) {
             bytes[7] = 68;
           } else if (query[6] === 0x85) bytes[6] = 2;
           else if (query[6] === 0x81) {
+            bytes[3] = 2 + 2 * 4; // stated table length, as on real firmware
             bytes[6] = 2;
             bytes[7] = 2;
             const view = new DataView(bytes.buffer);
@@ -129,7 +130,7 @@ async function installMaya(page: Page) {
   });
 }
 
-test("MAYA X battery is requested explicitly, stale readings clear on failure and disconnect", async ({
+test("MAYA X console reads only on request, applies with readback, stale readings clear on failure and disconnect", async ({
   page,
 }) => {
   // Full settings journey includes deliberately paced device reads.
@@ -143,7 +144,7 @@ test("MAYA X battery is requested explicitly, stale readings clear on failure an
     await page.evaluate(() => (window as any).maya.device.requests.length),
   ).toBe(0);
   await panel.getByRole("button", { name: "Read battery" }).click();
-  await expect(panel.getByRole("status")).toContainText("68% · Charging");
+  await expect(panel).toContainText("68% · Charging");
   expect(
     await page.evaluate(() => (window as any).maya.device.requests),
   ).toEqual([[0, 0, 0, 2, 2, 0, 0x83, ...Array(58).fill(0)]]);
@@ -151,11 +152,10 @@ test("MAYA X battery is requested explicitly, stale readings clear on failure an
     false,
   );
   await panel.getByRole("button", { name: "Read polling rate" }).click();
-  await expect(
-    panel.getByText("4000 Hz · Profile 2 · Last requested reading"),
-  ).toBeVisible();
-  const rateSelect = panel.getByRole("combobox", { name: "Polling rate" });
-  await rateSelect.selectOption("8000");
+  const rateModule = panel.getByRole("region", { name: "Polling rate" });
+  await expect(rateModule).toContainText("4000Hz · profile 2");
+  const rateSelect = panel.getByRole("radiogroup", { name: "Polling rate" });
+  await panel.getByRole("radio", { name: "8000 Hz" }).click();
   expect(
     await page.evaluate(() =>
       (window as any).maya.device.requests.some((p: number[]) => p[6] === 0),
@@ -163,36 +163,39 @@ test("MAYA X battery is requested explicitly, stale readings clear on failure an
   ).toBe(false);
   await panel.getByRole("button", { name: "Apply polling rate" }).click();
   await expect(
-    panel.getByText("Applied and read back from the mouse."),
+    panel.getByText("Polling rate applied and read back from the mouse."),
   ).toBeVisible();
-  await expect(
-    panel.getByText("8000 Hz · Profile 2 · Last requested reading"),
-  ).toBeVisible();
+  await expect(rateModule).toContainText("8000Hz · profile 2");
+  await expect(panel.getByRole("radio", { name: "8000 Hz" })).toHaveClass(
+    /is-live/,
+  );
   expect(await page.evaluate(() => (window as any).maya.device.rate)).toBe(128);
   await page.evaluate(() => {
     (window as any).maya.device.ignoreWrite = true;
   });
-  await rateSelect.selectOption("2000");
+  await panel.getByRole("radio", { name: "2000 Hz" }).click();
   await panel.getByRole("button", { name: "Apply polling rate" }).click();
   await expect(panel.getByRole("alert")).toContainText(
     "could not be confirmed",
   );
   await expect(rateSelect).toHaveCount(0);
-  await expect(
-    panel.getByText("Applied and read back from the mouse."),
-  ).toHaveCount(0);
+  await expect(panel.getByText(/applied and read back/)).toHaveCount(0);
   await panel.getByRole("button", { name: "Read polling rate" }).click();
-  await expect(rateSelect).toHaveValue("8000");
+  await expect(panel.getByRole("radio", { name: "8000 Hz" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
   await panel.getByRole("button", { name: "Read DPI stages" }).click();
-  await expect(panel.getByText(/Active DPI stage 1 · X 400/)).toBeVisible();
-  await panel.getByRole("combobox", { name: "DPI preset" }).selectOption("2");
+  const dpiModule = panel.getByRole("region", { name: "Sensitivity" });
+  await expect(dpiModule).toContainText("400DPI · preset 1");
+  await panel
+    .getByRole("radio", { name: "Preset 2: X 1600 / Y 1800 DPI" })
+    .click();
   expect(await page.evaluate(() => (window as any).maya.device.dpiStage)).toBe(
     1,
   );
   await panel.getByRole("button", { name: "Apply DPI preset" }).click();
-  await expect(
-    panel.getByText(/Active DPI stage 2 · X 1600 \/ Y 1800/),
-  ).toBeVisible();
+  await expect(dpiModule).toContainText("1600 / 1800DPI · preset 2");
   expect(await page.evaluate(() => (window as any).maya.device.dpiStage)).toBe(
     2,
   );
@@ -209,9 +212,7 @@ test("MAYA X battery is requested explicitly, stale readings clear on failure an
     await page.evaluate(() => (window as any).maya.device.dpiValues),
   ).toEqual([400, 400, 1600, 1800]);
   await applyValues.click();
-  await expect(
-    panel.getByText(/Active DPI stage 2 · X 1250 \/ Y 2400/),
-  ).toBeVisible();
+  await expect(dpiModule).toContainText("1250 / 2400DPI · preset 2");
   expect(
     await page.evaluate(() => (window as any).maya.device.dpiValues),
   ).toEqual([400, 400, 1250, 2400]);
@@ -224,27 +225,25 @@ test("MAYA X battery is requested explicitly, stale readings clear on failure an
     "could not be confirmed",
   );
   await expect(xInput).toHaveCount(0);
-  await expect(
-    panel.getByText("Applied and read back from the mouse."),
-  ).toHaveCount(0);
+  await expect(panel.getByText(/applied and read back/)).toHaveCount(0);
   await panel.getByRole("button", { name: "Read DPI stages" }).click();
   await expect(xInput).toHaveValue("1250");
   await panel.getByRole("button", { name: "Read buttons" }).click();
-  const buttonSelect = panel.getByRole("combobox", {
-    name: "Button to change",
-  });
-  const actionSelect = panel.getByRole("combobox", { name: "Button action" });
-  await buttonSelect.selectOption("3");
-  await expect(actionSelect).toBeDisabled();
-  await expect(actionSelect).toHaveValue("0");
-  await buttonSelect.selectOption("4");
-  await actionSelect.selectOption("5");
+  const pick = (name: RegExp | string) =>
+    panel.getByRole("radio", { name, exact: typeof name === "string" });
+  const actionSelect = panel.getByRole("radiogroup", { name: "Button action" });
+  await expect(pick(/^Left button/)).toBeDisabled();
+  await pick(/^Middle button/).click();
+  await expect(actionSelect).toHaveCount(0);
+  await expect(panel).toContainText("macro or custom assignment");
+  await pick(/^Back side button/).click();
+  await pick("Forward").click();
   expect(
     await page.evaluate(() => (window as any).maya.device.buttons),
   ).toEqual([1, 2, 3, 4, 5]);
   await panel.getByRole("button", { name: "Apply button assignment" }).click();
   await expect(
-    panel.getByText("Applied and read back from the mouse."),
+    panel.getByText("Button assignment applied and read back from the mouse."),
   ).toBeVisible();
   expect(
     await page.evaluate(() => (window as any).maya.device.buttons),
@@ -252,15 +251,15 @@ test("MAYA X battery is requested explicitly, stale readings clear on failure an
   await page.evaluate(() => {
     (window as any).maya.device.ignoreButtonWrite = true;
   });
-  await actionSelect.selectOption("4");
+  await pick("Back").click();
   await panel.getByRole("button", { name: "Apply button assignment" }).click();
   await expect(panel.getByRole("alert")).toContainText(
     "could not be confirmed",
   );
   await expect(actionSelect).toHaveCount(0);
   await panel.getByRole("button", { name: "Read buttons" }).click();
-  await buttonSelect.selectOption("4");
-  await expect(actionSelect).toHaveValue("5");
+  await pick(/^Back side button/).click();
+  await expect(pick("Forward")).toHaveAttribute("aria-checked", "true");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".is-configuring [data-ready=true]")).toBeVisible({
     timeout: 30000,
@@ -317,7 +316,7 @@ test("stopping a pending read discards late opens and supports a fresh retry", a
   ).toHaveLength(0);
   await expect(panel.getByRole("status")).toHaveCount(0);
   await panel.getByRole("button", { name: "Read battery" }).click();
-  await expect(panel.getByRole("status")).toContainText("68%");
+  await expect(panel).toContainText("68% · Charging");
 });
 test("stopping after a write reports uncertainty and never retries or shows late success", async ({
   page,
@@ -327,9 +326,7 @@ test("stopping after a write reports uncertainty and never retries or shows late
   await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
   const panel = page.getByRole("region", { name: "MAYA X controls" });
   await panel.getByRole("button", { name: "Read polling rate" }).click();
-  await panel
-    .getByRole("combobox", { name: "Polling rate" })
-    .selectOption("8000");
+  await panel.getByRole("radio", { name: "8000 Hz" }).click();
   await page.evaluate(() => {
     (window as any).maya.device.pauseWriteReply = true;
   });
@@ -349,7 +346,7 @@ test("stopping after a write reports uncertainty and never retries or shows late
   await expect(panel.getByRole("alert")).toContainText(
     "may already have changed",
   );
-  await expect(panel.getByRole("combobox")).toHaveCount(0);
+  await expect(panel.getByRole("radiogroup")).toHaveCount(0);
   await page.evaluate(() => (window as any).maya.releaseReply());
   await expect
     .poll(() => page.evaluate(() => (window as any).maya.device.waitingReply))
@@ -362,13 +359,12 @@ test("stopping after a write reports uncertainty and never retries or shows late
         ).length,
     ),
   ).toBe(1);
-  await expect(
-    panel.getByText("Applied and read back from the mouse."),
-  ).toHaveCount(0);
+  await expect(panel.getByText(/applied and read back/)).toHaveCount(0);
   await panel.getByRole("button", { name: "Read polling rate" }).click();
-  await expect(
-    panel.getByRole("combobox", { name: "Polling rate" }),
-  ).toHaveValue("8000");
+  await expect(panel.getByRole("radio", { name: "8000 Hz" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   await expect
     .poll(() =>
@@ -408,4 +404,42 @@ test("leaving during a delayed open closes the eventual connection without sendi
   await expect(
     page.getByRole("region", { name: "MAYA X controls" }),
   ).toHaveCount(0);
+});
+test("Read all fills every module and the panel points at the matching model part", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  await installMaya(page);
+  await page.goto("/#mouse");
+  await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
+  const panel = page.getByRole("region", { name: "MAYA X controls" });
+  await expect(panel.getByText("— not read")).toHaveCount(4);
+  await panel.getByRole("button", { name: "Read all" }).click();
+  await expect(panel.getByText("— not read")).toHaveCount(0);
+  await expect(panel).toContainText("68% · Charging");
+  await expect(
+    panel.getByRole("radiogroup", { name: "Button to change" }),
+  ).toBeVisible();
+  // Only reads were sent: every request is a 0x80+ query, never a write.
+  const writes = await page.evaluate(() =>
+    (window as any).maya.device.requests.filter(
+      (p: number[]) => p[6] !== undefined && p[6] < 0x80,
+    ),
+  );
+  expect(writes).toHaveLength(0);
+  if ((page.viewportSize()?.width ?? 0) >= 901) {
+    await panel.getByRole("region", { name: "Sensitivity" }).hover();
+    await expect(page.locator(".split-callouts").first()).toHaveAttribute(
+      "data-focus",
+      "B02_GROUP_Sensor",
+    );
+    await expect(
+      page.locator('.callout-tag.is-focus[data-node="B02_GROUP_Sensor"]'),
+    ).toHaveCount(1, { timeout: 30000 });
+    await page.mouse.move(5, 5);
+    await expect(page.locator(".split-callouts").first()).not.toHaveAttribute(
+      "data-focus",
+      /.+/,
+    );
+  }
 });

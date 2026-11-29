@@ -81,6 +81,7 @@ function build(host: HTMLElement, anchors: Anchor[]): Item[] {
     svg.append(line, dot);
     const tag = document.createElement("div");
     tag.className = "callout-tag";
+    tag.dataset.node = a.node.name;
     const index = document.createElement("b");
     index.textContent = String(i + 1).padStart(2, "0");
     const text = document.createElement("span");
@@ -133,8 +134,16 @@ export function updateCallouts(
     const limit = k === rows.length - 1 ? bottom : rows[k + 1].ly - gap;
     rows[k].ly = Math.min(rows[k].ly, limit);
   }
+  // The technical panel can point at one part (e.g. the sensor while editing
+  // DPI); the others step back.
+  const focus = host.dataset.focus ?? "";
   for (const p of placed) {
     const item = items[p.i];
+    const name = anchors[p.i].node.name;
+    const lit = !focus || focus === name;
+    const dim = lit ? 1 : 0.16;
+    item.tag.classList.toggle("is-focus", Boolean(focus) && lit);
+    item.line.classList.toggle("is-focus", Boolean(focus) && lit);
     if (!item.width) item.width = item.tag.offsetWidth;
     // Staggered so the last callout completes exactly as the stage settles.
     const start = 0.5 + (p.i / Math.max(1, anchors.length - 1)) * 0.33;
@@ -146,12 +155,13 @@ export function updateCallouts(
       `${p.x.toFixed(1)},${p.y.toFixed(1)} ${elbow.toFixed(1)},${p.ly.toFixed(1)} ${(tagLeft - 8).toFixed(1)},${p.ly.toFixed(1)}`,
     );
     item.line.style.strokeDashoffset = String(1 - k);
-    item.line.style.opacity = k > 0 ? "1" : "0";
+    item.line.style.opacity = k > 0 ? String(dim) : "0";
     item.dot.setAttribute("cx", p.x.toFixed(1));
     item.dot.setAttribute("cy", p.y.toFixed(1));
-    item.dot.style.opacity = String(smooth(0, 0.3, k));
+    item.dot.style.opacity = String(smooth(0, 0.3, k) * dim);
+    item.dot.setAttribute("r", Boolean(focus) && lit ? "4" : "2.5");
     item.tag.style.transform = `translate(${tagLeft.toFixed(1)}px, ${(p.ly - 10).toFixed(1)}px)`;
-    item.tag.style.opacity = String(smooth(0.55, 1, k));
+    item.tag.style.opacity = String(smooth(0.55, 1, k) * dim);
     item.tag.style.setProperty("--reveal", k.toFixed(3));
   }
 }

@@ -169,6 +169,13 @@ function Model(props: ViewerProps) {
       );
     invalidate();
   }, [inspection, invalidate]);
+  // Panel focus changes the callouts; redraw even when the loop is idle
+  // (reduced motion renders on demand).
+  useEffect(() => {
+    const redraw = () => invalidate();
+    window.addEventListener("broke-focus", redraw);
+    return () => window.removeEventListener("broke-focus", redraw);
+  }, [invalidate]);
   useEffect(() => {
     onParts?.(data.parts.map((p) => ({ id: p.node.name, label: p.label })));
     onReady?.();

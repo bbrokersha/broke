@@ -29,6 +29,26 @@ export function parseMayaBattery(data: DataView): BatteryReading | null {
   return { percent, charging: charging === 1 };
 }
 const active = new WeakSet<BatteryHid>();
+/** The 8K dongle relayed the command but no reply came back from the mouse. */
+class RelaySilence extends Error {}
+/**
+ * Send a write once. Over the dongle its acknowledgement can be lost (0xA0)
+ * even though the mouse applied it, so silence is not failure here: the
+ * caller's readback snapshot decides. Any other error still stops the write.
+ */
+async function sendWrite(write: Promise<DataView>) {
+  try {
+    await write;
+  } catch (error) {
+    if (!(error instanceof RelaySilence)) throw error;
+  }
+}
+// The DPI table reply states its own length: profile + count + 4 bytes per
+// stage (seen on a physical MAYA X with one stage: 06). The count itself is
+// validated by dpiSnapshot.
+function dpiReplyLength(response: DataView) {
+  return 2 + response.getUint8(7) * 4;
+}
 const queries = {
   battery: [0, 0x83, 2],
   profile: [0, 0x85, 1],
@@ -137,51 +157,82 @@ async function withMaya<T>(
           packet[10] = query === "buttons" ? 10 : 1;
           if (query === "setButton") packet[11] = values![0];
         }
-        await device.sendFeatureReport(0, packet);
-        for (let attempt = 0; attempt < 3; attempt++) {
-          check();
-          await new Promise((resolve) => setTimeout(resolve, 100));
-          check();
-          const response = await device.receiveFeatureReport(0);
-          check();
-          if (response.byteLength !== 64) continue;
-          if (response.getUint8(4) !== page || response.getUint8(5) !== command)
-            continue;
-          if (response.getUint8(0) === 0xa2)
-            throw new Error(
-              "This command is not supported by the mouse firmware.",
-            );
-          if (
-            ![
-              0xa1,
-              0,
-              2,
-              query === "buttons" ? response.getUint8(3) : length,
-              page,
-              command,
-            ].every((v, i) => response.getUint8(i) === v)
-          )
-            continue;
-          if (
-            ["polling", "dpiStages", "dpiActive"].includes(query) &&
-            response.getUint8(6) !== profile
-          )
-            continue;
-          if (page === 3) {
+        // 0xA0 echoes the command without data: the 8K dongle got no reply
+        // from the mouse. On hardware the dongle answers this way while the
+        // mouse is on its cable, and over the air it drops about one query
+        // right after a write: waiting longer never brought that reply, but
+        // sending the same query again did. Only queries (which change
+        // nothing) are sent again; a write is sent exactly once.
+        const write = query.startsWith("set");
+        const sends = write || device.productId !== 0x001e ? 1 : 3;
+        let relayOnly = false;
+        for (let send = 0; send < sends; send++) {
+          relayOnly = false;
+          await device.sendFeatureReport(0, packet);
+          for (let attempt = 0; attempt < 3; attempt++) {
+            check();
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            check();
+            const response = await device.receiveFeatureReport(0);
+            check();
+            if (response.byteLength !== 64) continue;
             if (
-              response.getUint8(6) !== profile ||
-              response.getUint8(7) !== rate ||
-              response.getUint8(8) !== 0
+              response.getUint8(4) !== page ||
+              response.getUint8(5) !== command
             )
               continue;
-            if (query === "buttons") {
-              const count = response.getUint8(10);
-              if (count > 10 || ![15, 5 + count].includes(response.getUint8(3)))
-                continue;
+            if (response.getUint8(0) === 0xa2)
+              throw new Error(
+                "This command is not supported by the mouse firmware.",
+              );
+            if (response.getUint8(0) === 0xa0) {
+              relayOnly = true;
+              continue;
             }
+            if (
+              ![
+                0xa1,
+                0,
+                2,
+                query === "buttons"
+                  ? response.getUint8(3)
+                  : query === "dpiStages"
+                    ? dpiReplyLength(response)
+                    : length,
+                page,
+                command,
+              ].every((v, i) => response.getUint8(i) === v)
+            )
+              continue;
+            if (
+              ["polling", "dpiStages", "dpiActive"].includes(query) &&
+              response.getUint8(6) !== profile
+            )
+              continue;
+            if (page === 3) {
+              if (
+                response.getUint8(6) !== profile ||
+                response.getUint8(7) !== rate ||
+                response.getUint8(8) !== 0
+              )
+                continue;
+              if (query === "buttons") {
+                const count = response.getUint8(10);
+                if (
+                  count > 10 ||
+                  ![15, 5 + count].includes(response.getUint8(3))
+                )
+                  continue;
+              }
+            }
+            return response;
           }
-          return response;
+          if (!relayOnly) break;
         }
+        if (relayOnly && device.productId === 0x001e)
+          throw new RelaySilence(
+            "The 8K dongle got no reply from the mouse. Move the mouse to wake it and read again. If it is plugged in by cable, choose the cable connection (LAMZU MAYA X) instead.",
+          );
         throw new Error(
           `No valid ${query === "battery" ? "battery" : "device"} reading. The mouse may be asleep or this firmware may be unsupported.`,
         );
@@ -303,7 +354,7 @@ export function applyMayaPolling(
       };
       try {
         // Exactly one write. Never retry an uncertain configuration change.
-        await read("setPolling", current.profile, codes[hertz]);
+        await sendWrite(read("setPolling", current.profile, codes[hertz]));
         const result = await pollingSnapshot(read, device);
         if (result.profile !== current.profile || result.hertz !== hertz)
           throw new Error("Readback did not match.");
@@ -377,7 +428,7 @@ export function applyMayaDpiStage(
         );
       if (current.active === stage) return current;
       try {
-        await read("setDpiActive", current.profile, stage);
+        await sendWrite(read("setDpiActive", current.profile, stage));
         const result = await dpiSnapshot(read);
         if (
           result.profile !== current.profile ||
@@ -447,7 +498,9 @@ export function applyMayaDpiValues(
         view.setUint16(i * 4 + 2, stage.y);
       });
       try {
-        await read("setDpiValues", current.profile, stages.length, bytes);
+        await sendWrite(
+          read("setDpiValues", current.profile, stages.length, bytes),
+        );
         const result = await dpiSnapshot(read);
         if (
           result.profile !== current.profile ||
@@ -562,7 +615,9 @@ export function applyMayaButton(
         b.button === button ? { button, type: 1, data: [action] } : b,
       );
       try {
-        await read("setButton", current.profile, button, Uint8Array.of(action));
+        await sendWrite(
+          read("setButton", current.profile, button, Uint8Array.of(action)),
+        );
         const result = await buttonsSnapshot(read);
         if (
           result.profile !== current.profile ||

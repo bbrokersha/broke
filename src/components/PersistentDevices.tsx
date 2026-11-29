@@ -46,6 +46,21 @@ export function PersistentDevices({
 }) {
   // Desktop home is one large stage: only the current device is shown there.
   const [hero, setHero] = useState(() => window.matchMedia(HERO_QUERY).matches);
+  // The technical panel names the part it is working on; the opened model's
+  // callouts emphasise it (see callouts.ts).
+  useEffect(() => {
+    const focus = (event: Event) => {
+      const node = (event as CustomEvent<string | null>).detail ?? "";
+      document
+        .querySelectorAll<HTMLElement>(".split-callouts")
+        .forEach((host) => {
+          if (node) host.dataset.focus = node;
+          else delete host.dataset.focus;
+        });
+    };
+    window.addEventListener("broke-focus", focus);
+    return () => window.removeEventListener("broke-focus", focus);
+  }, []);
   useEffect(() => {
     const query = window.matchMedia(HERO_QUERY);
     const update = () => setHero(query.matches);
@@ -121,6 +136,15 @@ export function PersistentDevices({
               };
             else if (next[kind]) out[kind] = undefined; // narrow layout
           } else if (stage) {
+            // Only a live 3D model animates the close and reports it; a
+            // fallback illustration (no WebGL) hands back to its card now.
+            const live = document.querySelector(
+              `[data-persistent-device="${kind}"] .device-viewer[data-ready="true"]`,
+            );
+            if (!live) {
+              out[kind] = undefined;
+              continue;
+            }
             out[kind] = {
               card: lastCard.current[kind] ?? stage.card,
               panel: stage.panel,
