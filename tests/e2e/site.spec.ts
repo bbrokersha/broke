@@ -1,24 +1,28 @@
 import { test, expect } from "@playwright/test";
-test("minimal device chooser: selection, keyboard access and responsive layout", async ({
+import { connectButton, openDevice } from "./open-device";
+test("home: one connect button, device pages, keyboard access and responsive layout", async ({
   page,
 }) => {
-  test.setTimeout(90000);
+  // Three device pages with software WebGL; slow when the machine is busy.
+  test.setTimeout(150000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto("/");
-  await expect(page.getByRole("button")).toHaveCount(6);
+  // One way in; nothing asks the visitor to pick a device type.
+  await expect(connectButton(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Choose / })).toHaveCount(0);
   await expect(page.getByRole("navigation")).toHaveCount(0);
   await expect(page.locator(".device-viewer[data-ready=true]")).toHaveCount(3, {
     timeout: 45000,
   });
+  // The stage says what the current device can do.
+  await expect(page.locator(".stage-specs")).toContainText("Battery");
   await page.screenshot({
     path: "outputs/gearflow-minimal-desktop.png",
     fullPage: true,
   });
   for (const kind of ["headphones", "mouse", "keyboard"]) {
-    await page
-      .getByRole("button", { name: `Choose ${kind}`, exact: true })
-      .click();
+    await openDevice(page, kind);
     await expect(
       page.getByRole("region", { name: new RegExp(`${kind} selection`, "i") }),
     ).toBeVisible();
@@ -32,9 +36,7 @@ test("minimal device chooser: selection, keyboard access and responsive layout",
         fullPage: true,
       });
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: `Choose ${kind}`, exact: true }),
-    ).toBeFocused();
+    await expect(connectButton(page)).toBeFocused();
   }
   await page.getByRole("heading", { level: 1 }).click();
   for (const width of [320, 390, 768, 1440]) {
@@ -52,30 +54,51 @@ test("minimal device chooser: selection, keyboard access and responsive layout",
   }
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.reload();
-  await expect(
-    page.getByRole("button", { name: "Choose mouse" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Choose mouse" }).hover();
+  await page.locator(".choice-mouse h2").hover();
   await expect(page.locator(".choice-mouse")).toHaveClass(/is-active/);
-  await page.getByRole("button", { name: "Choose mouse" }).click();
+  await expect(page.locator(".stage-specs")).toContainText("Polling");
+  await openDevice(page, "mouse");
   await expect(
     page.getByRole("region", { name: "Mouse selection" }),
   ).toBeVisible();
   await page.getByRole("button", { name: /All devices/ }).click();
-  await expect(
-    page.getByRole("button", { name: "Choose mouse" }),
-  ).toBeFocused();
-  await page
-    .getByRole("button", { name: "Choose keyboard", exact: true })
-    .click();
+  await expect(connectButton(page)).toBeFocused();
+  await openDevice(page, "keyboard");
   await expect(page).toHaveURL(/#keyboard$/);
   await page.goBack();
-  await expect(
-    page.getByRole("button", { name: "Choose keyboard", exact: true }),
-  ).toBeVisible();
+  await expect(connectButton(page)).toBeVisible();
   await page.goForward();
   await expect(
     page.getByRole("region", { name: "Keyboard selection" }),
   ).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("the idle stage presents each device in turn and stops while in use", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  await expect(page.locator(".choice-headphones")).toHaveClass(/is-current/);
+  // Left alone, the next device takes the stage after a few seconds.
+  await expect(page.locator(".choice-mouse")).toHaveClass(/is-current/, {
+    timeout: 9000,
+  });
+  // While the pointer keeps moving, the stage holds still.
+  for (let i = 0; i < 8; i++) {
+    await page.mouse.move(40 + i * 3, 40);
+    await page.waitForTimeout(1000);
+  }
+  await expect(page.locator(".choice-mouse")).toHaveClass(/is-current/);
+  await expect(page.locator(".choice-keyboard")).toHaveClass(/is-current/, {
+    timeout: 9000,
+  });
+});
+
+test("reduced motion keeps the stage still", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await page.waitForTimeout(7500);
+  await expect(page.locator(".choice-headphones")).toHaveClass(/is-current/);
 });

@@ -1,14 +1,17 @@
 import { test, expect } from "@playwright/test";
+import { connectButton, openDevice, holdStage } from "./open-device";
 test("opening reveals compressed model smoothly; wheel and +/- cannot zoom", async ({
   page,
 }) => {
-  test.setTimeout(60000);
+  // Software WebGL in CI: loading plus the full opening and closing.
+  test.setTimeout(150000);
   await page.emulateMedia({ reducedMotion: "no-preference" });
+  await holdStage(page);
   await page.goto("/");
   await expect(page.locator(".device-viewer[data-ready=true]")).toHaveCount(3, {
     timeout: 30000,
   });
-  await page.getByRole("button", { name: "Choose mouse", exact: true }).click();
+  await openDevice(page, "mouse");
   const canvas = page.locator("[data-persistent-device=mouse] canvas");
   await page.mouse.move(10, 10);
   // Software WebGL in CI renders slowly; wait on the stage, not on time.

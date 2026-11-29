@@ -1,4 +1,5 @@
 import { isMayaX } from "./hardware/maya";
+import { isArctisNova5 } from "./hardware/arctis";
 import { k3Variant, type HidReport } from "./hardware/keychron";
 import type { Device, Integration, Snapshot, Category } from "@/types/device";
 
@@ -18,9 +19,35 @@ export interface BrowserHidDevice {
 export interface BrowserHid extends EventTarget {
   getDevices(): Promise<BrowserHidDevice[]>;
   requestDevice(options: {
-    filters: Record<string, never>[];
+    filters: HidFilter[];
+    exclusionFilters?: HidFilter[];
   }): Promise<BrowserHidDevice[]>;
 }
+type HidFilter = {
+  vendorId?: number;
+  productId?: number;
+  usagePage?: number;
+  usage?: number;
+};
+/**
+ * What the browser chooser offers: makers BROKE has drivers for, plus any
+ * ordinary mouse or keyboard (recognised, explained if not configurable).
+ * The Mac's own sensors, keyboard and trackpad report vendor 0 and are left
+ * out, so the list is only real peripherals.
+ */
+export const chooserFilters: {
+  filters: HidFilter[];
+  exclusionFilters: HidFilter[];
+} = {
+  filters: [
+    { vendorId: 0x373e }, // LAMZU
+    { vendorId: 0x3434 }, // Keychron (VIA)
+    { vendorId: 0x1038 }, // SteelSeries
+    { usagePage: 0x01, usage: 0x02 }, // any mouse
+    { usagePage: 0x01, usage: 0x06 }, // any keyboard
+  ],
+  exclusionFilters: [{ vendorId: 0 }],
+};
 export function getHid(): BrowserHid | undefined {
   return (navigator as Navigator & { hid?: BrowserHid }).hid;
 }
@@ -30,25 +57,61 @@ export function canConnectHid() {
 const identities = new WeakMap<BrowserHidDevice, string>();
 let counter = 0;
 const anonymousAudioIds = new WeakMap<MediaDeviceInfo, string>();
+// Which product an id belongs to, so the same product is found again after
+// a replug or through another of its interfaces.
+const models = new Map<string, { vendorId: number; productId: number }>();
 function identify(device: BrowserHidDevice) {
   let id = identities.get(device);
   if (!id) {
     id = `webhid:${++counter}`;
     identities.set(device, id);
+    models.set(id, { vendorId: device.vendorId, productId: device.productId });
   }
   return id;
+}
+const sameProduct = (a: BrowserHidDevice, b: BrowserHidDevice) =>
+  a.vendorId === b.vendorId &&
+  a.productId === b.productId &&
+  a.productName === b.productName;
+/**
+ * One physical product can appear as several HIDDevice objects, one per USB
+ * interface (the MAYA X 8K dongle shows three in Chrome). Present it once:
+ * keep the interface that says what the product is (mouse or keyboard).
+ */
+// Interfaces of one product differ in what they carry; two identical
+// products repeat the same interfaces. So an interface joins a group only
+// if the group has no interface of the same shape yet.
+const shape = (d: BrowserHidDevice) =>
+  d.collections.map((c) => `${c.usagePage}:${c.usage}`).join(",");
+function groupProducts(granted: BrowserHidDevice[]) {
+  const groups: BrowserHidDevice[][] = [];
+  for (const device of [...new Set(granted)]) {
+    const group = groups.find(
+      (g) =>
+        sameProduct(g[0], device) &&
+        !g.some((member) => shape(member) === shape(device)),
+    );
+    if (group) group.push(device);
+    else groups.push([device]);
+  }
+  return groups.map(
+    (group) =>
+      group.find((d) => normalizeHid(d).category !== "other") ?? group[0],
+  );
 }
 export function normalizeHid(device: BrowserHidDevice): Device {
   const usages = device.collections
     .filter((c) => c.usagePage === 1)
     .map((c) => c.usage);
-  const category: Category = k3Variant(device)
-    ? "keyboard"
-    : isMayaX(device) || usages.includes(2)
-      ? "mouse"
-      : usages.includes(6)
-        ? "keyboard"
-        : "other";
+  const category: Category = isArctisNova5(device)
+    ? "headset"
+    : k3Variant(device)
+      ? "keyboard"
+      : isMayaX(device) || usages.includes(2)
+        ? "mouse"
+        : usages.includes(6)
+          ? "keyboard"
+          : "other";
   return {
     id: identify(device),
     name: device.productName.trim() || "Unnamed HID device",
@@ -135,7 +198,7 @@ export async function discoverBrowser(): Promise<Snapshot> {
       }
       try {
         const granted = await hid.getDevices();
-        devices.push(...granted.map(normalizeHid));
+        devices.push(...groupProducts(granted).map(normalizeHid));
         integrations.push({
           id: "webhid",
           name: "WebHID",
@@ -211,7 +274,7 @@ export async function requestHidAccess(): Promise<string[]> {
     );
   // Called directly from a user gesture. Never automatically request permission.
   try {
-    return (await hid.requestDevice({ filters: [] })).map(identify);
+    return (await hid.requestDevice(chooserFilters)).map(identify);
   } catch (error) {
     if (error instanceof DOMException && error.name === "NotFoundError")
       return [];
@@ -231,7 +294,32 @@ export function subscribeToDevices(onChange: () => void): () => void {
   };
 }
 
-export async function findGrantedHid(id: string) {
+/**
+ * The granted interface for a listed device. `prefer` picks the interface a
+ * driver needs among all interfaces of the same product (for example the
+ * MAYA X vendor interface rather than its mouse interface); the listed object
+ * itself comes next, then the same product found again after a replug.
+ */
+export async function findGrantedHid(
+  id: string,
+  prefer?: (device: BrowserHidDevice) => boolean,
+) {
   const devices = (await getHid()?.getDevices()) ?? [];
-  return devices.find((device) => identify(device) === id);
+  const model = models.get(id);
+  const product = devices.filter(
+    (d) =>
+      identify(d) === id ||
+      (model &&
+        d.vendorId === model.vendorId &&
+        d.productId === model.productId),
+  );
+  return (
+    (prefer && product.find(prefer)) ??
+    product.find((d) => identify(d) === id) ??
+    product[0]
+  );
+}
+/** The product (vendor and product id) behind a device id. */
+export function productOf(id: string) {
+  return models.get(id) ?? null;
 }

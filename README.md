@@ -33,7 +33,7 @@ MAYA X cable/8K variants get an instrument-style console with four modules (batt
 
 ## Browser limits
 
-The picker reads already permitted WebHID devices and browser-exposed audio outputs. **Choose in browser** explicitly opens the browser's HID permission chooser. WebHID availability is detected at runtime, and protected standard mouse/keyboard interfaces may be unavailable.
+Home has one way in: **Connect your device** opens the browser's HID chooser; BROKE recognises the shared device (MAYA X or any mouse → mouse page, keyboards → keyboard page, anything else → a message) and opens its controls. A device shared on an earlier visit is found with `getDevices()` without a prompt, and the button names it. Headphones are not HID: a link under the button opens the audio outputs. While idle, the stage presents each device in turn (not with reduced motion). On a device page, the picker reads already permitted WebHID devices and browser-exposed audio outputs. **Choose in browser** explicitly opens the browser's HID permission chooser. WebHID availability is detected at runtime, and protected standard mouse/keyboard interfaces may be unavailable.
 
 Headphones is a browsing category, not an assertion that every audio output is a headset. Unknown HID types remain labeled as unknown. Illustrations represent categories, not detected physical models. Browser privacy controls may hide device names.
 
@@ -59,7 +59,8 @@ See [verification](docs/VERIFICATION.md) and [browser integration notes](docs/BR
 
 ## Project layout
 
-- `src/app/App.tsx`: category chooser and device picker.
+- `src/app/App.tsx`: home stage with one **Connect your device** button (the device type is recognised, not chosen) and the device pages.
+- `src/components/DeviceSpecs.tsx`: animated readout of what each device's controls support.
 - `src/components/DeviceChoice.tsx`, `DeviceSculpture.tsx`: interactive illustrations.
 - `src/styles/globals.css`: responsive layout and illustration surfaces.
 - `src/stores/devices.ts`: discovery and session selection.

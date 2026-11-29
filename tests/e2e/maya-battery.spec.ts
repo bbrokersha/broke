@@ -130,19 +130,33 @@ async function installMaya(page: Page) {
   });
 }
 
-test("MAYA X console reads only on request, applies with readback, stale readings clear on failure and disconnect", async ({
+/** Open the panel and let its automatic first read finish; forget it. */
+async function openRead(page: Page) {
+  await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
+  const panel = page.getByRole("region", { name: "MAYA X controls" });
+  await expect(panel.getByText("— not read")).toHaveCount(0);
+  await expect(panel.getByRole("status")).toHaveCount(0);
+  // The first read sends only queries (0x80+), never a write.
+  const writes = await page.evaluate(() =>
+    (window as any).maya.device.requests.filter(
+      (p: number[]) => p[6] !== undefined && p[6] < 0x80,
+    ),
+  );
+  expect(writes).toHaveLength(0);
+  await page.evaluate(() => {
+    (window as any).maya.device.requests = [];
+  });
+  return panel;
+}
+test("MAYA X console reads on opening, applies with readback, stale readings clear on failure and disconnect", async ({
   page,
 }) => {
   // Full settings journey includes deliberately paced device reads.
   test.setTimeout(60000);
   await installMaya(page);
   await page.goto("/#mouse");
-  await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
-  const panel = page.getByRole("region", { name: "MAYA X controls" });
-  await expect(panel).toBeVisible();
-  expect(
-    await page.evaluate(() => (window as any).maya.device.requests.length),
-  ).toBe(0);
+  const panel = await openRead(page);
+  await expect(panel).toContainText("68% · Charging");
   await panel.getByRole("button", { name: "Read battery" }).click();
   await expect(panel).toContainText("68% · Charging");
   expect(
@@ -293,12 +307,12 @@ test("stopping a pending read discards late opens and supports a fresh retry", a
 }) => {
   await installMaya(page);
   await page.goto("/#mouse");
-  await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
-  const panel = page.getByRole("region", { name: "MAYA X controls" });
+  // The automatic first read waits on a slow open.
   await page.evaluate(() => {
     (window as any).maya.device.pauseOpen = true;
   });
-  await panel.getByRole("button", { name: "Read battery" }).click();
+  await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
+  const panel = page.getByRole("region", { name: "MAYA X controls" });
   await expect
     .poll(() => page.evaluate(() => (window as any).maya.device.waitingOpen))
     .toBe(true);
@@ -323,9 +337,7 @@ test("stopping after a write reports uncertainty and never retries or shows late
 }) => {
   await installMaya(page);
   await page.goto("/#mouse");
-  await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
-  const panel = page.getByRole("region", { name: "MAYA X controls" });
-  await panel.getByRole("button", { name: "Read polling rate" }).click();
+  const panel = await openRead(page);
   await panel.getByRole("radio", { name: "8000 Hz" }).click();
   await page.evaluate(() => {
     (window as any).maya.device.pauseWriteReply = true;
@@ -382,11 +394,10 @@ test("leaving during a delayed open closes the eventual connection without sendi
 }) => {
   await installMaya(page);
   await page.goto("/#mouse");
-  await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
   await page.evaluate(() => {
     (window as any).maya.device.pauseOpen = true;
   });
-  await page.getByRole("button", { name: "Read battery" }).click();
+  await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
   await expect
     .poll(() => page.evaluate(() => (window as any).maya.device.waitingOpen))
     .toBe(true);
@@ -411,9 +422,7 @@ test("Read all fills every module and the panel points at the matching model par
   test.setTimeout(60000);
   await installMaya(page);
   await page.goto("/#mouse");
-  await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
-  const panel = page.getByRole("region", { name: "MAYA X controls" });
-  await expect(panel.getByText("— not read")).toHaveCount(4);
+  const panel = await openRead(page);
   await panel.getByRole("button", { name: "Read all" }).click();
   await expect(panel.getByText("— not read")).toHaveCount(0);
   await expect(panel).toContainText("68% · Charging");

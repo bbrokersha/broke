@@ -1,12 +1,17 @@
 import { create } from "zustand";
-import { discoverBrowser, requestHidAccess } from "@/services/browser";
-import type { Snapshot } from "@/types/device";
+import {
+  discoverBrowser,
+  productOf,
+  requestHidAccess,
+} from "@/services/browser";
+import type { Device, Snapshot } from "@/types/device";
 interface DeviceState extends Snapshot {
   busy: boolean;
   error: string | null;
   selectedId: string | null;
   refresh: () => Promise<void>;
-  connect: () => Promise<void>;
+  /** Ask the browser for a device; resolves to the one granted, if exactly one. */
+  connect: () => Promise<Device | null>;
   select: (id: string) => void;
 }
 const message = (error: unknown) =>
@@ -41,23 +46,37 @@ export const useDevices = create<DeviceState>((set, get) => ({
     }
   },
   connect: async () => {
-    if (get().busy) return;
+    // A quiet discovery may still be running; let it finish (it is quick)
+    // rather than dropping the visitor's click.
+    while (get().busy) await new Promise((r) => setTimeout(r, 20));
     set({ busy: true, error: null });
     try {
       const granted = await requestHidAccess();
       const snapshot = await discoverBrowser();
+      // The browser may grant one product as several interfaces; they are
+      // listed as one device, so match by product rather than by object.
+      const products = granted.map(productOf);
+      const chosen =
+        snapshot.devices.find(
+          (d) =>
+            d.source === "webhid" &&
+            products.some(
+              (p) =>
+                p && p.vendorId === d.vendorId && p.productId === d.productId,
+            ),
+        ) ?? null;
       set({
         ...snapshot,
-        selectedId:
-          granted.length === 1 &&
-          snapshot.devices.some((d) => d.id === granted[0])
-            ? granted[0]
-            : snapshot.devices.some((d) => d.id === get().selectedId)
-              ? get().selectedId
-              : null,
+        selectedId: chosen
+          ? chosen.id
+          : snapshot.devices.some((d) => d.id === get().selectedId)
+            ? get().selectedId
+            : null,
       });
+      return chosen;
     } catch (error) {
       set({ error: message(error) });
+      return null;
     } finally {
       set({ busy: false });
     }

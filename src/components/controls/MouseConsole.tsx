@@ -50,8 +50,8 @@ const dpiLabel = (s: { x: number; y: number }) =>
   s.x === s.y ? `${s.x}` : `${s.x} / ${s.y}`;
 
 /**
- * MAYA X technical panel. Nothing is sent until the user reads or applies;
- * every write is confirmed by reading the mouse again (see maya.ts).
+ * MAYA X technical panel. It reads the mouse once when opened; a change is
+ * sent only on Apply and confirmed by reading the mouse again (see maya.ts).
  */
 export function MouseConsole({ device }: { device: Device }) {
   const task = useRef<AbortController | null>(null);
@@ -115,7 +115,15 @@ export function MouseConsole({ device }: { device: Device }) {
     else if (kind === "dpi" || kind === "applyDpi" || kind === "applyValues")
       setDpi(null);
     else setPolling(null);
-    const granted = await findGrantedHid(device.id);
+    // Settings travel over the vendor interface (usage page 0xFFFF); the
+    // mouse interface of the same receiver cannot carry them.
+    const granted = await findGrantedHid(device.id, (d) =>
+      d.collections.some(
+        (c) =>
+          c.usagePage === 0xffff &&
+          c.featureReports?.some((r) => r.reportId === 0),
+      ),
+    );
     if (signal.aborted) return;
     if (!granted)
       throw new Error(
@@ -210,6 +218,12 @@ export function MouseConsole({ device }: { device: Device }) {
     }
   };
   const read = (kind: Kind) => void run([kind]);
+  // Opening the panel reads everything once (reads change nothing on the
+  // mouse). Writes still happen only on Apply.
+  useEffect(() => {
+    void run(ALL);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const options = mayaPollingOptions(device);
   const active = dpi ? dpi.stages[dpi.active - 1] : null;
   const peak = dpi ? Math.max(...dpi.stages.map((s) => Math.max(s.x, s.y))) : 1;
@@ -255,8 +269,8 @@ export function MouseConsole({ device }: { device: Device }) {
         </button>
       </header>
       <p className="console-note">
-        Nothing is sent until you read or apply. Every change is confirmed by
-        reading the mouse again.
+        Settings are read when this panel opens. Changes are sent only when you
+        apply, and each one is confirmed by reading the mouse again.
       </p>
 
       <ConsoleModule

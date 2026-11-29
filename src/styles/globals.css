@@ -3509,7 +3509,8 @@ body {
   html.has-navigated .chooser .intro,
   html.has-navigated .chooser .choice-number,
   html.has-navigated .chooser .choice-caption,
-  html.has-navigated .chooser .chooser-hint {
+  html.has-navigated .chooser .chooser-hint,
+  html.has-navigated .chooser .connect-bar {
     animation: chooser-return 0.7s 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
   html.has-navigated .chooser .choice-number,
@@ -4021,4 +4022,319 @@ body {
   .console-pulse {
     animation: none;
   }
+}
+
+/* ───────────── Home: what each device can do, and one way in ─────────────
+   The stage readout names only settings the controls really support; its
+   values roll through examples. One button connects whatever is plugged in. */
+.device-specs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+.device-specs li {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "label value"
+    "note note";
+  align-items: baseline;
+  column-gap: 16px;
+  padding-bottom: 10px;
+}
+.spec-label {
+  grid-area: label;
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #6f6f6f;
+}
+.spec-value {
+  grid-area: value;
+  position: relative;
+  display: inline-flex;
+  justify-content: flex-end;
+  overflow: hidden;
+  height: 1.15em;
+  font-size: 22px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: #f2f2f2;
+  white-space: nowrap;
+}
+.spec-value > span {
+  display: inline-block;
+}
+.spec-note {
+  grid-area: note;
+  margin-top: 4px;
+  font-size: 10px;
+  color: #5c5c5c;
+}
+.spec-rule {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, #ffffff40, #ffffff0d);
+  transform-origin: left;
+  animation: spec-rule 0.9s calc(0.25s + var(--i, 0) * 0.12s)
+    cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes spec-rule {
+  from {
+    transform: scaleX(0);
+  }
+}
+.choice-specs {
+  display: none;
+}
+@media (min-width: 901px) {
+  .chooser .stage-specs {
+    position: absolute;
+    top: 4%;
+    right: 0;
+    width: min(250px, 22vw);
+    z-index: 6;
+    pointer-events: none;
+  }
+  .chooser .connect-bar {
+    grid-column: 1;
+    grid-row: 3;
+    margin-top: 3vh;
+  }
+}
+@media (max-width: 900px) {
+  .stage-specs {
+    display: none;
+  }
+  .choice-specs {
+    display: grid;
+    grid-column: 1 / -1;
+    gap: 10px;
+    margin: 14px 0 4px;
+    width: 100%;
+  }
+  .choice-specs .spec-value {
+    font-size: 18px;
+  }
+  .connect-bar {
+    position: sticky;
+    bottom: 12px;
+    z-index: 8;
+    margin-top: 24px;
+    padding: 14px;
+    border: 1px solid #ffffff14;
+    border-radius: 12px;
+    background: #1d1d1dcc;
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+  }
+}
+.connect-bar {
+  max-width: 460px;
+}
+.connect-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 58px;
+  padding: 0 22px;
+  border: 1px solid #f2f2f2;
+  border-radius: 10px;
+  background: #f2f2f2;
+  color: #111111;
+  font-size: 14px;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    background 0.25s,
+    color 0.25s,
+    translate 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.connect-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: #111111;
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.connect-hero:hover:not(:disabled),
+.connect-hero:focus-visible {
+  color: #f2f2f2;
+  translate: 0 -2px;
+}
+.connect-hero:hover:not(:disabled)::before,
+.connect-hero:focus-visible::before {
+  transform: scaleX(1);
+  transform-origin: left;
+}
+.connect-hero:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.connect-label {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.connect-hero > svg:last-child {
+  transition: translate 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.connect-hero:hover:not(:disabled) > svg:last-child {
+  translate: 4px 0;
+}
+/* A live signal: the port is waiting for a device. */
+.connect-pulse {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+.connect-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  animation: connect-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+@keyframes connect-pulse {
+  from {
+    opacity: 0.8;
+    scale: 0.4;
+  }
+  to {
+    opacity: 0;
+    scale: 1.6;
+  }
+}
+/* Second way in when a device is already recognised: same size class as
+   the main button, outlined so the main action stays first. */
+.connect-another {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 10px;
+  padding: 0 22px;
+  border: 1px solid #ffffff38;
+  border-radius: 10px;
+  background: transparent;
+  color: #e6e6e6;
+  font-size: 13px;
+  transition:
+    border-color 0.25s,
+    background 0.25s,
+    translate 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.connect-another:hover:not(:disabled),
+.connect-another:focus-visible {
+  border-color: #f2f2f2;
+  background: #ffffff0d;
+  translate: 0 -2px;
+}
+.connect-another > svg {
+  transition: translate 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.connect-another:hover:not(:disabled) > svg {
+  translate: 4px 0;
+}
+.connect-another:disabled {
+  opacity: 0.45;
+}
+.connect-note {
+  margin-top: 12px;
+  font-size: 10px;
+  line-height: 1.7;
+  color: #6f6f6f;
+}
+.connect-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-top: 10px;
+}
+.connect-links button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 10px;
+  color: #9a9a9a;
+  text-decoration: underline;
+  text-decoration-color: #ffffff30;
+  text-underline-offset: 4px;
+  transition:
+    color 0.2s,
+    text-decoration-color 0.2s;
+}
+.connect-links button:hover:not(:disabled) {
+  color: #f2f2f2;
+  text-decoration-color: currentColor;
+}
+.connect-error {
+  margin-top: 12px;
+  padding-left: 10px;
+  border-left: 1px solid #ffffff55;
+  font-size: 11px;
+  line-height: 1.6;
+  color: #c4c4c4;
+}
+@media (prefers-reduced-motion: reduce) {
+  .spec-rule,
+  .connect-pulse::after {
+    animation: none;
+  }
+  .connect-hero,
+  .connect-hero::before,
+  .connect-hero > svg:last-child {
+    transition: none;
+  }
+}
+
+/* Arctis ChatMix: where the dial sits between game and chat. */
+.chatmix {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: #8a8a8a;
+}
+.chatmix-track {
+  position: relative;
+  height: 1px;
+  background: #ffffff2e;
+}
+.chatmix-track i {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--mix, 0.5) * 100%);
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #f2f2f2;
+  translate: -50% -50%;
+  transition: left 0.6s cubic-bezier(0.22, 1, 0.36, 1);
 }

@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { connectButton, openDevice, holdStage } from "./open-device";
 test("continuous real model selection, automatic reveal and reverse navigation", async ({
   page,
 }) => {
@@ -6,6 +7,7 @@ test("continuous real model selection, automatic reveal and reverse navigation",
   test.setTimeout(300000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  await holdStage(page);
   await page.goto("/");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(page.locator('.device-viewer[data-ready="true"]')).toHaveCount(
@@ -21,10 +23,8 @@ test("continuous real model selection, automatic reveal and reverse navigation",
     await canvas.evaluate((n) => {
       (window as any).originalCanvas = n;
     });
-    // The home stage shows one device at a time: pick it from the list.
-    await page
-      .getByRole("button", { name: `Choose ${kind}`, exact: true })
-      .hover();
+    // The home stage shows one device at a time: bring it on from the list.
+    await page.locator(`.choice-${kind} h2`).hover();
     await expect(visual).not.toHaveClass(/is-dormant/);
     await visual.hover();
     await expect
@@ -65,9 +65,7 @@ test("continuous real model selection, automatic reveal and reverse navigation",
     await page.mouse.up();
     expect(await canvas.getAttribute("data-camera")).toBe(camera);
     await page.getByRole("button", { name: /All devices/ }).click();
-    await expect(
-      page.getByRole("button", { name: `Choose ${kind}`, exact: true }),
-    ).toBeFocused();
+    await expect(connectButton(page)).toBeFocused();
     expect(
       await canvas.evaluate((n) => n === (window as any).originalCanvas),
     ).toBe(true);

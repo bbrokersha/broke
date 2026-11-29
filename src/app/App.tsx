@@ -1,4 +1,6 @@
 import { MouseConsole } from "@/components/controls/MouseConsole";
+import { HeadsetConsole } from "@/components/controls/HeadsetConsole";
+import { isArctisNova5 } from "@/services/hardware/arctis";
 import { isMayaX } from "@/services/hardware/maya";
 import { MouseSettings } from "@/components/controls/MouseSettings";
 import { KeyboardSettings } from "@/components/controls/KeyboardSettings";
@@ -21,6 +23,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { DeviceChoice, choices } from "@/components/DeviceChoice";
+import { DeviceSpecs } from "@/components/DeviceSpecs";
 import { type DeviceKind } from "@/components/DeviceSculpture";
 import { useDevices } from "@/stores/devices";
 import { canConnectHid, subscribeToDevices } from "@/services/browser";
@@ -165,7 +168,9 @@ function DeviceSelection({
             <p className="selection-confirmation" role="status">
               <Check size={14} />
               <span>
-                {kind === "keyboard" || (kind === "mouse" && isMayaX(selected))
+                {kind === "keyboard" ||
+                (kind === "mouse" && isMayaX(selected)) ||
+                (kind === "headphones" && isArctisNova5(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -179,6 +184,9 @@ function DeviceSelection({
               vendorId: selected.vendorId,
               productId: selected.productId,
             }) && <MouseConsole key={selected.id} device={selected} />}
+          {kind === "headphones" && selected && isArctisNova5(selected) && (
+            <HeadsetConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" && !(selected && isMayaX(selected)) && (
             <MouseSettings />
           )}
@@ -215,6 +223,105 @@ function DeviceSelection({
         </motion.div>
       </div>
     </motion.section>
+  );
+}
+const order: DeviceKind[] = ["headphones", "mouse", "keyboard"];
+/**
+ * The one way in: the browser asks which device to share, BROKE works out
+ * what it is and opens its controls. A device shared before is recognised
+ * on arrival without any prompt (getDevices), so the button names it.
+ */
+function ConnectBar({
+  onOpen,
+  buttonRef,
+}: {
+  onOpen: (kind: DeviceKind) => void;
+  buttonRef: (element: HTMLButtonElement | null) => void;
+}) {
+  const { devices, error, connect, select } = useDevices();
+  // Only the visitor's own request shows progress; the quiet look for
+  // devices shared before (on arrival) must not flicker the button.
+  const [busy, setBusy] = useState(false);
+  const reduce = useReducedMotion();
+  const [note, setNote] = useState<string | null>(null);
+  // What each recognised kind of device opens.
+  const pages: Partial<Record<Device["category"], DeviceKind>> = {
+    mouse: "mouse",
+    keyboard: "keyboard",
+    headset: "headphones",
+  };
+  const known = devices.find((d) => d.source === "webhid" && pages[d.category]);
+  const open = (device: Device) => {
+    select(device.id);
+    onOpen(pages[device.category]!);
+  };
+  const ask = async () => {
+    setNote(null);
+    setBusy(true);
+    const device = await connect().finally(() => setBusy(false));
+    if (!device) return;
+    if (pages[device.category]) open(device);
+    else
+      setNote(
+        `${device.name} is shared, but BROKE cannot tell what it is. Nothing was changed.`,
+      );
+  };
+  const supported = canConnectHid();
+  return (
+    <motion.div
+      className="connect-bar"
+      initial={reduce ? false : { opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: 0.55, duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+    >
+      <button
+        ref={buttonRef}
+        className="connect-hero"
+        disabled={busy || !supported}
+        aria-describedby="connect-note"
+        onClick={() => void (known ? open(known) : ask())}
+      >
+        <span className="connect-pulse" aria-hidden="true" />
+        <span className="connect-label">
+          {busy ? (
+            <LoaderCircle size={16} className="spin" />
+          ) : known ? (
+            <>Open {known.name}</>
+          ) : (
+            "Connect your device"
+          )}
+        </span>
+        <ArrowRight size={18} />
+      </button>
+      <p id="connect-note" className="connect-note">
+        {!supported
+          ? "Device access needs desktop Chrome or Edge. Everything else works here."
+          : known
+            ? "Recognised from last time — no new permission needed."
+            : "Your browser asks which device to share. BROKE recognises it and opens the right controls."}
+      </p>
+      {known && supported && (
+        <button
+          type="button"
+          className="connect-another"
+          onClick={() => void ask()}
+          disabled={busy}
+        >
+          <span>Another device</span>
+          <ArrowRight size={16} />
+        </button>
+      )}
+      <div className="connect-links">
+        <button type="button" onClick={() => onOpen("headphones")}>
+          Headphones? See audio outputs
+        </button>
+      </div>
+      {(note || error) && (
+        <p className="connect-error" role="alert">
+          {note ?? error}
+        </p>
+      )}
+    </motion.div>
   );
 }
 export function App() {
@@ -286,6 +393,33 @@ export function App() {
     restoreFocus.current = kind;
     setKind(null);
   };
+  // Idle home: the stage presents each device in turn. Any pointer or key
+  // activity restarts the wait, so it never moves while someone is looking
+  // for something. Reduced motion keeps the stage still.
+  useEffect(() => {
+    if (kind || reduce) return;
+    let timer = 0;
+    const arm = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        // A device still flying back from its page finishes first.
+        if (document.querySelector(".persistent-device.is-split")) arm();
+        else setCurrent((c) => order[(order.indexOf(c) + 1) % order.length]);
+      }, 6000);
+    };
+    arm();
+    window.addEventListener("pointermove", arm);
+    window.addEventListener("keydown", arm);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointermove", arm);
+      window.removeEventListener("keydown", arm);
+    };
+  }, [kind, reduce, current]);
+  // Recognise devices shared on an earlier visit (no permission prompt).
+  useEffect(() => {
+    if (!kind) void refresh();
+  }, [kind, refresh]);
   useEffect(() => {
     document.title = "BROKE — Choose your device";
     document.documentElement.dataset.theme = "dark";
@@ -402,7 +536,7 @@ export function App() {
                     animate={{ opacity: 1 }}
                     transition={{ delay: 0.2, duration: 0.7 }}
                   >
-                    Choose a device. Make it yours.
+                    Plug it in. BROKE works out the rest.
                   </motion.p>
                 </div>
                 <div className="hero-word" aria-hidden="true">
@@ -413,6 +547,11 @@ export function App() {
                     {current}
                   </span>
                 </div>
+                <DeviceSpecs
+                  key={current}
+                  kind={current}
+                  className="stage-specs"
+                />
                 <div className="device-choices">
                   {choices.map((choice, index) => (
                     <DeviceChoice
@@ -421,26 +560,18 @@ export function App() {
                       key={choice.kind}
                       current={current === choice.kind}
                       onPreview={() => setCurrent(choice.kind)}
-                      onSelect={() => setKind(choice.kind)}
-                      buttonRef={(element) => {
-                        if (element && restoreFocus.current === choice.kind) {
-                          element.focus({ preventScroll: true });
-                          restoreFocus.current = null;
-                        }
-                      }}
                     />
                   ))}
                 </div>
-                <motion.div
-                  className="chooser-hint"
-                  initial={reduce ? false : { opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  transition={{ delay: 0.65, duration: 0.7 }}
-                >
-                  <span className="hint-line" />A little less noise. A lot more
-                  focus.
-                  <span className="hint-line" />
-                </motion.div>
+                <ConnectBar
+                  onOpen={setKind}
+                  buttonRef={(element) => {
+                    if (element && restoreFocus.current) {
+                      element.focus({ preventScroll: true });
+                      restoreFocus.current = null;
+                    }
+                  }}
+                />
               </motion.section>
             )}
           </>

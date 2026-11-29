@@ -61,7 +61,11 @@ export function KeyboardSettings({ device }: { device: Device }) {
     getHid()?.addEventListener("disconnect", disconnect);
     void (async () => {
       try {
-        const granted = await findGrantedHid(device.id);
+        // VIA travels over the raw HID interface (0xFF60/0x61), not the
+        // typing interface the keyboard is listed by.
+        const granted = await findGrantedHid(device.id, (d) =>
+          d.collections.some((c) => c.usagePage === 0xff60 && c.usage === 0x61),
+        );
         if (token !== generation.current) return;
         if (!granted)
           throw new Error(

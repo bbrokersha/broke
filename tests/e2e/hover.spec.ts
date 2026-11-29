@@ -1,10 +1,12 @@
 import { test, expect } from "@playwright/test";
+import { holdStage } from "./open-device";
 
 test("the home stage switches devices from the name list and reacts to the cursor", async ({
   page,
 }) => {
   test.setTimeout(60000);
   await page.emulateMedia({ reducedMotion: "no-preference" });
+  await holdStage(page);
   await page.goto("/");
   await expect(page.locator(".device-viewer[data-ready=true]")).toHaveCount(3, {
     timeout: 45000,

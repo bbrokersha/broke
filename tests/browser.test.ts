@@ -3,6 +3,7 @@ import {
   discoverBrowser,
   normalizeHid,
   requestHidAccess,
+  chooserFilters,
   subscribeToDevices,
   type BrowserHidDevice,
 } from "@/services/browser";
@@ -58,6 +59,32 @@ describe("browser discovery boundary", () => {
     expect(normalizeHid(a).id).not.toBe(normalizeHid(b).id);
     expect(h.requestDevice).not.toHaveBeenCalled();
   });
+  it("lists a receiver's interfaces once, but keeps two identical receivers apart", async () => {
+    const receiver = () =>
+      [
+        [1, 2],
+        [0x0c, 1],
+        [0xffff, 0],
+      ].map(([usagePage, usage]) => ({
+        productName: "LAMZU Maya X 8K Dongle",
+        vendorId: 0x373e,
+        productId: 0x001e,
+        collections: [{ usagePage, usage }],
+      }));
+    const one = receiver();
+    Object.defineProperty(navigator, "hid", {
+      value: hid(one),
+      configurable: true,
+    });
+    const single = await discoverBrowser();
+    expect(single.devices).toHaveLength(1);
+    expect(single.devices[0].category).toBe("mouse");
+    Object.defineProperty(navigator, "hid", {
+      value: hid([...one, ...receiver()]),
+      configurable: true,
+    });
+    expect((await discoverBrowser()).devices).toHaveLength(2);
+  });
   it("leaves unknown manufacturer and transport unknown, with no writable capabilities", () => {
     const d = normalizeHid(hardware());
     expect(d.manufacturer).toBeNull();
@@ -104,7 +131,11 @@ describe("browser discovery boundary", () => {
       new DOMException("cancelled", "NotFoundError"),
     );
     await expect(requestHidAccess()).resolves.toEqual([]);
-    expect(h.requestDevice).toHaveBeenCalledWith({ filters: [] });
+    expect(h.requestDevice).toHaveBeenCalledWith(chooserFilters);
+    // Supported makers and ordinary mice/keyboards; never the Mac's own
+    // sensors, keyboard and trackpad (vendor 0).
+    expect(chooserFilters.exclusionFilters).toEqual([{ vendorId: 0 }]);
+    expect(chooserFilters.filters).toContainEqual({ vendorId: 0x1038 });
   });
   it("subscribes and cleans up device events", () => {
     const h = hid();

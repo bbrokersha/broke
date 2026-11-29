@@ -1,11 +1,19 @@
 import { test, expect } from "@playwright/test";
+import { openDevice, holdStage } from "./open-device";
 test("models stay attached to document slots during scrolling", async ({
   page,
 }) => {
   test.setTimeout(90000);
   await page.setViewportSize({ width: 390, height: 700 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
+  await holdStage(page);
   await page.goto("/");
+  // Models below the fold load as they come into view: pass over all three.
+  for (const y of [400, 800, 1200, 1600]) {
+    await page.evaluate((y) => window.scrollTo(0, y), y);
+    await page.waitForTimeout(400);
+  }
+  await page.evaluate(() => window.scrollTo(0, 0));
   await expect(page.locator(".device-viewer[data-ready=true]")).toHaveCount(3, {
     timeout: 45000,
   });
@@ -28,7 +36,7 @@ test("models stay attached to document slots during scrolling", async ({
         2,
       );
   }
-  await page.getByRole("button", { name: "Choose mouse", exact: true }).click();
+  await openDevice(page, "mouse");
   await expect(
     page.getByRole("region", { name: "Mouse selection" }),
   ).toBeVisible();

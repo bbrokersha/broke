@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type Ref } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import type { DeviceKind } from "./DeviceSculpture";
 import { ScrambleText } from "./ScrambleText";
+import { DeviceSpecs } from "./DeviceSpecs";
 export const choices: {
   kind: DeviceKind;
   label: string;
@@ -27,20 +28,16 @@ export function DeviceChoice({
   label,
   number,
   caption,
-  onSelect,
   onPreview,
   current = false,
-  buttonRef,
 }: {
   kind: DeviceKind;
   label: string;
   number: string;
   caption: string;
   index: number;
-  onSelect: () => void;
   onPreview?: () => void;
   current?: boolean;
-  buttonRef: Ref<HTMLButtonElement>;
 }) {
   const [active, setActive] = useState(false);
   const [near, setNear] = useState(false);
@@ -48,6 +45,17 @@ export function DeviceChoice({
   const [pulse, setPulse] = useState(0);
   const card = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
+  // Wide screens show one shared readout on the stage; only narrow cards
+  // carry their own (and only then run its animations).
+  const [narrow, setNarrow] = useState(
+    () => window.matchMedia("(max-width: 900px)").matches,
+  );
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 900px)");
+    const update = () => setNarrow(query.matches);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
   // Re-decode the name whenever this device takes the home stage.
   useEffect(() => {
     if (current) setPulse((n) => n + 1);
@@ -132,27 +140,8 @@ export function DeviceChoice({
           </h2>
           <p>{caption}</p>
         </div>
-        <button
-          ref={buttonRef}
-          className="choice-arrow"
-          aria-label={`Choose ${kind}`}
-          onClick={onSelect}
-        >
-          {" "}
-          <svg
-            viewBox="0 0 32 32"
-            width="32"
-            height="32"
-            fill="none"
-            aria-hidden="true"
-            className="nav-vector"
-          >
-            <path className="vector-shaft" d="M7 25 24 8" />
-            <path className="vector-head" d="M14 8h10v10" />
-            <path className="vector-guide" d="M6 13v13h13" />
-          </svg>
-        </button>
       </div>
+      {narrow && <DeviceSpecs kind={kind} className="choice-specs" />}
     </article>
   );
 }

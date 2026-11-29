@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { connectButton, openDevice } from "./open-device";
 
 test("missing device APIs leave settings notes and navigation usable", async ({
   page,
@@ -38,8 +39,9 @@ test("missing device APIs leave settings notes and navigation usable", async ({
     fullPage: true,
   });
   await page.getByRole("button", { name: /All devices/ }).click();
+  await expect(connectButton(page)).toBeDisabled();
   await expect(
-    page.getByRole("button", { name: "Choose keyboard", exact: true }),
+    page.getByText("Device access needs desktop Chrome"),
   ).toBeVisible();
 });
 
@@ -124,9 +126,7 @@ test("failed 3D module does not take down device controls", async ({
     page.getByRole("button", { name: "Choose in browser" }),
   ).toBeVisible();
   await page.getByRole("button", { name: /All devices/ }).click();
-  await page
-    .getByRole("button", { name: "Choose headphones", exact: true })
-    .click();
+  await openDevice(page, "headphones");
   await expect(
     page.getByRole("region", { name: "Headphones selection" }),
   ).toBeVisible();
@@ -158,9 +158,7 @@ test("without WebGL each stage keeps a device illustration", async ({
     expect(box!.width).toBeGreaterThan(60);
   }
   await page.screenshot({ path: "outputs/broke-fallback-home.png" });
-  await page
-    .getByRole("button", { name: "Choose keyboard", exact: true })
-    .click();
+  await openDevice(page, "keyboard");
   await expect(
     page.locator('.is-configuring [data-fallback="keyboard"]'),
   ).toContainText(/unavailable/);
