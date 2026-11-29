@@ -54,6 +54,7 @@ export const chooserFilters: {
     { vendorId: 0x046d }, // Logitech (HID++)
     { vendorId: 0x1532 }, // Razer
     { vendorId: 0x03f0 }, // HP / HyperX headsets
+    { vendorId: 0x1b1c }, // Corsair
     { usagePage: 0x01, usage: 0x02 }, // any mouse
     { usagePage: 0x01, usage: 0x06 }, // any keyboard
   ],

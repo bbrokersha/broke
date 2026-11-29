@@ -17,7 +17,10 @@ export interface HeadsetHid extends BrowserHidDevice, EventTarget {
   open(): Promise<void>;
   close(): Promise<void>;
   sendReport(reportId: number, data: Uint8Array): Promise<void>;
+  sendFeatureReport?(reportId: number, data: Uint8Array): Promise<void>;
 }
+type Ask = (cmd: number[]) => Promise<number[]>;
+type BatteryResult = { percent: number | null; charging: boolean } | "offline";
 type Bytes = number[];
 export type HeadsetSpec = {
   key: string;
@@ -25,7 +28,16 @@ export type HeadsetSpec = {
   vendorId: number;
   productIds: number[];
   /** Interface: usage page and usage, or the output report id it takes. */
-  match: { usagePage?: number; usage?: number; reportId?: number };
+  match: {
+    usagePage?: number;
+    usage?: number;
+    reportId?: number;
+    featureReportId?: number;
+  };
+  /** Settings travel as feature reports (HeadsetControl sendFeatureReport). */
+  writeFeature?: boolean;
+  /** Battery read in several requests. */
+  batteryRead?: (ask: Ask) => Promise<BatteryResult>;
   /** Battery read: request, then pick bytes from the reply. */
   battery?: (pid: number) => {
     request: Bytes;
@@ -42,7 +54,12 @@ export type HeadsetSpec = {
     steps: number;
     commands: (step: number, pid: number) => Bytes[];
   };
-  inactive?: { minutes: number[]; commands: (minutes: number) => Bytes[] };
+  inactive?: {
+    minutes: number[];
+    commands: (minutes: number) => Bytes[];
+    /** Some headsets report the current value. */
+    read?: (ask: Ask) => Promise<number>;
+  };
   lights?: (on: boolean) => Bytes[];
   voicePrompts?: (on: boolean) => Bytes[];
 };
@@ -172,6 +189,60 @@ export const headsetSpecs: HeadsetSpec[] = [
     },
     voicePrompts: (on) => [[0x21, 0xbb, 0x13, on ? 0x01 : 0x00]],
   },
+  {
+    key: "cloud2wireless",
+    name: "HyperX Cloud II Wireless",
+    vendorId: 0x03f0,
+    productIds: [0x0696, 0x018b],
+    match: { usagePage: 0xff90, usage: 0x0303 },
+    // [06 FF BB command (value)] → reply [06 FF BB command …]
+    // (hyperx_cloud_2_wireless.hpp): level at 7 (0x02), charging at 4 (0x03).
+    batteryRead: async (ask) => {
+      const level = await ask([0x06, 0xff, 0xbb, 0x02]);
+      const charging = await ask([0x06, 0xff, 0xbb, 0x03]);
+      return { percent: Math.min(100, level[7]), charging: charging[4] === 1 };
+    },
+    inactive: {
+      minutes: [0, 5, 10, 15, 20, 30, 60, 90],
+      commands: (m) => [[0x06, 0xff, 0xbb, 0x22, m, 0x00]],
+      read: async (ask) => (await ask([0x06, 0xff, 0xbb, 0x07]))[4],
+    },
+  },
+  {
+    key: "cloud3",
+    name: "HyperX Cloud III (wired)",
+    vendorId: 0x03f0,
+    productIds: [0x089d, 0x03cc],
+    match: { featureReportId: 0x20 },
+    writeFeature: true,
+    // Sidetone is on/off only on this headset (hyperx_cloud_3.hpp).
+    sidetone: { steps: 1, commands: (on) => [[0x20, 0x86, on ? 1 : 0]] },
+  },
+  {
+    key: "corsairVoid",
+    name: "Corsair Void (wireless family)",
+    vendorId: 0x1b1c,
+    productIds: [
+      0x1b1c, 0x1b27, 0x0a14, 0x0a16, 0x0a17, 0x0a1d, 0x0a1a, 0x1b2a, 0x1b23,
+      0x1b29, 0x0a55, 0x0a51, 0x0a52, 0x0a38, 0x0a4f, 0x0a2b, 0x0a75, 0x0a56,
+    ],
+    // Battery and lights live on interface 3 (0xFFC5); sidetone is on
+    // another interface and is not offered here.
+    match: { usagePage: 0xffc5, usage: 0x01 },
+    battery: () => ({
+      request: [0xc9, 0x64],
+      parse: (r) => {
+        const status = r[4];
+        if (status === 0) return "offline";
+        // Bit 7 of the level byte is the microphone-up flag.
+        return {
+          percent: Math.min(100, r[2] & 0x7f),
+          charging: status === 4 || status === 5,
+        };
+      },
+    }),
+    lights: (on) => [[0xc8, on ? 0x00 : 0x01, 0x00]],
+  },
 ];
 
 export const headsetSpecFor = (d: {
@@ -185,9 +256,11 @@ export const headsetSpecFor = (d: {
 
 const collectionOf = (spec: HeadsetSpec, d: BrowserHidDevice) =>
   d.collections.find((c) =>
-    spec.match.reportId !== undefined
-      ? c.outputReports?.some((r) => r.reportId === spec.match.reportId)
-      : c.usagePage === spec.match.usagePage && c.usage === spec.match.usage,
+    spec.match.featureReportId !== undefined
+      ? c.featureReports?.some((r) => r.reportId === spec.match.featureReportId)
+      : spec.match.reportId !== undefined
+        ? c.outputReports?.some((r) => r.reportId === spec.match.reportId)
+        : c.usagePage === spec.match.usagePage && c.usage === spec.match.usage,
   );
 /** The interface of a described headset that carries its commands. */
 export const headsetInterface = (d: BrowserHidDevice) => {
@@ -223,19 +296,19 @@ export class HeadsetSession {
       new Uint8Array(e.data.buffer, e.data.byteOffset, e.data.byteLength),
     );
     const reply = e.reportId ? [e.reportId, ...data] : data;
-    // Report 0 replies echo the command byte (seen on a physical Nova 5);
-    // numbered ones are matched by report id only, as HeadsetControl reads
-    // the next report without checking an echo.
-    const echo =
-      p.prefix[0] === 0 ? p.prefix.slice(1, 2) : p.prefix.slice(0, 1);
-    if (!echo.every((b, i) => reply[i] === b)) return;
+    // Report 0 replies echo the command byte (seen on a physical Nova 5).
+    // For numbered reports HeadsetControl takes the next report read,
+    // whatever its id; one request is outstanding at a time, so do the same.
+    if (p.prefix[0] === 0 && reply[0] !== p.prefix[1]) return;
     clearTimeout(p.timer);
     this.pending = null;
     p.resolve(reply);
   };
-  private length(reportId: number) {
+  private length(reportId: number, feature = false) {
     const col = collectionOf(this.spec, this.device);
-    const report = col?.outputReports?.find((r) => r.reportId === reportId);
+    const report = (feature ? col?.featureReports : col?.outputReports)?.find(
+      (r) => r.reportId === reportId,
+    );
     const bits = report?.items.reduce(
       (n, i) => n + i.reportSize * i.reportCount,
       0,
@@ -257,11 +330,15 @@ export class HeadsetSession {
     await this.device.close().catch(() => {});
   }
   /** Write one command ([report id, data…]); data padded to the report size. */
-  async write(cmd: Bytes) {
+  async write(cmd: Bytes, feature = false) {
     const [id, ...data] = cmd;
-    const packet = new Uint8Array(this.length(id));
+    const packet = new Uint8Array(this.length(id, feature));
     packet.set(data);
-    await this.device.sendReport(id, packet);
+    if (feature) {
+      if (!this.device.sendFeatureReport)
+        throw new Error("This browser cannot send feature reports.");
+      await this.device.sendFeatureReport(id, packet);
+    } else await this.device.sendReport(id, packet);
   }
   /** Write a request; resolve with the reply that echoes it. */
   ask(cmd: Bytes) {
@@ -304,17 +381,28 @@ async function withHeadset<T>(
 export type HeadsetStatus = {
   battery: { percent: number | null; charging: boolean } | "offline" | null;
   chatmix: { game: number; chat: number } | null;
+  /** Current auto-off minutes, where the headset reports it. */
+  inactive: number | null;
 };
 export function readHeadset(device: HeadsetHid) {
   return withHeadset(device, async (s): Promise<HeadsetStatus> => {
     const pid = device.productId;
+    const ask: Ask = (cmd) => s.ask(cmd);
     const b = s.spec.battery?.(pid);
-    const battery = b ? b.parse(await s.ask(b.request)) : null;
+    const battery = s.spec.batteryRead
+      ? await s.spec.batteryRead(ask)
+      : b
+        ? b.parse(await s.ask(b.request))
+        : null;
     const chatmix =
       s.spec.chatmix && battery !== "offline"
         ? s.spec.chatmix.parse(await s.ask(s.spec.chatmix.request))
         : null;
-    return { battery, chatmix };
+    const inactive =
+      s.spec.inactive?.read && battery !== "offline"
+        ? await s.spec.inactive.read(ask)
+        : null;
+    return { battery, chatmix, inactive };
   });
 }
 export type HeadsetSend =
@@ -348,7 +436,13 @@ export function sendHeadset(device: HeadsetHid, setting: HeadsetSend) {
         throw new Error("No voice prompts on this headset.");
       commands = spec.voicePrompts(setting.on);
     }
-    for (const c of commands) await s.write(c);
+    for (const c of commands) await s.write(c, !!spec.writeFeature);
+    // Where the headset reports auto-off, the change must show on read back.
+    if (setting.kind === "inactive" && spec.inactive?.read) {
+      const now = await spec.inactive.read((cmd) => s.ask(cmd));
+      if (now !== setting.minutes)
+        throw new Error("The headset did not confirm the new auto-off time.");
+    }
     return commands;
   });
 }

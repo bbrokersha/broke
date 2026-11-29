@@ -58,9 +58,13 @@ export function HeadsetSpecConsole({ device }: { device: Device }) {
   const send = (setting: HeadsetSend, label: string) =>
     void run(async () => {
       await sendHeadset(await raw(), setting);
-      setDone(
-        `${label} sent. This headset does not report it back, so it cannot be confirmed.`,
-      );
+      if (setting.kind === "inactive" && spec.inactive?.read) {
+        setStatus((old) => (old ? { ...old, inactive: setting.minutes } : old));
+        setDone(`${label} applied and read back from the headset.`);
+      } else
+        setDone(
+          `${label} sent. This headset does not report it back, so it cannot be confirmed.`,
+        );
     });
   useEffect(() => {
     read();
@@ -69,9 +73,11 @@ export function HeadsetSpecConsole({ device }: { device: Device }) {
   const b = status?.battery;
   let n = 0;
   const idx = () => String(++n).padStart(2, "0");
-  const sendRow = (label: string, onSend: () => void) => (
+  const sendRow = (label: string, onSend: () => void, confirmed = false) => (
     <div className="apply-row">
-      <span className="apply-diff">Not confirmed by the headset</span>
+      <span className="apply-diff">
+        {confirmed ? "Read back after sending" : "Not confirmed by the headset"}
+      </span>
       <button
         type="button"
         className="apply-button"
@@ -168,7 +174,18 @@ export function HeadsetSpecConsole({ device }: { device: Device }) {
         </ConsoleModule>
       )}
       {spec.inactive && (
-        <ConsoleModule index={idx()} title="Auto-off" part={PART} value="—">
+        <ConsoleModule
+          index={idx()}
+          title="Auto-off"
+          part={PART}
+          value={
+            status?.inactive === null || status?.inactive === undefined
+              ? "—"
+              : status.inactive === 0
+                ? "Never"
+                : `${status.inactive} min`
+          }
+        >
           <Segmented
             label="Auto-off"
             columns={Math.min(spec.inactive.minutes.length, 4)}
@@ -181,8 +198,10 @@ export function HeadsetSpecConsole({ device }: { device: Device }) {
               name: m === 0 ? "Never switch off" : `${m} minutes`,
             }))}
           />
-          {sendRow("Send auto-off", () =>
-            send({ kind: "inactive", minutes }, "Auto-off"),
+          {sendRow(
+            "Send auto-off",
+            () => send({ kind: "inactive", minutes }, "Auto-off"),
+            !!spec.inactive.read,
           )}
         </ConsoleModule>
       )}

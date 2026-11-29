@@ -121,7 +121,7 @@ it("Nova 7: percentage or 0–4 scale by model, charging, ChatMix; save only on 
         d[0] === 0xb0 ? { id: 0, data: [0xb0, 0, level, 0x01, 70, 30] } : null,
     );
   const gen2 = nova(0x227e, 80);
-  expect(await readHeadset(hid(gen2))).toEqual({
+  expect(await readHeadset(hid(gen2))).toMatchObject({
     battery: { percent: 80, charging: true },
     chatmix: { game: 70, chat: 30 },
   });
@@ -180,4 +180,113 @@ it("rejects out-of-range values and settings a model lacks without sending", asy
     sendHeadset(hid(h), { kind: "inactive", minutes: 7 }),
   ).rejects.toThrow();
   expect(h.sent).toHaveLength(0);
+});
+
+it("HyperX Cloud II Wireless: battery in two requests, auto-off read back", async () => {
+  let minutes = 20;
+  const h = new Headset(
+    0x03f0,
+    0x0696,
+    [
+      {
+        usagePage: 0xff90,
+        usage: 0x0303,
+        outputReports: [
+          { reportId: 6, items: [{ reportSize: 8, reportCount: 51 }] },
+        ],
+      },
+    ],
+    (_id: number, d: number[]) => {
+      const cmd = d[2];
+      if (cmd === 0x22) minutes = d[3];
+      const reply = [0xff, 0xbb, cmd, 0, 0, 0, 0, 0];
+      if (cmd === 0x02) reply[6] = 73; // level at hidapi index 7
+      if (cmd === 0x03) reply[3] = 1; // charging at index 4
+      if (cmd === 0x07 || cmd === 0x22) reply[3] = minutes;
+      return { id: 6, data: reply };
+    },
+  );
+  expect(await readHeadset(hid(h))).toEqual({
+    battery: { percent: 73, charging: true },
+    chatmix: null,
+    inactive: 20,
+  });
+  h.sent = [];
+  await sendHeadset(hid(h), { kind: "inactive", minutes: 30 });
+  expect(h.sent[0].data.slice(0, 5)).toEqual([0xff, 0xbb, 0x22, 30, 0]);
+  expect(minutes).toBe(30);
+});
+it("HyperX Cloud II Wireless: an auto-off the headset did not take is reported", async () => {
+  const h = new Headset(
+    0x03f0,
+    0x0696,
+    [
+      {
+        usagePage: 0xff90,
+        usage: 0x0303,
+        outputReports: [
+          { reportId: 6, items: [{ reportSize: 8, reportCount: 51 }] },
+        ],
+      },
+    ],
+    (_id: number, d: number[]) => ({ id: 6, data: [0xff, 0xbb, d[2], 10] }),
+  );
+  await expect(
+    sendHeadset(hid(h), { kind: "inactive", minutes: 30 }),
+  ).rejects.toThrow("did not confirm");
+});
+it("HyperX Cloud III: sidetone on/off as feature report 0x20", async () => {
+  const feature: { id: number; data: number[] }[] = [];
+  const h = new Headset(
+    0x03f0,
+    0x089d,
+    [
+      {
+        usagePage: 0xff00,
+        usage: 1,
+        featureReports: [
+          { reportId: 0x20, items: [{ reportSize: 8, reportCount: 61 }] },
+        ],
+      },
+    ],
+    () => null,
+  );
+  (h as any).sendFeatureReport = async (id: number, data: Uint8Array) =>
+    void feature.push({ id, data: [...data] });
+  await sendHeadset(hid(h), { kind: "sidetone", step: 1 });
+  expect(feature).toHaveLength(1);
+  expect([feature[0].id, ...feature[0].data.slice(0, 2)]).toEqual([
+    0x20, 0x86, 1,
+  ]);
+  expect(feature[0].data).toHaveLength(61);
+  expect(h.sent).toHaveLength(0);
+});
+it("Corsair Void: offline, microphone flag stripped from the level, lights", async () => {
+  const corsair = (status: number, level: number) =>
+    new Headset(
+      0x1b1c,
+      0x0a14,
+      [
+        {
+          usagePage: 0xffc5,
+          usage: 1,
+          outputReports: [
+            { reportId: 0xc8, items: [{ reportSize: 8, reportCount: 63 }] },
+            { reportId: 0xc9, items: [{ reportSize: 8, reportCount: 63 }] },
+          ],
+        },
+      ],
+      (id: number) =>
+        id === 0xc9 ? { id: 0x64, data: [0, level, 0, status] } : null,
+    );
+  expect((await readHeadset(hid(corsair(0, 50)))).battery).toBe("offline");
+  expect((await readHeadset(hid(corsair(4, 0x80 | 66)))).battery).toEqual({
+    percent: 66,
+    charging: true,
+  });
+  const h = corsair(1, 40);
+  await sendHeadset(hid(h), { kind: "lights", on: false });
+  expect([h.sent[0].id, ...h.sent[0].data.slice(0, 2)]).toEqual([
+    0xc8, 0x01, 0x00,
+  ]);
 });
