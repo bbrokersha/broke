@@ -1,5 +1,6 @@
 import { isMayaX } from "./hardware/maya";
 import { isArctisNova5 } from "./hardware/arctis";
+import { isAtkMouse, isAtkNewMouse } from "./hardware/atk";
 import { k3Variant, type HidReport } from "./hardware/keychron";
 import type { Device, Integration, Snapshot, Category } from "@/types/device";
 
@@ -43,6 +44,8 @@ export const chooserFilters: {
     { vendorId: 0x373e }, // LAMZU
     { vendorId: 0x3434 }, // Keychron (VIA)
     { vendorId: 0x1038 }, // SteelSeries
+    { vendorId: 0x373b }, // ATK / VXE
+    { vendorId: 0x3554 }, // CompX (VXE R1, Dragonfly)
     { usagePage: 0x01, usage: 0x02 }, // any mouse
     { usagePage: 0x01, usage: 0x06 }, // any keyboard
   ],
@@ -119,7 +122,10 @@ export function normalizeHid(device: BrowserHidDevice): Device {
     ? "headset"
     : k3Variant(device)
       ? "keyboard"
-      : isMayaX(device) || usages.includes(2)
+      : isMayaX(device) ||
+          isAtkMouse(device) ||
+          isAtkNewMouse(device) ||
+          usages.includes(2)
         ? "mouse"
         : usages.includes(6)
           ? "keyboard"

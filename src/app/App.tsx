@@ -1,5 +1,7 @@
 import { MouseConsole } from "@/components/controls/MouseConsole";
 import { HeadsetConsole } from "@/components/controls/HeadsetConsole";
+import { AtkConsole, AtkUnsupported } from "@/components/controls/AtkConsole";
+import { isAtkMouse, isAtkNewMouse } from "@/services/hardware/atk";
 import { isArctisNova5 } from "@/services/hardware/arctis";
 import { isMayaX } from "@/services/hardware/maya";
 import { MouseSettings } from "@/components/controls/MouseSettings";
@@ -182,7 +184,8 @@ function DeviceSelection({
               <span>
                 {kind === "keyboard" ||
                 (kind === "mouse" && isMayaX(selected)) ||
-                (kind === "headphones" && isArctisNova5(selected))
+                (kind === "headphones" && isArctisNova5(selected)) ||
+                (kind === "mouse" && isAtkMouse(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -199,9 +202,19 @@ function DeviceSelection({
           {kind === "headphones" && selected && isArctisNova5(selected) && (
             <HeadsetConsole key={selected.id} device={selected} />
           )}
-          {kind === "mouse" && !(selected && isMayaX(selected)) && (
-            <MouseSettings />
+          {kind === "mouse" && selected && isAtkMouse(selected) && (
+            <AtkConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isAtkNewMouse(selected) && (
+            <AtkUnsupported device={selected} />
+          )}
+          {kind === "mouse" &&
+            !(
+              selected &&
+              (isMayaX(selected) ||
+                isAtkMouse(selected) ||
+                isAtkNewMouse(selected))
+            ) && <MouseSettings />}
           {selected && kind === "keyboard" && (
             <KeyboardSettings key={selected.id} device={selected} />
           )}
