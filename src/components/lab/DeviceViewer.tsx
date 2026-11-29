@@ -109,7 +109,9 @@ function Model(props: ViewerProps) {
     onClosed,
     dormant = false,
   } = props;
-  const gltf = useGLTF(modelAssets[kind]);
+  // Asset paths are site-root based; prefix the base so the site also works
+  // from a subfolder (GitHub Pages: /<repository>/).
+  const gltf = useGLTF(import.meta.env.BASE_URL + modelAssets[kind].slice(1));
   const data = useMemo(
     () => prepareModel(gltf.scene, kind),
     [gltf.scene, kind],
