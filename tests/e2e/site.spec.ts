@@ -83,7 +83,7 @@ test("the idle stage presents each device in turn and stops while in use", async
   await expect(page.locator(".choice-headphones")).toHaveClass(/is-current/);
   // Left alone, the next device takes the stage after a few seconds.
   await expect(page.locator(".choice-mouse")).toHaveClass(/is-current/, {
-    timeout: 9000,
+    timeout: process.env.CI ? 30000 : 9000,
   });
   // While the pointer keeps moving, the stage holds still.
   for (let i = 0; i < 8; i++) {
@@ -92,7 +92,7 @@ test("the idle stage presents each device in turn and stops while in use", async
   }
   await expect(page.locator(".choice-mouse")).toHaveClass(/is-current/);
   await expect(page.locator(".choice-keyboard")).toHaveClass(/is-current/, {
-    timeout: 9000,
+    timeout: process.env.CI ? 30000 : 9000,
   });
 });
 
