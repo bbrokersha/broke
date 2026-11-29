@@ -11,6 +11,8 @@ import { ViaConsole } from "@/components/controls/ViaConsole";
 import { LogitechConsole } from "@/components/controls/LogitechConsole";
 import { RazerConsole } from "@/components/controls/RazerConsole";
 import { HeadsetSpecConsole } from "@/components/controls/HeadsetSpecConsole";
+import { SteelMouseConsole } from "@/components/controls/SteelMouseConsole";
+import { steelMouseSpecFor } from "@/services/hardware/steelseriesMice";
 import { headsetSpecFor } from "@/services/hardware/headsets";
 import { FnGuide } from "@/components/controls/FnGuide";
 import { k3Variant } from "@/services/hardware/keychron";
@@ -221,6 +223,9 @@ function DeviceSelection({
           {(kind === "mouse" || kind === "keyboard") && selected?.hidpp && (
             <LogitechConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && steelMouseSpecFor(selected) && (
+            <SteelMouseConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" && selected && isAtkMouse(selected) && (
             <AtkConsole key={selected.id} device={selected} />
           )}
@@ -233,6 +238,7 @@ function DeviceSelection({
               (isMayaX(selected) ||
                 selected.hidpp ||
                 selected.razer ||
+                steelMouseSpecFor(selected) ||
                 isAtkMouse(selected) ||
                 isAtkNewMouse(selected))
             ) && <MouseSettings />}

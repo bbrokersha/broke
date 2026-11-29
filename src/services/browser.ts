@@ -5,6 +5,7 @@ import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
 import { razerInterface } from "./hardware/razer";
 import { headsetSpecFor } from "./hardware/headsets";
+import { steelMouseSpecFor } from "./hardware/steelseriesMice";
 import { k3Variant, type HidReport } from "./hardware/keychron";
 import type { Device, Integration, Snapshot, Category } from "@/types/device";
 
@@ -157,6 +158,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
       : k3Variant(device)
         ? "keyboard"
         : isMayaX(device) ||
+            steelMouseSpecFor(device) ||
             isAtkMouse(device) ||
             isAtkNewMouse(device) ||
             usages.includes(2)
