@@ -4,6 +4,9 @@ import { isArctisNova5 } from "@/services/hardware/arctis";
 import { isMayaX } from "@/services/hardware/maya";
 import { MouseSettings } from "@/components/controls/MouseSettings";
 import { KeyboardSettings } from "@/components/controls/KeyboardSettings";
+import { KeyTester } from "@/components/controls/KeyTester";
+import { FnGuide } from "@/components/controls/FnGuide";
+import { k3Variant } from "@/services/hardware/keychron";
 import { DeviceDetails } from "@/components/controls/DeviceDetails";
 import { PixelText } from "@/components/PixelText";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
@@ -53,12 +56,21 @@ function DeviceSelection({
   const reduce = useReducedMotion();
   const choice = choices.find((c) => c.kind === kind)!;
   const exact = devices.filter((d) => matchesKind(d, kind));
+  // A recognised headset says more than the browser's anonymous audio
+  // outputs, so when one is shared it is the only entry.
+  const headsets = exact.filter((d) => d.source === "webhid");
   const others =
     kind === "headphones"
       ? []
       : devices.filter((d) => d.source === "webhid" && d.category === "other");
-  const visible = [...exact, ...others];
+  const visible =
+    kind === "headphones" && headsets.length ? headsets : [...exact, ...others];
   const selected = visible.find((d) => d.id === selectedId);
+  // One recognised device: open it straight away (no extra click).
+  const only = visible.length === 1 && visible[0].category !== "other";
+  useEffect(() => {
+    if (only && !selected) select(visible[0].id);
+  }, [only, selected, visible, select]);
   const integration = integrations.find(
     (i) => i.id === (kind === "headphones" ? "audio" : "webhid"),
   );
@@ -193,6 +205,18 @@ function DeviceSelection({
           {selected && kind === "keyboard" && (
             <KeyboardSettings key={selected.id} device={selected} />
           )}
+          {kind === "keyboard" && <KeyTester />}
+          {kind === "keyboard" &&
+            selected &&
+            /keychron k3/i.test(selected.name) &&
+            !(
+              selected.vendorId !== null &&
+              selected.productId !== null &&
+              k3Variant({
+                vendorId: selected.vendorId,
+                productId: selected.productId,
+              })
+            ) && <FnGuide />}
           {selected && (
             <DeviceDetails
               device={selected}

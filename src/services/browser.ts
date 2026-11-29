@@ -99,6 +99,18 @@ function groupProducts(granted: BrowserHidDevice[]) {
       group.find((d) => normalizeHid(d).category !== "other") ?? group[0],
   );
 }
+/**
+ * Chrome removes protected collections (typing, pointing) from a shared
+ * device, so a plain keyboard such as the Keychron K3 arrives with only its
+ * media-key collection. Its name is then the only hint left. Used for
+ * choosing the page only; drivers still check exact IDs and interfaces.
+ */
+function nameCategory(name: string): Category {
+  if (/keychron|keyboard/i.test(name)) return "keyboard";
+  if (/\bmouse\b/i.test(name)) return "mouse";
+  if (/headset|headphone|arctis/i.test(name)) return "headset";
+  return "other";
+}
 export function normalizeHid(device: BrowserHidDevice): Device {
   const usages = device.collections
     .filter((c) => c.usagePage === 1)
@@ -111,7 +123,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
         ? "mouse"
         : usages.includes(6)
           ? "keyboard"
-          : "other";
+          : nameCategory(device.productName);
   return {
     id: identify(device),
     name: device.productName.trim() || "Unnamed HID device",

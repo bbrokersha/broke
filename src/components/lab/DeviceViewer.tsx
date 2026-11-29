@@ -11,7 +11,15 @@ import {
 } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer, useGLTF } from "@react-three/drei";
-import { DirectionalLight, Group, Vector3, PerspectiveCamera } from "three";
+import {
+  Box3,
+  DirectionalLight,
+  Group,
+  Mesh,
+  Object3D,
+  Vector3,
+  PerspectiveCamera,
+} from "three";
 import { useReducedMotion } from "motion/react";
 import type { DeviceKind } from "../DeviceSculpture";
 import { ViewerFallback } from "../ViewerFallback";
@@ -176,6 +184,44 @@ function Model(props: ViewerProps) {
     window.addEventListener("broke-focus", redraw);
     return () => window.removeEventListener("broke-focus", redraw);
   }, [invalidate]);
+  // Key tester: a key held on the real keyboard travels down on the model
+  // (keycap and its legend together) and springs back on release.
+  useEffect(() => {
+    if (kind !== "keyboard") return;
+    const rest = new Map<Object3D, number>();
+    const depth = new Map<string, number>();
+    const travel = (cap: Object3D) => {
+      let size = 0;
+      cap.traverse((o) => {
+        if (o instanceof Mesh) {
+          o.geometry.computeBoundingBox();
+          const box = o.geometry.boundingBox as Box3;
+          size = Math.max(size, box.max.y - box.min.y);
+        }
+      });
+      return size * 0.45;
+    };
+    const press = (event: Event) => {
+      const { node, down } = (
+        event as CustomEvent<{ node: string; down: boolean }>
+      ).detail;
+      const cap = data.scene.getObjectByName(`B03_Keycap_${node}`);
+      if (!cap) return;
+      if (!depth.has(node)) depth.set(node, travel(cap));
+      const legend = data.scene.getObjectByName(`B03_Legend_${node}`);
+      for (const part of legend ? [cap, legend] : [cap]) {
+        if (!rest.has(part)) rest.set(part, part.position.y);
+        part.position.y = rest.get(part)! - (down ? depth.get(node)! : 0);
+      }
+      invalidate();
+    };
+    window.addEventListener("broke-key", press);
+    return () => {
+      window.removeEventListener("broke-key", press);
+      rest.forEach((y, part) => (part.position.y = y));
+      invalidate();
+    };
+  }, [kind, data, invalidate]);
   useEffect(() => {
     onParts?.(data.parts.map((p) => ({ id: p.node.name, label: p.label })));
     onReady?.();

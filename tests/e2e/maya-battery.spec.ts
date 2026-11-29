@@ -306,11 +306,12 @@ test("stopping a pending read discards late opens and supports a fresh retry", a
   page,
 }) => {
   await installMaya(page);
-  await page.goto("/#mouse");
-  // The automatic first read waits on a slow open.
-  await page.evaluate(() => {
+  // The automatic first read waits on a slow open (set before the page
+  // loads: a lone device is selected and read straight away).
+  await page.addInitScript(() => {
     (window as any).maya.device.pauseOpen = true;
   });
+  await page.goto("/#mouse");
   await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
   const panel = page.getByRole("region", { name: "MAYA X controls" });
   await expect
@@ -393,10 +394,10 @@ test("leaving during a delayed open closes the eventual connection without sendi
   page,
 }) => {
   await installMaya(page);
-  await page.goto("/#mouse");
-  await page.evaluate(() => {
+  await page.addInitScript(() => {
     (window as any).maya.device.pauseOpen = true;
   });
+  await page.goto("/#mouse");
   await page.getByRole("button", { name: /LAMZU MAYA X/ }).click();
   await expect
     .poll(() => page.evaluate(() => (window as any).maya.device.waitingOpen))

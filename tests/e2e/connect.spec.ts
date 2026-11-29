@@ -282,3 +282,40 @@ test("Arctis Nova 5 headphones are recognised and read on opening", async ({
     fullPage: true,
   });
 });
+
+test("a K3 shared with only its media keys (Chrome hides typing) opens the keyboard page", async ({
+  page,
+}) => {
+  await fakeHid(page, {
+    pick: [
+      {
+        productName: "Keychron K3",
+        vendorId: 0x05ac,
+        productId: 0x024f,
+        collections: [{ usagePage: 0x0c, usage: 1 }],
+      },
+    ],
+  });
+  await page.goto("/");
+  await connectButton(page).click();
+  await expect(page).toHaveURL(/#keyboard$/);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(
+    page.getByRole("region", { name: "Keychron K3 shortcuts" }),
+  ).toBeVisible();
+});
+
+test("the headphones page lists a recognised headset alone and opens it", async ({
+  page,
+}) => {
+  await fakeHid(page, { granted: nova });
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: "Headphones? See audio outputs" })
+    .click();
+  // One entry, chosen without a click; its panel reads on its own.
+  await expect(page.locator(".available-device")).toHaveCount(1);
+  await expect(
+    page.getByRole("region", { name: "Arctis Nova 5 controls" }),
+  ).toContainText("37%");
+});
