@@ -4674,3 +4674,97 @@ body {
 .console-link:hover {
   text-decoration-color: currentColor;
 }
+
+/* ───────────── VIA keyboards: keymap from the definition, menus ───────────── */
+.via-keymap {
+  position: relative;
+  width: 100%;
+  margin: 16px 0 6px;
+}
+.via-key {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 0 2px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+  border-radius: 6px;
+  background-color: #ffffff0f;
+  box-shadow: inset 0 0 0 1px #ffffff1f;
+  color: #cfcfcf;
+  font-size: clamp(6px, 0.75vw, 10px);
+  line-height: 1.1;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+.via-key:hover:not(:disabled) {
+  background-color: #ffffff1f;
+}
+.via-key[aria-pressed="true"] {
+  background-color: #f2f2f2;
+  color: #111111;
+}
+.via-pick {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+  font-size: 11px;
+  color: #9a9a9a;
+}
+.via-control + .via-control {
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid #ffffff12;
+}
+.via-control .setting-field {
+  display: grid;
+  gap: 8px;
+  font-size: 11px;
+  color: #9a9a9a;
+}
+.via-range {
+  display: grid;
+  gap: 8px;
+  font-size: 11px;
+  color: #9a9a9a;
+}
+.via-range b {
+  color: #f2f2f2;
+  font-weight: 500;
+}
+.via-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #d0d0d0;
+}
+.via-toggle input {
+  accent-color: #f2f2f2;
+  width: 16px;
+  height: 16px;
+}
+.via-color {
+  display: grid;
+  grid-template-columns: 36px 1fr 1fr;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  color: #9a9a9a;
+}
+.via-color label {
+  display: grid;
+  gap: 6px;
+}
+.via-color input {
+  accent-color: #f2f2f2;
+}
+.via-swatch {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #ffffff40;
+}

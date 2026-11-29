@@ -7,6 +7,7 @@ import { isMayaX } from "@/services/hardware/maya";
 import { MouseSettings } from "@/components/controls/MouseSettings";
 import { KeyboardSettings } from "@/components/controls/KeyboardSettings";
 import { KeyTester } from "@/components/controls/KeyTester";
+import { ViaConsole } from "@/components/controls/ViaConsole";
 import { FnGuide } from "@/components/controls/FnGuide";
 import { k3Variant } from "@/services/hardware/keychron";
 import { DeviceDetails } from "@/components/controls/DeviceDetails";
@@ -33,6 +34,11 @@ import { type DeviceKind } from "@/components/DeviceSculpture";
 import { useDevices } from "@/stores/devices";
 import { canConnectHid, subscribeToDevices } from "@/services/browser";
 import type { Device } from "@/types/device";
+// The K3 Pro keeps its own, physically designed keymap panel.
+const isK3Pro = (d: Device) =>
+  d.vendorId !== null &&
+  d.productId !== null &&
+  !!k3Variant({ vendorId: d.vendorId, productId: d.productId });
 export function matchesKind(device: Device, kind: DeviceKind) {
   return kind === "headphones"
     ? ["headset", "audio_output"].includes(device.category)
@@ -215,9 +221,13 @@ function DeviceSelection({
                 isAtkMouse(selected) ||
                 isAtkNewMouse(selected))
             ) && <MouseSettings />}
-          {selected && kind === "keyboard" && (
-            <KeyboardSettings key={selected.id} device={selected} />
-          )}
+          {selected &&
+            kind === "keyboard" &&
+            (selected.via && !isK3Pro(selected) ? (
+              <ViaConsole key={selected.id} device={selected} />
+            ) : (
+              <KeyboardSettings key={selected.id} device={selected} />
+            ))}
           {kind === "keyboard" && <KeyTester />}
           {kind === "keyboard" &&
             selected &&

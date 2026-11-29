@@ -40,6 +40,8 @@ export interface Device {
   connected: boolean;
   source: string;
   capabilities: Capability[];
+  /** Has a VIA (QMK raw HID) configuration interface. */
+  via?: boolean;
 }
 export interface Integration {
   id: string;

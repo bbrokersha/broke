@@ -46,12 +46,19 @@ export const useDevices = create<DeviceState>((set, get) => ({
     }
   },
   connect: async () => {
-    // A quiet discovery may still be running; let it finish (it is quick)
-    // rather than dropping the visitor's click.
+    // The browser chooser must open while the click still counts as a user
+    // gesture, so ask first; a quiet discovery still running is awaited
+    // only afterwards.
+    let granted: string[];
+    try {
+      granted = await requestHidAccess();
+    } catch (error) {
+      set({ error: message(error) });
+      return null;
+    }
     while (get().busy) await new Promise((r) => setTimeout(r, 20));
     set({ busy: true, error: null });
     try {
-      const granted = await requestHidAccess();
       const snapshot = await discoverBrowser();
       // The browser may grant one product as several interfaces; they are
       // listed as one device, so match by product rather than by object.

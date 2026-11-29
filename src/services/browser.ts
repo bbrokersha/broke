@@ -1,6 +1,7 @@
 import { isMayaX } from "./hardware/maya";
 import { isArctisNova5 } from "./hardware/arctis";
 import { isAtkMouse, isAtkNewMouse } from "./hardware/atk";
+import { viaInterface } from "./hardware/via";
 import { k3Variant, type HidReport } from "./hardware/keychron";
 import type { Device, Integration, Snapshot, Category } from "@/types/device";
 
@@ -97,10 +98,17 @@ function groupProducts(granted: BrowserHidDevice[]) {
     if (group) group.push(device);
     else groups.push([device]);
   }
-  return groups.map(
-    (group) =>
-      group.find((d) => normalizeHid(d).category !== "other") ?? group[0],
-  );
+  return groups.map((group) => {
+    const shown =
+      group.find((d) => normalizeHid(d).category !== "other") ?? group[0];
+    const device = normalizeHid(shown);
+    // The VIA raw HID channel is usually its own interface of the product.
+    if (group.some(viaInterface)) {
+      device.via = true;
+      if (device.category === "other") device.category = "keyboard";
+    }
+    return device;
+  });
 }
 /**
  * Chrome removes protected collections (typing, pointing) from a shared
@@ -216,7 +224,7 @@ export async function discoverBrowser(): Promise<Snapshot> {
       }
       try {
         const granted = await hid.getDevices();
-        devices.push(...groupProducts(granted).map(normalizeHid));
+        devices.push(...groupProducts(granted));
         integrations.push({
           id: "webhid",
           name: "WebHID",
