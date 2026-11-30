@@ -1,229 +1,328 @@
 import type { BrowserHidDevice } from "../browser";
+import data from "./rivalcfg.json";
 
 /**
  * SteelSeries mice described by rivalcfg (github.com/flozz/rivalcfg,
- * master 189ff05, read 2026-11-30: rivalcfg/devices/rival3.py,
- * aerox3.py, devices/dpi/truemove_core.py, handlers/choice.py,
- * rgbcolor.py, multidpi_range_choice.py). Bytes taken as data.
- *
- * Every setting is an output report 0 carrying [command…, value…,
- * suffix…], followed by the model's save command. rivalcfg never reads
- * these settings back, and neither can BROKE: they are sent and marked
- * unconfirmed. Not checked on a physical SteelSeries mouse by BROKE.
+ * master 189ff05, read 2026-11-30). The device profiles were parsed as
+ * data (ast.literal_eval of their text, never executed) into
+ * rivalcfg.json; the value encoders below follow rivalcfg's handlers
+ * (choice, rgbcolor, reactive_rgbcolor, range, range_choice,
+ * multidpi_range, multidpi_range_choice, none) and mouse.py:
+ *  - packet: report 0 + command + value + suffix, padded to the profile's
+ *    packet length (or the report size), output or feature report;
+ *  - wireless variants: first command byte | 0x40 and a 64-byte read back;
+ *  - at least 50 ms between commands (rivalcfg: faster can hang a mouse);
+ *  - after a setting, the profile's save command.
+ * Settings are never readable on these mice — sent and marked
+ * unconfirmed. Battery is read where the profile describes it.
+ * Not checked on a physical SteelSeries mouse by BROKE.
  */
-export interface SteelMouseHid extends BrowserHidDevice {
+export interface SteelMouseHid extends BrowserHidDevice, EventTarget {
   opened: boolean;
   open(): Promise<void>;
   close(): Promise<void>;
   sendReport(reportId: number, data: Uint8Array): Promise<void>;
+  sendFeatureReport?(reportId: number, data: Uint8Array): Promise<void>;
 }
-/** TrueMove Core sensor: DPI → device code (truemove_core.py). */
-const truemoveCore: Record<number, number> = {
-  200: 0x04,
-  300: 0x06,
-  400: 0x08,
-  500: 0x0b,
-  600: 0x0d,
-  700: 0x0f,
-  800: 0x12,
-  900: 0x14,
-  1000: 0x16,
-  1100: 0x19,
-  1200: 0x1b,
-  1300: 0x1d,
-  1400: 0x20,
-  1500: 0x22,
-  1600: 0x24,
-  1700: 0x27,
-  1800: 0x29,
-  1900: 0x2b,
-  2000: 0x2e,
-  2100: 0x30,
-  2200: 0x32,
-  2300: 0x34,
-  2400: 0x37,
-  2500: 0x39,
-  2600: 0x3b,
-  2700: 0x3e,
-  2800: 0x40,
-  2900: 0x42,
-  3000: 0x45,
-  3100: 0x47,
-  3200: 0x49,
-  3300: 0x4c,
-  3400: 0x4e,
-  3500: 0x50,
-  3600: 0x53,
-  3700: 0x55,
-  3800: 0x57,
-  3900: 0x5a,
-  4000: 0x5c,
-  4100: 0x5e,
-  4200: 0x61,
-  4300: 0x63,
-  4400: 0x65,
-  4500: 0x68,
-  4600: 0x6a,
-  4700: 0x6c,
-  4800: 0x6f,
-  4900: 0x71,
-  5000: 0x73,
-  5100: 0x76,
-  5200: 0x78,
-  5300: 0x7a,
-  5400: 0x7d,
-  5500: 0x7f,
-  5600: 0x81,
-  5700: 0x84,
-  5800: 0x86,
-  5900: 0x88,
-  6000: 0x8b,
-  6100: 0x8d,
-  6200: 0x8f,
-  6300: 0x92,
-  6400: 0x94,
-  6500: 0x96,
-  6600: 0x99,
-  6700: 0x9b,
-  6800: 0x9d,
-  6900: 0xa0,
-  7000: 0xa2,
-  7100: 0xa4,
-  7200: 0xa7,
-  7300: 0xa9,
-  7400: 0xab,
-  7500: 0xad,
-  7600: 0xb0,
-  7700: 0xb2,
-  7800: 0xb4,
-  7900: 0xb7,
-  8000: 0xb9,
-  8100: 0xbc,
-  8200: 0xbe,
-  8300: 0xc0,
-  8400: 0xc3,
-  8500: 0xc5,
+type Range3 = [number, number, number];
+export type RivalSetting = {
+  label: string;
+  description?: string;
+  report_type: "output" | "feature";
+  command: number[];
+  command_suffix?: number[];
+  value_type: string;
+  choices?: Record<string, number | number[]>;
+  input_range?: Range3;
+  output_range?: Range3;
+  /** A sensor table name, or the table itself. */
+  output_choices?: string | Record<string, number>;
+  dpi_length_byte?: number;
+  range_length_byte?: number;
+  first_preset?: number;
+  max_preset_count?: number;
+  count_mode?: "number" | "flag";
+  packet_length?: number;
+  readback_length?: number;
+  default?: unknown;
 };
-export type SteelMouseSpec = {
-  key: string;
+export type RivalProfile = {
   name: string;
-  productIds: number[];
-  dpi: { command: number[]; table: Record<number, number>; maxPresets: number };
-  polling: { command: number[]; choices: Record<number, number> };
-  zones: { name: string; command: number[]; suffix?: number[] }[];
-  save: number[];
+  models: { name: string; product_id: number }[];
+  settings: Record<string, RivalSetting>;
+  skipped: string[];
+  save_command?: {
+    report_type: "output" | "feature";
+    command: number[];
+    packet_length?: number;
+    readback_length?: number;
+  } | null;
+  battery?: {
+    command: number[];
+    report_type: "output" | "feature";
+    response_length: number;
+    shape: "flag" | "bytes";
+  } | null;
 };
-const rates = { 125: 0x04, 250: 0x03, 500: 0x02, 1000: 0x01 };
-export const steelMice: SteelMouseSpec[] = [
-  {
-    key: "rival3",
-    name: "SteelSeries Rival 3",
-    productIds: [0x1824, 0x184c],
-    dpi: { command: [0x0b, 0x00], table: truemoveCore, maxPresets: 5 },
-    polling: { command: [0x04, 0x00], choices: rates },
-    zones: [
-      { name: "Strip top", command: [0x05, 0x00, 0x01], suffix: [0x64] },
-      { name: "Strip middle", command: [0x05, 0x00, 0x02], suffix: [0x64] },
-      { name: "Strip bottom", command: [0x05, 0x00, 0x03], suffix: [0x64] },
-      { name: "Logo", command: [0x05, 0x00, 0x04], suffix: [0x64] },
-    ],
-    save: [0x09, 0x00],
-  },
-  {
-    key: "aerox3",
-    name: "SteelSeries Aerox 3",
-    productIds: [0x1836],
-    dpi: { command: [0x2d], table: truemoveCore, maxPresets: 5 },
-    polling: { command: [0x2b], choices: rates },
-    zones: [
-      { name: "Top", command: [0x21, 0x01] },
-      { name: "Middle", command: [0x21, 0x02, 0, 0, 0] },
-      { name: "Bottom", command: [0x21, 0x04, 0, 0, 0, 0, 0, 0] },
-    ],
-    save: [0x11, 0x00],
-  },
-];
+const profiles = data.profiles as unknown as Record<string, RivalProfile>;
+const dpiTables = data.dpi as Record<string, Record<string, number>>;
+export const rivalProfiles = profiles;
+
 export const steelMouseSpecFor = (d: {
   vendorId: number | null;
   productId: number | null;
-}) =>
-  d.vendorId === 0x1038
-    ? (steelMice.find((s) => s.productIds.includes(d.productId ?? -1)) ?? null)
-    : null;
-/** rivalcfg writes on the vendor interface: an output report 0 there. */
+}) => {
+  if (d.vendorId !== 0x1038) return null;
+  for (const [key, p] of Object.entries(profiles))
+    if (p.models.some((m) => m.product_id === d.productId))
+      return { key, ...p };
+  return null;
+};
+/** rivalcfg writes to the mouse's vendor interface. */
 export const steelMouseInterface = (d: BrowserHidDevice) =>
   !!steelMouseSpecFor(d) &&
   d.collections.some(
     (c) =>
-      c.usagePage >= 0xff00 && c.outputReports?.some((r) => r.reportId === 0),
+      c.usagePage >= 0xff00 &&
+      (c.outputReports?.some((r) => r.reportId === 0) ||
+        c.featureReports?.some((r) => r.reportId === 0)),
   );
 
-export type SteelMouseSetting =
-  | { kind: "dpi"; presets: number[]; active: number }
-  | { kind: "polling"; hz: number }
-  | { kind: "color"; zone: number; rgb: [number, number, number] };
-
-/** The bytes for a setting, exactly as rivalcfg composes them. */
-export function steelMouseCommand(spec: SteelMouseSpec, s: SteelMouseSetting) {
-  if (s.kind === "dpi") {
-    if (!s.presets.length || s.presets.length > spec.dpi.maxPresets)
-      throw new Error(`Use 1 to ${spec.dpi.maxPresets} DPI presets.`);
-    if (!s.presets.every((d) => d in spec.dpi.table))
-      throw new Error(
-        "DPI must be one of the sensor's steps (200–8500, by 100).",
-      );
-    if (s.active < 1 || s.active > s.presets.length)
-      throw new Error("Choose an existing preset.");
-    // [count, selected (first preset is 1), codes…] (multidpi_range_choice)
-    return [
-      ...spec.dpi.command,
-      s.presets.length,
-      s.active,
-      ...s.presets.map((d) => spec.dpi.table[d]),
-    ];
+const le = (n: number, size: number) =>
+  Array.from({ length: size }, (_, i) => (n >> (8 * i)) & 0xff);
+const rangeList = ([a, b, step]: Range3) => {
+  const out: number[] = [];
+  for (let v = a; v <= b; v += step) out.push(v);
+  return out;
+};
+/** handlers/range.py matches_value_in_range: clamp, then nearest step. */
+export function matchRange([start, stop, step]: Range3, value: number) {
+  if (value <= start) return start;
+  if (value >= stop) return stop;
+  const delta = (value - start) % step;
+  if (!delta) return value;
+  return delta < step / 2 ? value - delta : value - delta + step;
+}
+/** handlers/range.py process_range: input step → output step. */
+export function processRange(s: RivalSetting, value: number) {
+  const input = rangeList(s.input_range!);
+  const output = rangeList(s.output_range!);
+  if (input.length !== output.length)
+    throw new Error("The profile's input and output ranges differ.");
+  return output[input.indexOf(matchRange(s.input_range!, value))];
+}
+/** handlers/range_choice.py: nearest table entry, the lower one on a tie. */
+export function processRangeChoice(s: RivalSetting, value: number) {
+  const table =
+    typeof s.output_choices === "string"
+      ? dpiTables[s.output_choices]
+      : s.output_choices;
+  if (!table) throw new Error("Unknown sensor table.");
+  let best = 0,
+    delta = Infinity;
+  for (const key of Object.keys(table)
+    .map(Number)
+    .sort((a, b) => a - b)) {
+    const d = Math.abs(key - value);
+    if (d < delta) {
+      delta = d;
+      best = key;
+    }
   }
-  if (s.kind === "polling") {
-    const code = spec.polling.choices[s.hz];
-    if (code === undefined) throw new Error("Unsupported polling rate.");
-    return [...spec.polling.command, code];
-  }
-  const zone = spec.zones[s.zone];
-  if (!zone) throw new Error("No such light zone.");
-  if (!s.rgb.every((c) => Number.isInteger(c) && c >= 0 && c <= 255))
-    throw new Error("Colour channels are 0 to 255.");
-  return [...zone.command, ...s.rgb, ...(zone.suffix ?? [])];
+  return table[String(best)];
 }
 
-/** Send one setting and the save command, once each. */
-export async function sendSteelMouse(
+export type RivalValue =
+  | { kind: "choice"; value: string }
+  | { kind: "color"; rgb: [number, number, number] | null }
+  | { kind: "number"; value: number }
+  | { kind: "dpi"; presets: number[]; active: number }
+  | { kind: "none" };
+
+/** Value bytes for one setting, as rivalcfg's handler produces them. */
+export function encodeValue(s: RivalSetting, v: RivalValue): number[] {
+  switch (s.value_type) {
+    case "choice": {
+      if (v.kind !== "choice" || !(v.value in (s.choices ?? {})))
+        throw new Error(
+          `Choose one of: ${Object.keys(s.choices ?? {}).join(", ")}.`,
+        );
+      return [s.choices![v.value]].flat(); // helpers.merge_bytes
+    }
+    case "rgbcolor":
+    case "reactive_rgbcolor": {
+      if (v.kind !== "color") throw new Error("A colour is needed.");
+      if (v.rgb === null) {
+        if (s.value_type === "reactive_rgbcolor") return [0, 0, 0, 0, 0];
+        throw new Error("A colour is needed.");
+      }
+      if (!v.rgb.every((c) => Number.isInteger(c) && c >= 0 && c <= 255))
+        throw new Error("Colour channels are 0 to 255.");
+      return s.value_type === "reactive_rgbcolor"
+        ? [1, 0, ...v.rgb]
+        : [...v.rgb];
+    }
+    case "range":
+      if (v.kind !== "number") throw new Error("A number is needed.");
+      return le(processRange(s, v.value), s.range_length_byte ?? 1);
+    case "range_choice":
+      if (v.kind !== "number") throw new Error("A number is needed.");
+      return le(processRangeChoice(s, v.value), s.range_length_byte ?? 1);
+    case "multidpi_range":
+    case "multidpi_range_choice": {
+      if (v.kind !== "dpi") throw new Error("DPI presets are needed.");
+      const max = s.max_preset_count ?? 1;
+      if (!v.presets.length || v.presets.length > max)
+        throw new Error(`Use 1 to ${max} DPI presets.`);
+      if (
+        !Number.isInteger(v.active) ||
+        v.active < 1 ||
+        v.active > v.presets.length
+      )
+        throw new Error("Choose an existing preset.");
+      const codes = v.presets.flatMap((d) =>
+        le(
+          s.value_type === "multidpi_range"
+            ? processRange(s, d)
+            : processRangeChoice(s, d),
+          s.dpi_length_byte ?? 1,
+        ),
+      );
+      const count =
+        s.count_mode === "flag"
+          ? 0xff >> (8 - v.presets.length)
+          : v.presets.length;
+      return [count, (s.first_preset ?? 0) + v.active - 1, ...codes];
+    }
+    case "none":
+      return [];
+    default:
+      throw new Error("This setting is not supported in BROKE.");
+  }
+}
+/** The full packet bytes (without the report id) for a setting. */
+export function rivalPacket(s: RivalSetting, v: RivalValue) {
+  return [...s.command, ...encodeValue(s, v), ...(s.command_suffix ?? [])];
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function session<T>(
   device: SteelMouseHid,
-  s: SteelMouseSetting,
+  run: (io: {
+    write: (
+      type: "output" | "feature",
+      bytes: number[],
+      length?: number,
+    ) => Promise<void>;
+    read: (ms?: number) => Promise<number[] | null>;
+  }) => Promise<T>,
+  delay = 50,
 ) {
-  const spec = steelMouseSpecFor(device);
-  if (!spec || !steelMouseInterface(device))
+  if (!steelMouseInterface(device))
     throw new Error("This SteelSeries mouse is not described in BROKE.");
-  const command = steelMouseCommand(spec, s);
-  const col = device.collections.find(
-    (c) =>
-      c.usagePage >= 0xff00 && c.outputReports?.some((r) => r.reportId === 0),
-  )!;
-  const report = col.outputReports!.find((r) => r.reportId === 0)!;
-  const size =
-    report.items.reduce((n, i) => n + i.reportSize * i.reportCount, 0) / 8 ||
-    64;
   if (device.opened)
     throw new Error(
       "The mouse connection is busy. Close SteelSeries GG and try again.",
     );
+  const inbox: number[][] = [];
+  const listen = (e: Event) => {
+    const r = e as Event & { reportId: number; data: DataView };
+    inbox.push(
+      Array.from(
+        new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.byteLength),
+      ),
+    );
+  };
+  const col = device.collections.find((c) => c.usagePage >= 0xff00)!;
+  const size = (type: "output" | "feature") => {
+    const report = (
+      type === "output" ? col.outputReports : col.featureReports
+    )?.find((r) => r.reportId === 0);
+    const bits = report?.items.reduce(
+      (n, i) => n + i.reportSize * i.reportCount,
+      0,
+    );
+    return bits ? bits / 8 : 64;
+  };
   await device.open();
+  device.addEventListener("inputreport", listen);
   try {
-    for (const bytes of [command, spec.save]) {
-      const packet = new Uint8Array(size);
-      packet.set(bytes);
-      await device.sendReport(0, packet);
-    }
+    let first = true;
+    return await run({
+      write: async (type, bytes, length) => {
+        if (!first) await wait(delay); // rivalcfg's command delay
+        first = false;
+        const packet = new Uint8Array(
+          Math.max(length ?? size(type), bytes.length),
+        );
+        packet.set(bytes);
+        if (type === "feature") {
+          if (!device.sendFeatureReport)
+            throw new Error("Feature reports unavailable.");
+          await device.sendFeatureReport(0, packet);
+        } else await device.sendReport(0, packet);
+      },
+      read: async (ms = 200) => {
+        const start = Date.now();
+        while (!inbox.length && Date.now() - start < ms) await wait(5);
+        return inbox.shift() ?? null;
+      },
+    });
   } finally {
+    device.removeEventListener("inputreport", listen);
     await device.close().catch(() => {});
   }
-  return command;
+}
+
+/** Send one setting and the save command. Nothing comes back to confirm. */
+export async function sendSteelMouse(
+  device: SteelMouseHid,
+  name: string,
+  value: RivalValue,
+  delay = 50,
+) {
+  const spec = steelMouseSpecFor(device);
+  const s = spec?.settings[name];
+  if (!spec || !s)
+    throw new Error("This setting is not described for the mouse.");
+  const bytes = rivalPacket(s, value);
+  await session(
+    device,
+    async (io) => {
+      await io.write(s.report_type, bytes, s.packet_length);
+      if (s.readback_length) await io.read();
+      if (spec.save_command) {
+        await io.write(
+          spec.save_command.report_type,
+          spec.save_command.command,
+          spec.save_command.packet_length,
+        );
+        if (spec.save_command.readback_length) await io.read();
+      }
+    },
+    delay,
+  );
+  return bytes;
+}
+
+/** Battery where the profile describes it (two shapes in rivalcfg). */
+export async function readSteelBattery(device: SteelMouseHid, delay = 50) {
+  const spec = steelMouseSpecFor(device);
+  if (!spec?.battery) return null;
+  const b = spec.battery;
+  return session(
+    device,
+    async (io) => {
+      await io.write(b.report_type, b.command);
+      const r = await io.read(500);
+      if (!r) return null; // asleep or switched off
+      const result =
+        b.shape === "flag"
+          ? { percent: ((r[1] & 0x7f) - 1) * 5, charging: !!(r[1] & 0x80) }
+          : { percent: r[0], charging: !!r[2] };
+      // mouse.py: out-of-range levels mean "no reading".
+      return result.percent < 0 || result.percent > 100 ? null : result;
+    },
+    delay,
+  );
 }
