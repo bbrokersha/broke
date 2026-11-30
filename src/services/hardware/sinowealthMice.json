@@ -1,142 +1,142 @@
 {
- "source": "libratbag 1aec93b (2026-11-22), data/devices/*.device with Driver=sinowealth, parsed as INI text",
- "products": [
-  {
-   "vendorId": 9610,
-   "productId": 51,
-   "name": "Glorious Model D",
-   "firmware": [
+  "source": "libratbag 1aec93b (2026-11-22), data/devices/*.device with Driver=sinowealth, parsed as INI text",
+  "products": [
     {
-     "firmware": "V102",
-     "name": "Glorious Model D",
-     "buttons": 6,
-     "ledType": "RBG",
-     "sensor": "PMW3360",
-     "profiles": 1
-    }
-   ]
-  },
-  {
-   "vendorId": 14228,
-   "productId": 40960,
-   "name": "Glorious Model O Eternal",
-   "firmware": [
-    {
-     "firmware": "1009",
-     "name": "Glorious Model O Eternal",
-     "buttons": 6,
-     "ledType": "RBG",
-     "sensor": "PMW3360",
-     "profiles": 1
-    }
-   ]
-  },
-  {
-   "vendorId": 9610,
-   "productId": 54,
-   "name": "Glorious Model O/O-",
-   "firmware": [
-    {
-     "firmware": "V103",
-     "name": "Glorious Model O/O- (updated firmware)",
-     "buttons": 6,
-     "ledType": "RBG",
-     "sensor": "PMW3360",
-     "profiles": 1
-    }
-   ]
-  },
-  {
-   "vendorId": 9610,
-   "productId": 39,
-   "name": "SinoWealth Generic Mouse (0027)",
-   "firmware": [
-    {
-     "firmware": "3106",
-     "name": "DreamMachines DM5 Blink",
-     "buttons": 8,
-     "ledType": "RGB",
-     "sensor": "PMW3389",
-     "profiles": 1
+      "vendorId": 9610,
+      "productId": 51,
+      "name": "Glorious Model D",
+      "firmware": [
+        {
+          "firmware": "V102",
+          "name": "Glorious Model D",
+          "buttons": 6,
+          "ledType": "RBG",
+          "sensor": "PMW3360",
+          "profiles": 1
+        }
+      ]
     },
     {
-     "firmware": "V161",
-     "name": "G-Wolves Hati HT-M Wired",
-     "buttons": 6,
-     "ledType": "None",
-     "sensor": "PMW3360",
-     "profiles": 1
+      "vendorId": 14228,
+      "productId": 40960,
+      "name": "Glorious Model O Eternal",
+      "firmware": [
+        {
+          "firmware": "1009",
+          "name": "Glorious Model O Eternal",
+          "buttons": 6,
+          "ledType": "RBG",
+          "sensor": "PMW3360",
+          "profiles": 1
+        }
+      ]
     },
     {
-     "firmware": "3110",
-     "name": "Genesys Xenon 770",
-     "buttons": 14,
-     "ledType": "RGB",
-     "sensor": "PMW3327",
-     "profiles": 1
+      "vendorId": 9610,
+      "productId": 54,
+      "name": "Glorious Model O/O-",
+      "firmware": [
+        {
+          "firmware": "V103",
+          "name": "Glorious Model O/O- (updated firmware)",
+          "buttons": 6,
+          "ledType": "RBG",
+          "sensor": "PMW3360",
+          "profiles": 1
+        }
+      ]
     },
     {
-     "firmware": "V102",
-     "name": "Glorious Model O (old firmware)",
-     "buttons": 6,
-     "ledType": "RBG",
-     "sensor": "PMW3360",
-     "profiles": 1
-    }
-   ]
-  },
-  {
-   "vendorId": 9610,
-   "productId": 41,
-   "name": "SinoWealth Generic Mouse (0029)",
-   "firmware": [
-    {
-     "firmware": "V127",
-     "name": "Machenike M620",
-     "buttons": 6,
-     "ledType": "RGB",
-     "sensor": "PMW3389",
-     "profiles": 1
+      "vendorId": 9610,
+      "productId": 39,
+      "name": "SinoWealth Generic Mouse (0027)",
+      "firmware": [
+        {
+          "firmware": "3106",
+          "name": "DreamMachines DM5 Blink",
+          "buttons": 8,
+          "ledType": "RGB",
+          "sensor": "PMW3389",
+          "profiles": 1
+        },
+        {
+          "firmware": "V161",
+          "name": "G-Wolves Hati HT-M Wired",
+          "buttons": 6,
+          "ledType": "None",
+          "sensor": "PMW3360",
+          "profiles": 1
+        },
+        {
+          "firmware": "3110",
+          "name": "Genesys Xenon 770",
+          "buttons": 14,
+          "ledType": "RGB",
+          "sensor": "PMW3327",
+          "profiles": 1
+        },
+        {
+          "firmware": "V102",
+          "name": "Glorious Model O (old firmware)",
+          "buttons": 6,
+          "ledType": "RBG",
+          "sensor": "PMW3360",
+          "profiles": 1
+        }
+      ]
     },
     {
-     "firmware": "V287",
-     "name": "Mad Dog GM905",
-     "buttons": 14,
-     "ledType": "RGB",
-     "sensor": "PMW3389",
-     "profiles": 1
-    }
-   ]
-  },
-  {
-   "vendorId": 9610,
-   "productId": 81,
-   "name": "Sinowealth Generic Mouse (0051)",
-   "firmware": [
+      "vendorId": 9610,
+      "productId": 41,
+      "name": "SinoWealth Generic Mouse (0029)",
+      "firmware": [
+        {
+          "firmware": "V127",
+          "name": "Machenike M620",
+          "buttons": 6,
+          "ledType": "RGB",
+          "sensor": "PMW3389",
+          "profiles": 1
+        },
+        {
+          "firmware": "V287",
+          "name": "Mad Dog GM905",
+          "buttons": 14,
+          "ledType": "RGB",
+          "sensor": "PMW3389",
+          "profiles": 1
+        }
+      ]
+    },
     {
-     "firmware": "2642",
-     "name": "T-Dagger Imperial T-TGM310",
-     "buttons": 8,
-     "ledType": "RGB",
-     "sensor": "PMW3212",
-     "profiles": 2
-    }
-   ]
-  },
-  {
-   "vendorId": 9610,
-   "productId": 4103,
-   "name": "SinoWealth Generic Mouse (1007)",
-   "firmware": [
+      "vendorId": 9610,
+      "productId": 81,
+      "name": "Sinowealth Generic Mouse (0051)",
+      "firmware": [
+        {
+          "firmware": "2642",
+          "name": "T-Dagger Imperial T-TGM310",
+          "buttons": 8,
+          "ledType": "RGB",
+          "sensor": "PMW3212",
+          "profiles": 2
+        }
+      ]
+    },
     {
-     "firmware": "9677",
-     "name": "Marvo Scorpion G961",
-     "buttons": 6,
-     "ledType": "RGB",
-     "sensor": "PMW3327",
-     "profiles": 1
+      "vendorId": 9610,
+      "productId": 4103,
+      "name": "SinoWealth Generic Mouse (1007)",
+      "firmware": [
+        {
+          "firmware": "9677",
+          "name": "Marvo Scorpion G961",
+          "buttons": 6,
+          "ledType": "RGB",
+          "sensor": "PMW3327",
+          "profiles": 1
+        }
+      ]
     }
-   ]
-  }
- ]
+  ]
 }
