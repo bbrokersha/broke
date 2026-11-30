@@ -1,0 +1,266 @@
+{
+  "source": "libratbag 1aec93b (2026-11-22), data/devices/asus-*.device, parsed as INI text",
+  "models": [
+    {
+      "name": "ASUS ROG GX860 Buzzard Mouse",
+      "productIds": [6166],
+      "profiles": 3,
+      "buttons": 10,
+      "leds": 0,
+      "dpis": 2,
+      "wireless": false,
+      "dpiRange": [100, 8200, 100],
+      "quirks": []
+    },
+    {
+      "name": "ASUS ROG Chakram Core",
+      "productIds": [6488],
+      "profiles": 3,
+      "buttons": 5,
+      "leds": 3,
+      "dpis": 4,
+      "wireless": false,
+      "dpiRange": [100, 16000, 100],
+      "quirks": ["DOUBLE_DPI", "STRIX_PROFILE"]
+    },
+    {
+      "name": "ASUS ROG Chakram X",
+      "productIds": [6680, 6682],
+      "profiles": 5,
+      "buttons": 14,
+      "leds": 3,
+      "dpis": 4,
+      "wireless": true,
+      "dpiRange": [100, 36000, 100],
+      "quirks": [
+        "DOUBLE_DPI",
+        "RAW_BRIGHTNESS",
+        "SEPARATE_XY_DPI",
+        "SEPARATE_LEDS",
+        "BUTTONS_SECONDARY"
+      ]
+    },
+    {
+      "name": "ASUS ROG Chakram",
+      "productIds": [6371, 6373],
+      "profiles": 3,
+      "buttons": 5,
+      "leds": 3,
+      "dpis": 4,
+      "wireless": true,
+      "dpiRange": [100, 16000, 100],
+      "quirks": ["DOUBLE_DPI", "STRIX_PROFILE"]
+    },
+    {
+      "name": "ASUS ROG Gladius II Origin PNK LTD",
+      "productIds": [6349],
+      "profiles": 3,
+      "buttons": 8,
+      "leds": 3,
+      "dpis": 2,
+      "wireless": false,
+      "dpiRange": [100, 12000, 100],
+      "quirks": ["DOUBLE_DPI"]
+    },
+    {
+      "name": "ASUS ROG Gladius II Origin",
+      "productIds": [6263],
+      "profiles": 3,
+      "buttons": 8,
+      "leds": 3,
+      "dpis": 2,
+      "wireless": false,
+      "dpiRange": [100, 12000, 100],
+      "quirks": ["DOUBLE_DPI"]
+    },
+    {
+      "name": "ASUS ROG Gladius II",
+      "productIds": [6213],
+      "profiles": 3,
+      "buttons": 9,
+      "leds": 3,
+      "dpis": 2,
+      "wireless": false,
+      "dpiRange": [100, 12000, 100],
+      "quirks": []
+    },
+    {
+      "name": "ASUS ROG Harpe Wireless",
+      "productIds": [6802],
+      "profiles": 5,
+      "buttons": 5,
+      "leds": 1,
+      "dpis": 4,
+      "wireless": true,
+      "dpiRange": [100, 36000, 50],
+      "quirks": []
+    },
+    {
+      "name": "ASUS ROG Keris Wireless AimPoint",
+      "productIds": [6758, 6760],
+      "profiles": 5,
+      "buttons": 7,
+      "leds": 1,
+      "dpis": 4,
+      "wireless": true,
+      "dpiRange": [100, 36000, 50],
+      "quirks": []
+    },
+    {
+      "name": "ASUS ROG Keris Wireless",
+      "productIds": [6494, 6496],
+      "profiles": 3,
+      "buttons": 8,
+      "leds": 2,
+      "dpis": 4,
+      "wireless": true,
+      "dpiRange": [100, 16000, 100],
+      "quirks": ["DOUBLE_DPI"]
+    },
+    {
+      "name": "ASUS ROG Keris",
+      "productIds": [6492],
+      "profiles": 3,
+      "buttons": 8,
+      "leds": 2,
+      "dpis": 4,
+      "wireless": false,
+      "dpiRange": [100, 16000, 100],
+      "quirks": ["DOUBLE_DPI"]
+    },
+    {
+      "name": "ASUS ROG Omni Receiver",
+      "productIds": [6862],
+      "profiles": 1,
+      "buttons": 8,
+      "leds": 0,
+      "dpis": 2,
+      "wireless": false,
+      "dpiRange": null,
+      "quirks": ["OMNI_RECEIVER"]
+    },
+    {
+      "name": "ASUS ROG Pugio",
+      "productIds": [6214],
+      "profiles": 3,
+      "buttons": 10,
+      "leds": 3,
+      "dpis": 2,
+      "wireless": false,
+      "dpiRange": [100, 7200, 100],
+      "quirks": [],
+      "ledModes": ["ON", "BREATHING", "ON", "CYCLE"]
+    },
+    {
+      "name": "ASUS ROG Spatha X",
+      "productIds": [6521, 6519],
+      "profiles": 5,
+      "buttons": 14,
+      "leds": 3,
+      "dpis": 4,
+      "wireless": true,
+      "dpiRange": [100, 19000, 50],
+      "quirks": []
+    },
+    {
+      "name": "ASUS ROG Strix Carry",
+      "productIds": [6324],
+      "profiles": 3,
+      "buttons": 8,
+      "leds": 0,
+      "dpis": 2,
+      "wireless": true,
+      "dpiRange": [100, 7200, 100],
+      "quirks": ["STRIX_PROFILE"]
+    },
+    {
+      "name": "ASUS ROG Strix Impact",
+      "productIds": [6215],
+      "profiles": 1,
+      "buttons": 6,
+      "leds": 1,
+      "dpis": 2,
+      "wireless": false,
+      "dpiRange": [100, 5000, 100],
+      "quirks": []
+    },
+    {
+      "name": "ASUS ROG Strix Impact II Wireless",
+      "productIds": [6471, 6473],
+      "profiles": 3,
+      "buttons": 8,
+      "leds": 3,
+      "dpis": 4,
+      "wireless": true,
+      "dpiRange": [100, 16000, 100],
+      "quirks": []
+    },
+    {
+      "name": "ASUS ROG Strix Impact II",
+      "productIds": [6369],
+      "profiles": 3,
+      "buttons": 8,
+      "leds": 3,
+      "dpis": 4,
+      "wireless": false,
+      "dpiRange": [200, 6200, 100],
+      "quirks": []
+    },
+    {
+      "name": "ASUS ROG Strix Impact III Wireless",
+      "productIds": [6871],
+      "profiles": 5,
+      "buttons": 8,
+      "leds": 1,
+      "dpis": 4,
+      "wireless": true,
+      "dpiRange": [100, 36000, 50],
+      "quirks": ["OMNI_RECEIVER", "SEPARATE_XY_DPI", "LED_V2", "SETTINGS_V2"],
+      "omniSignature": "20"
+    },
+    {
+      "name": "ASUS ROG Strix Impact III",
+      "productIds": [6792],
+      "profiles": 3,
+      "buttons": 8,
+      "leds": 2,
+      "dpis": 4,
+      "wireless": false,
+      "dpiRange": [100, 12000, 50],
+      "quirks": ["LED_V2", "SETTINGS_V2"]
+    },
+    {
+      "name": "ASUSTeK TUF GAMING M3 GEN II",
+      "productIds": [6811],
+      "profiles": 3,
+      "buttons": 8,
+      "leds": 1,
+      "dpis": 4,
+      "wireless": false,
+      "dpiRange": [100, 8000, 100],
+      "quirks": []
+    },
+    {
+      "name": "ASUS TUF GAMING M4 AIR",
+      "productIds": [6659],
+      "profiles": 3,
+      "buttons": 6,
+      "leds": 0,
+      "dpis": 4,
+      "wireless": false,
+      "dpiRange": [100, 16000, 100],
+      "quirks": []
+    },
+    {
+      "name": "ASUS TUF GAMING MINI WL MOUSE MIKU",
+      "productIds": [7254, 7255],
+      "profiles": 5,
+      "buttons": 8,
+      "leds": 1,
+      "dpis": 4,
+      "wireless": true,
+      "dpiRange": [100, 12000, 100],
+      "quirks": ["SEPARATE_XY_DPI", "RAW_BRIGHTNESS"]
+    }
+  ]
+}
