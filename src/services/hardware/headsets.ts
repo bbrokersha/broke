@@ -62,10 +62,57 @@ export type HeadsetSpec = {
   };
   lights?: (on: boolean) => Bytes[];
   voicePrompts?: (on: boolean) => Bytes[];
+  /** Equaliser presets kept in the headset, by position. */
+  eqPresets?: { names: string[]; commands: (index: number) => Bytes[] };
+  /** Custom equaliser: dB per band in 0.5 dB steps. */
+  equalizer?: {
+    bands: number;
+    min: number;
+    max: number;
+    commands: (db: number[]) => Bytes[];
+  };
+  /** Other write-only levels (microphone volume, mute light…). */
+  levels?: {
+    id: string;
+    label: string;
+    max: number;
+    commands: (value: number) => Bytes[];
+  }[];
 };
 
 const SS = 0x1038;
 const legacySave: Bytes = [0x06, 0x09];
+const novaSave: Bytes = [0x00, 0x09];
+/** utility.hpp map(): clamp, then integer scaling truncated toward zero. */
+export const hcMap = (
+  v: number,
+  inMin: number,
+  inMax: number,
+  outMin: number,
+  outMax: number,
+) =>
+  outMin +
+  Math.trunc(
+    ((Math.min(Math.max(v, inMin), inMax) - inMin) * (outMax - outMin)) /
+      (inMax - inMin),
+  );
+/** EQ band bytes: baseline + 2 × dB (HeadsetControl setEqualizer). */
+const eqBytes = (baseline: number, db: number[]) =>
+  db.map((v) => baseline + 2 * v);
+// Arctis 7+ presets as stored in steelseries_arctis_7_plus.hpp (dB).
+const eq7Plus: Record<string, number[]> = {
+  Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  "Bass Boost": [3.5, 4, 1, -1.5, -1.5, -1, -1, -1, -1, 5.5],
+  Smiley: [3, 1.5, -1.5, -4, -4, -2.5, 1.5, 3, 4, 3.5],
+  Focus: [-5, -1, -3.5, -2.5, 4, 6, 3.5, -3.5, 0, -3.5],
+};
+// Arctis Nova 3 presets (steelseries_arctis_nova_3.hpp, dB).
+const eqNova3: Record<string, number[]> = {
+  Flat: [0, 0, 0, 0, 0, 0],
+  Bass: [4, 2.5, -1.5, 0, 0, 0],
+  Smiley: [3, 1.5, -2.5, -1, 1.5, 3],
+  Focus: [-4, -3.5, -1.5, 2, 4, 0],
+};
 export const headsetSpecs: HeadsetSpec[] = [
   {
     key: "arctis7",
@@ -243,6 +290,140 @@ export const headsetSpecs: HeadsetSpec[] = [
     }),
     lights: (on) => [[0xc8, on ? 0x00 : 0x01, 0x00]],
   },
+  {
+    key: "arctis7plus",
+    name: "SteelSeries Arctis 7+",
+    vendorId: SS,
+    productIds: [0x220e, 0x2212, 0x2216, 0x2236],
+    match: { usagePage: 0xffc0, usage: 0x01 },
+    // Status 00 B0: byte 1 = 0x01 off, byte 2 level 0–4, byte 3 = 0x01
+    // charging, bytes 4–5 game / chat 0–100 (steelseries_arctis_7_plus.hpp).
+    battery: () => ({
+      request: [0x00, 0xb0],
+      parse: (r) =>
+        r[1] === 0x01
+          ? "offline"
+          : {
+              percent: Math.min(100, hcMap(r[2], 0, 4, 0, 100)),
+              charging: r[3] === 0x01,
+            },
+    }),
+    chatmix: {
+      request: [0x00, 0xb0],
+      parse: (r) => ({
+        game: hcMap(r[4], 0, 0x64, 0, 100),
+        chat: hcMap(r[5], 0, 0x64, 0, 100),
+      }),
+    },
+    sidetone: {
+      steps: 3,
+      commands: (step) => [[0x00, 0x39, step], novaSave],
+    },
+    inactive: {
+      minutes: [0, 5, 10, 15, 30, 60, 90],
+      commands: (m) => [[0x00, 0xa3, m], novaSave],
+    },
+    eqPresets: {
+      names: Object.keys(eq7Plus),
+      commands: (i) => [
+        [0x00, 0x33, ...eqBytes(0x18, Object.values(eq7Plus)[i]), 0x00],
+        novaSave,
+      ],
+    },
+    equalizer: {
+      bands: 10,
+      min: -12,
+      max: 12,
+      commands: (db) => [[0x00, 0x33, ...eqBytes(0x18, db), 0x00], novaSave],
+    },
+  },
+  {
+    key: "nova3",
+    name: "SteelSeries Arctis Nova 3",
+    vendorId: SS,
+    productIds: [0x12ec],
+    match: { usagePage: 0xffc0, usage: 0x01 },
+    // Wired; every command is feature report 6 (steelseries_arctis_nova_3.hpp).
+    writeFeature: true,
+    sidetone: {
+      steps: 3,
+      commands: (step) => [[0x06, 0x39, step], legacySave],
+    },
+    eqPresets: {
+      names: Object.keys(eqNova3),
+      commands: (i) => [
+        [0x06, 0x33, ...eqBytes(0x14, Object.values(eqNova3)[i])],
+        legacySave,
+      ],
+    },
+    // The source sends a custom curve without the save command.
+    equalizer: {
+      bands: 6,
+      min: -6,
+      max: 6,
+      commands: (db) => [[0x06, 0x33, ...eqBytes(0x14, db)]],
+    },
+    levels: [
+      {
+        id: "micVolume",
+        label: "Microphone volume",
+        max: 10,
+        commands: (v) => [[0x06, 0x37, v], legacySave],
+      },
+      {
+        id: "micLed",
+        label: "Mute light brightness",
+        max: 3,
+        commands: (v) => [[0x06, 0xae, v], legacySave],
+      },
+    ],
+  },
+  {
+    key: "novaProWireless",
+    name: "SteelSeries Arctis Nova Pro Wireless",
+    vendorId: SS,
+    productIds: [0x12e0, 0x12e5],
+    // Base station interface 4; its commands are report 6.
+    match: { reportId: 0x06 },
+    // 06 B0 → byte 6 level 0–8, byte 15: 0x01 off, 0x02 charging by cable.
+    battery: () => ({
+      request: [0x06, 0xb0],
+      parse: (r) =>
+        r[15] === 0x01
+          ? "offline"
+          : {
+              percent: Math.min(100, hcMap(r[6], 0, 8, 0, 100)),
+              charging: r[15] === 0x02,
+            },
+    }),
+    sidetone: {
+      steps: 3,
+      commands: (step) => [[0x06, 0x39, step], legacySave],
+    },
+    inactive: {
+      minutes: [0, 1, 5, 10, 15, 30, 60],
+      commands: (m) => [
+        [0x06, 0xc1, [0, 1, 5, 10, 15, 30, 60].indexOf(m)],
+        legacySave,
+      ],
+    },
+    // HeadsetControl's "off" is the lowest LED strength (1), on is 10.
+    lights: (on) => [[0x06, 0xbf, on ? 10 : 1], legacySave],
+    eqPresets: {
+      names: ["Preset 1", "Preset 2", "Preset 3", "Preset 4"],
+      commands: (i) => [[0x06, 0x2e, i], legacySave],
+    },
+    // Custom curve: select preset 4 (custom), then the bands; no save.
+    equalizer: {
+      bands: 10,
+      min: -10,
+      max: 10,
+      commands: (db) => [
+        [0x06, 0x2e, 4],
+        [0x06, 0x33, ...eqBytes(0x14, db)],
+      ],
+    },
+  },
 ];
 
 export const headsetSpecFor = (d: {
@@ -409,7 +590,10 @@ export type HeadsetSend =
   | { kind: "sidetone"; step: number }
   | { kind: "inactive"; minutes: number }
   | { kind: "lights"; on: boolean }
-  | { kind: "voicePrompts"; on: boolean };
+  | { kind: "voicePrompts"; on: boolean }
+  | { kind: "eqPreset"; index: number }
+  | { kind: "equalizer"; db: number[] }
+  | { kind: "level"; id: string; value: number };
 /** Send a write-only setting, each command once. */
 export function sendHeadset(device: HeadsetHid, setting: HeadsetSend) {
   return withHeadset(device, async (s) => {
@@ -431,10 +615,37 @@ export function sendHeadset(device: HeadsetHid, setting: HeadsetSend) {
     } else if (setting.kind === "lights") {
       if (!spec.lights) throw new Error("No lights on this headset.");
       commands = spec.lights(setting.on);
-    } else {
+    } else if (setting.kind === "voicePrompts") {
       if (!spec.voicePrompts)
         throw new Error("No voice prompts on this headset.");
       commands = spec.voicePrompts(setting.on);
+    } else if (setting.kind === "eqPreset") {
+      if (!spec.eqPresets?.names[setting.index])
+        throw new Error("No such equaliser preset.");
+      commands = spec.eqPresets.commands(setting.index);
+    } else if (setting.kind === "equalizer") {
+      const eq = spec.equalizer;
+      if (!eq) throw new Error("No equaliser on this headset.");
+      if (
+        setting.db.length !== eq.bands ||
+        !setting.db.every(
+          (v) => v >= eq.min && v <= eq.max && Number.isInteger(v * 2),
+        )
+      )
+        throw new Error(
+          `The equaliser takes ${eq.bands} bands, ${eq.min} to ${eq.max} dB in 0.5 dB steps.`,
+        );
+      commands = eq.commands(setting.db);
+    } else {
+      const level = spec.levels?.find((l) => l.id === setting.id);
+      if (!level) throw new Error("This headset has no such setting.");
+      if (
+        !Number.isInteger(setting.value) ||
+        setting.value < 0 ||
+        setting.value > level.max
+      )
+        throw new Error(`${level.label} is 0 to ${level.max}.`);
+      commands = level.commands(setting.value);
     }
     for (const c of commands) await s.write(c, !!spec.writeFeature);
     // Where the headset reports auto-off, the change must show on read back.

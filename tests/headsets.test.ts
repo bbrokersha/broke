@@ -290,3 +290,164 @@ it("Corsair Void: offline, microphone flag stripped from the level, lights", asy
     0xc8, 0x01, 0x00,
   ]);
 });
+
+const novaLike = (pid: number, reply: number[] | null, reportId = 0) =>
+  new Headset(
+    0x1038,
+    pid,
+    [
+      {
+        usagePage: 0xffc0,
+        usage: 1,
+        outputReports: [
+          { reportId, items: [{ reportSize: 8, reportCount: 64 }] },
+        ],
+      },
+    ],
+    (id: number, d: number[]) =>
+      reply && d[0] === 0xb0 ? { id, data: reply } : null,
+  );
+it("Arctis 7+: 0–4 level, offline flag, ChatMix; EQ presets match the source's raw bytes", async () => {
+  const h = novaLike(0x220e, [0xb0, 0x03, 3, 0x01, 80, 20]);
+  expect(await readHeadset(hid(h))).toEqual({
+    battery: { percent: 75, charging: true },
+    chatmix: { game: 80, chat: 20 },
+    inactive: null,
+  });
+  expect(
+    (await readHeadset(hid(novaLike(0x220e, [0xb0, 0x01, 4, 0])))).battery,
+  ).toBe("offline");
+  // Raw bytes from steelseries_arctis_7_plus.hpp setEqualizerPreset.
+  const raw = [
+    [0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18],
+    [0x1f, 0x20, 0x1a, 0x15, 0x15, 0x16, 0x16, 0x16, 0x16, 0x23],
+    [0x1e, 0x1b, 0x15, 0x10, 0x10, 0x13, 0x1b, 0x1e, 0x20, 0x1f],
+    [0x0e, 0x16, 0x11, 0x13, 0x20, 0x24, 0x1f, 0x11, 0x18, 0x11],
+  ];
+  for (const [i, bytes] of raw.entries()) {
+    h.sent = [];
+    await sendHeadset(hid(h), { kind: "eqPreset", index: i });
+    expect(h.sent.map((p) => p.data.slice(0, 13))).toEqual([
+      [0x33, ...bytes, 0, 0],
+      [0x09, ...Array(12).fill(0)],
+    ]);
+  }
+  h.sent = [];
+  await sendHeadset(hid(h), {
+    kind: "equalizer",
+    db: [12, -12, 0.5, 0, 0, 0, 0, 0, 0, 0],
+  });
+  expect(h.sent[0].data.slice(0, 4)).toEqual([0x33, 0x30, 0x00, 0x19]);
+  await expect(
+    sendHeadset(hid(h), { kind: "equalizer", db: Array(10).fill(0.3) }),
+  ).rejects.toThrow("0.5 dB");
+  await expect(
+    sendHeadset(hid(h), { kind: "equalizer", db: [0] }),
+  ).rejects.toThrow("10 bands");
+});
+it("Arctis Nova 3: feature report 6 for every setting; presets match the source; custom curve unsaved", async () => {
+  const feature: { id: number; data: number[] }[] = [];
+  const h = new Headset(
+    0x1038,
+    0x12ec,
+    [
+      {
+        usagePage: 0xffc0,
+        usage: 1,
+        featureReports: [
+          { reportId: 6, items: [{ reportSize: 8, reportCount: 63 }] },
+        ],
+      },
+    ],
+    () => null,
+  );
+  (h as any).sendFeatureReport = async (id: number, data: Uint8Array) =>
+    void feature.push({ id, data: [...data] });
+  expect(await readHeadset(hid(h))).toEqual({
+    battery: null,
+    chatmix: null,
+    inactive: null,
+  });
+  const raw = [
+    [0x14, 0x14, 0x14, 0x14, 0x14, 0x14],
+    [0x1c, 0x19, 0x11, 0x14, 0x14, 0x14],
+    [0x1a, 0x17, 0x0f, 0x12, 0x17, 0x1a],
+    [0x0c, 0x0d, 0x11, 0x18, 0x1c, 0x14],
+  ];
+  for (const [i, bytes] of raw.entries()) {
+    feature.length = 0;
+    await sendHeadset(hid(h), { kind: "eqPreset", index: i });
+    expect(feature.map((f) => [f.id, ...f.data.slice(0, 7)])).toEqual([
+      [6, 0x33, ...bytes],
+      [6, 0x09, 0, 0, 0, 0, 0, 0],
+    ]);
+  }
+  feature.length = 0;
+  await sendHeadset(hid(h), { kind: "equalizer", db: [6, -6, 0, 0, 0, 1] });
+  expect(feature).toHaveLength(1);
+  expect(feature[0].data.slice(0, 7)).toEqual([
+    0x33, 0x20, 0x08, 0x14, 0x14, 0x14, 0x16,
+  ]);
+  feature.length = 0;
+  await sendHeadset(hid(h), { kind: "level", id: "micVolume", value: 10 });
+  await sendHeadset(hid(h), { kind: "level", id: "micLed", value: 2 });
+  expect(feature.map((f) => f.data.slice(0, 2))).toEqual([
+    [0x37, 10],
+    [0x09, 0],
+    [0xae, 2],
+    [0x09, 0],
+  ]);
+  await expect(
+    sendHeadset(hid(h), { kind: "level", id: "micLed", value: 4 }),
+  ).rejects.toThrow("0 to 3");
+  expect(h.sent).toHaveLength(0);
+  expect(feature.every((f) => f.data.length === 63)).toBe(true);
+});
+it("Arctis Nova Pro Wireless: battery 0–8 with status byte 15; auto-off codes; preset by index", async () => {
+  const station = (status: number, level: number) =>
+    new Headset(
+      0x1038,
+      0x12e0,
+      [
+        {
+          usagePage: 0xff00,
+          usage: 1,
+          outputReports: [
+            { reportId: 6, items: [{ reportSize: 8, reportCount: 30 }] },
+          ],
+        },
+      ],
+      (_id: number, d: number[]) => {
+        if (d[0] !== 0xb0) return null;
+        const r = Array(20).fill(0);
+        r[0] = 0xb0;
+        r[5] = level; // hidapi index 6 (report id first)
+        r[14] = status; // hidapi index 15
+        return { id: 6, data: r };
+      },
+    );
+  expect((await readHeadset(hid(station(0x08, 5)))).battery).toEqual({
+    percent: 62,
+    charging: false,
+  });
+  expect((await readHeadset(hid(station(0x02, 8)))).battery).toEqual({
+    percent: 100,
+    charging: true,
+  });
+  expect((await readHeadset(hid(station(0x01, 8)))).battery).toBe("offline");
+  const h = station(0x08, 8);
+  await sendHeadset(hid(h), { kind: "inactive", minutes: 15 });
+  await sendHeadset(hid(h), { kind: "eqPreset", index: 2 });
+  await sendHeadset(hid(h), { kind: "lights", on: false });
+  await sendHeadset(hid(h), { kind: "equalizer", db: Array(10).fill(-10) });
+  expect(h.sent.map((p) => [p.id, ...p.data.slice(0, 3)])).toEqual([
+    [6, 0xc1, 4, 0],
+    [6, 0x09, 0, 0],
+    [6, 0x2e, 2, 0],
+    [6, 0x09, 0, 0],
+    [6, 0xbf, 1, 0],
+    [6, 0x09, 0, 0],
+    [6, 0x2e, 4, 0],
+    [6, 0x33, 0, 0],
+  ]);
+});

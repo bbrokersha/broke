@@ -27,6 +27,11 @@ export function HeadsetSpecConsole({ device }: { device: Device }) {
   const [minutes, setMinutes] = useState(spec.inactive?.minutes[3] ?? 0);
   const [lights, setLights] = useState(1);
   const [voice, setVoice] = useState(1);
+  const [preset, setPreset] = useState(0);
+  const [bands, setBands] = useState<number[]>(() =>
+    Array(spec.equalizer?.bands ?? 0).fill(0),
+  );
+  const [levels, setLevels] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -112,10 +117,11 @@ export function HeadsetSpecConsole({ device }: { device: Device }) {
         </button>
       </header>
       <p className="console-note">
-        Battery{spec.chatmix ? " and ChatMix are" : " is"} read from the
-        headset. The other settings can only be sent: this headset never reports
-        them. Built from HeadsetControl; not yet checked on this physical
-        headset by BROKE.
+        {spec.battery || spec.batteryRead
+          ? `Battery${spec.chatmix ? " and ChatMix are" : " is"} read from the headset. The other settings can only be sent: this headset never reports them.`
+          : "This headset reports nothing back: settings can only be sent."}{" "}
+        Built from HeadsetControl; not yet checked on this physical headset by
+        BROKE.
       </p>
       {spec.battery && (
         <ConsoleModule
@@ -244,6 +250,99 @@ export function HeadsetSpecConsole({ device }: { device: Device }) {
           )}
         </ConsoleModule>
       )}
+      {spec.eqPresets && (
+        <ConsoleModule
+          index={idx()}
+          title="Equaliser preset"
+          part={PART}
+          value="—"
+        >
+          <Segmented
+            label="Equaliser preset"
+            columns={Math.min(spec.eqPresets.names.length, 4)}
+            value={preset}
+            disabled={busy}
+            onChange={setPreset}
+            options={spec.eqPresets.names.map((name, i) => ({
+              value: i,
+              label: name,
+              name: `Equaliser preset ${name}`,
+            }))}
+          />
+          {sendRow("Send preset", () =>
+            send({ kind: "eqPreset", index: preset }, "Equaliser preset"),
+          )}
+        </ConsoleModule>
+      )}
+      {spec.equalizer && (
+        <ConsoleModule
+          index={idx()}
+          title="Custom equaliser"
+          part={PART}
+          value="—"
+        >
+          {bands.map((v, i) => (
+            <label className="via-range" key={i}>
+              Band {i + 1} <b>{v > 0 ? `+${v}` : v} dB</b>
+              <input
+                type="range"
+                className="dpi-slider"
+                min={spec.equalizer!.min}
+                max={spec.equalizer!.max}
+                step={0.5}
+                value={v}
+                disabled={busy}
+                aria-label={`Band ${i + 1}`}
+                onChange={(e) =>
+                  setBands((old) =>
+                    old.map((x, j) => (j === i ? Number(e.target.value) : x)),
+                  )
+                }
+              />
+            </label>
+          ))}
+          {sendRow("Send equaliser", () =>
+            send({ kind: "equalizer", db: bands }, "Equaliser"),
+          )}
+        </ConsoleModule>
+      )}
+      {spec.levels?.map((l) => (
+        <ConsoleModule
+          key={l.id}
+          index={idx()}
+          title={l.label}
+          part={PART}
+          value="—"
+        >
+          <label className="via-range">
+            Level{" "}
+            <b>
+              {levels[l.id] ?? 0} / {l.max}
+            </b>
+            <input
+              type="range"
+              className="dpi-slider"
+              min={0}
+              max={l.max}
+              value={levels[l.id] ?? 0}
+              disabled={busy}
+              aria-label={l.label}
+              onChange={(e) =>
+                setLevels((old) => ({
+                  ...old,
+                  [l.id]: Number(e.target.value),
+                }))
+              }
+            />
+          </label>
+          {sendRow(`Send ${l.label.toLowerCase()}`, () =>
+            send(
+              { kind: "level", id: l.id, value: levels[l.id] ?? 0 },
+              l.label,
+            ),
+          )}
+        </ConsoleModule>
+      ))}
       <div
         className="console-status"
         data-state={error ? "error" : done ? "ok" : undefined}
