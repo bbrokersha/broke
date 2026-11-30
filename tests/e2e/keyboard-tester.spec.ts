@@ -1,8 +1,10 @@
 import { test, expect } from "@playwright/test";
+import { needsGpu } from "./open-device";
 
 test("key tester lights the plan, keeps Esc on the page and presses the 3D key", async ({
   page,
 }) => {
+  test.skip(!!process.env.CI, needsGpu);
   test.setTimeout(120000 * (process.env.CI ? 3 : 1));
   // Still model: any pixel change can only come from the pressed key.
   await page.emulateMedia({ reducedMotion: "reduce" });

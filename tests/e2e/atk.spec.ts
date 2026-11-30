@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { connectButton } from "./open-device";
+import { connectButton, noWebGlOnCI } from "./open-device";
+
+test.beforeEach(({ page }) => noWebGlOnCI(page));
 
 /** An ATK mouse with the memory layout of madr/libatk (MAD R ids). */
 async function fakeAtk(page: Page, productId = 0x103f) {

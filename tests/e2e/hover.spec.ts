@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { holdStage } from "./open-device";
+import { holdStage, needsGpu } from "./open-device";
+
+test.skip(!!process.env.CI, needsGpu);
 
 test("the home stage switches devices from the name list and reacts to the cursor", async ({
   page,

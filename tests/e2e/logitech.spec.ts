@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { connectButton } from "./open-device";
+import { connectButton, noWebGlOnCI } from "./open-device";
+
+test.beforeEach(({ page }) => noWebGlOnCI(page));
 
 test("a Logitech receiver: the mouse behind it is found, read and its DPI changed with readback", async ({
   page,

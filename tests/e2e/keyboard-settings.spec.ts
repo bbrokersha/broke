@@ -1,4 +1,7 @@
+import { noWebGlOnCI } from "./open-device";
 import { test, expect } from "@playwright/test";
+
+test.beforeEach(({ page }) => noWebGlOnCI(page));
 async function installDevice(
   page: import("@playwright/test").Page,
   supported = true,

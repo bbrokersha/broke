@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { connectButton } from "./open-device";
+import { connectButton, noWebGlOnCI } from "./open-device";
+
+test.beforeEach(({ page }) => noWebGlOnCI(page));
 
 test("a Razer mouse is recognised, read and its DPI changed with readback", async ({
   page,

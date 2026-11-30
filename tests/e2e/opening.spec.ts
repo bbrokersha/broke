@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { connectButton, openDevice, holdStage } from "./open-device";
+import { connectButton, openDevice, holdStage, needsGpu } from "./open-device";
+
+test.skip(!!process.env.CI, needsGpu);
 test("opening reveals compressed model smoothly; wheel and +/- cannot zoom", async ({
   page,
 }) => {

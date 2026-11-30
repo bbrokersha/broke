@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { connectButton } from "./open-device";
+import { connectButton, noWebGlOnCI } from "./open-device";
+
+test.beforeEach(({ page }) => noWebGlOnCI(page));
 
 const ID = 0x1234 * 0x10000 + 0x0001;
 test("any VIA keyboard: layout from its definition, a key and a lighting value applied with readback", async ({

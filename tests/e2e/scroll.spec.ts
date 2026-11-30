@@ -1,5 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { openDevice, holdStage } from "./open-device";
+import { openDevice, holdStage, needsGpu } from "./open-device";
+
+test.skip(!!process.env.CI, needsGpu);
 test("models stay attached to document slots during scrolling", async ({
   page,
 }) => {

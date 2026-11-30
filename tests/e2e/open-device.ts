@@ -35,3 +35,26 @@ export const holdStage = (page: Page) =>
       1000,
     );
   });
+
+/**
+ * GitHub runners have no GPU; software WebGL there starves the page and
+ * makes protocol tests time out. Tests that check device protocols, not
+ * 3D, keep the models as illustrations on CI. Locally nothing changes.
+ */
+export const noWebGlOnCI = (page: Page) =>
+  process.env.CI
+    ? page.addInitScript(() => {
+        const original = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (
+          this: HTMLCanvasElement,
+          type: string,
+          ...rest: unknown[]
+        ) {
+          return /webgl/.test(type)
+            ? null
+            : (original as any).call(this, type, ...rest);
+        } as typeof original;
+      })
+    : Promise.resolve();
+/** 3D animation tests need a GPU: they run locally, not on CI. */
+export const needsGpu = "needs a GPU: 3D is checked in local runs";

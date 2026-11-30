@@ -1,5 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
-import { connectButton } from "./open-device";
+import { connectButton, noWebGlOnCI } from "./open-device";
+
+test.beforeEach(({ page }) => noWebGlOnCI(page));
 
 type Fake = {
   productName: string;

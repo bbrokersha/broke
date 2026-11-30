@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
-import { connectButton, openDevice } from "./open-device";
+import { connectButton, openDevice, needsGpu } from "./open-device";
 test("home: one connect button, device pages, keyboard access and responsive layout", async ({
   page,
 }) => {
+  test.skip(!!process.env.CI, needsGpu);
   // Three device pages with software WebGL; slow when the machine is busy.
   test.setTimeout(150000 * (process.env.CI ? 3 : 1));
   const errors: string[] = [];
