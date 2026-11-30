@@ -7,6 +7,7 @@ import { razerInterface } from "./hardware/razer";
 import { headsetSpecFor } from "./hardware/headsets";
 import { steelMouseSpecFor } from "./hardware/steelseriesMice";
 import { asusModelFor } from "./hardware/asus";
+import { sinoProductFor } from "./hardware/sinowealth";
 import { k3Variant, type HidReport } from "./hardware/keychron";
 import type { Device, Integration, Snapshot, Category } from "@/types/device";
 
@@ -57,6 +58,8 @@ export const chooserFilters: {
     { vendorId: 0x03f0 }, // HP / HyperX headsets
     { vendorId: 0x1b1c }, // Corsair
     { vendorId: 0x0b05 }, // ASUS ROG / TUF mice
+    { vendorId: 0x258a }, // SinoWealth (Glorious, Machenike, Marvo…)
+    { vendorId: 0x3794 }, // Glorious (Model O Eternal)
     { usagePage: 0x01, usage: 0x02 }, // any mouse
     { usagePage: 0x01, usage: 0x06 }, // any keyboard
   ],
@@ -163,6 +166,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
         : isMayaX(device) ||
             steelMouseSpecFor(device) ||
             asusModelFor(device) ||
+            sinoProductFor(device) ||
             isAtkMouse(device) ||
             isAtkNewMouse(device) ||
             usages.includes(2)

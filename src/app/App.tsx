@@ -15,6 +15,8 @@ import { SteelMouseConsole } from "@/components/controls/SteelMouseConsole";
 import { steelMouseSpecFor } from "@/services/hardware/steelseriesMice";
 import { AsusConsole } from "@/components/controls/AsusConsole";
 import { asusModelFor } from "@/services/hardware/asus";
+import { SinoConsole } from "@/components/controls/SinoConsole";
+import { sinoProductFor } from "@/services/hardware/sinowealth";
 import { headsetSpecFor } from "@/services/hardware/headsets";
 import { FnGuide } from "@/components/controls/FnGuide";
 import { k3Variant } from "@/services/hardware/keychron";
@@ -231,6 +233,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && asusModelFor(selected) && (
             <AsusConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && sinoProductFor(selected) && (
+            <SinoConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" && selected && isAtkMouse(selected) && (
             <AtkConsole key={selected.id} device={selected} />
           )}
@@ -245,6 +250,7 @@ function DeviceSelection({
                 selected.razer ||
                 steelMouseSpecFor(selected) ||
                 asusModelFor(selected) ||
+                sinoProductFor(selected) ||
                 isAtkMouse(selected) ||
                 isAtkNewMouse(selected))
             ) && <MouseSettings />}
