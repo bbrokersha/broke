@@ -1,4 +1,10 @@
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 
 /** Tell the opened model which part the panel is working on (null: none). */
 export function focusPart(node: string | null) {
@@ -194,5 +200,61 @@ export function ApplyRow({
         {label}
       </button>
     </div>
+  );
+}
+
+/** One setting chosen from a short list: segments plus Apply. */
+export function Choice({
+  index,
+  title,
+  part,
+  current,
+  options,
+  show,
+  label,
+  busy,
+  onApply,
+}: {
+  index: number;
+  title: string;
+  part: string;
+  current: number;
+  options: number[];
+  show: (v: number) => string;
+  label: string;
+  busy: boolean;
+  onApply: (v: number) => void;
+}) {
+  const [picked, setPicked] = useState(current);
+  useEffect(() => setPicked(current), [current]);
+  return (
+    <ConsoleModule
+      index={String(index).padStart(2, "0")}
+      title={title}
+      part={part}
+      value={show(current)}
+    >
+      <Segmented
+        label={title}
+        columns={Math.min(options.length, 4)}
+        value={picked}
+        disabled={busy}
+        onChange={setPicked}
+        options={options.map((v) => ({
+          value: v,
+          label: show(v),
+          name: `${title} ${show(v)}`,
+          live: v === current,
+        }))}
+      />
+      <ApplyRow
+        from={show(current)}
+        to={show(picked)}
+        label={label}
+        changed={picked !== current}
+        busy={busy}
+        onApply={() => onApply(picked)}
+      />
+    </ConsoleModule>
   );
 }

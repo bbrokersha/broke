@@ -3,6 +3,7 @@ import { isArctisNova5 } from "./hardware/arctis";
 import { isAtkMouse } from "./hardware/atk";
 import { isAtkNk } from "./hardware/atkNk";
 import { xviModelFor } from "./hardware/xvi";
+import { rapooModelFor } from "./hardware/rapoo";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
 import { razerInterface } from "./hardware/razer";
@@ -54,6 +55,7 @@ export const chooserFilters: {
     { vendorId: 0x37b0 }, // LAMZU
     { vendorId: 0x36a7 }, // WLmouse
     { vendorId: 0x3770 }, // Hitscan
+    { vendorId: 0x24ae }, // Rapoo
     { vendorId: 0x3434 }, // Keychron (VIA)
     { vendorId: 0x1038 }, // SteelSeries
     { vendorId: 0x373b }, // ATK / VXE
@@ -175,6 +177,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isAtkMouse(device) ||
             isAtkNk(device) ||
             xviModelFor(device) ||
+            rapooModelFor(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

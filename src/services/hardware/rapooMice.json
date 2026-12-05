@@ -1,0 +1,712 @@
+{
+  "24ae:464a": {
+    "name": "VT0 MAX MASTER",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:144a": {
+    "name": "VT0 MAX MASTER",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4620": {
+    "name": "VT0 MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1420": {
+    "name": "VT0 MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4610": {
+    "name": "VT0",
+    "link": "wired",
+    "family": "standard"
+  },
+  "24ae:1410": {
+    "name": "VT0",
+    "link": "receiver",
+    "family": "standard"
+  },
+  "24ae:46a1": {
+    "name": "VT0 Air MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:14a1": {
+    "name": "VT0 Air MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4644": {
+    "name": "VT1 MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1444": {
+    "name": "VT1 MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4615": {
+    "name": "VT1",
+    "link": "wired",
+    "family": "standard"
+  },
+  "24ae:1415": {
+    "name": "VT1",
+    "link": "receiver",
+    "family": "standard"
+  },
+  "24ae:4b0a": {
+    "name": "VT1S MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b0a": {
+    "name": "VT1S MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:466a": {
+    "name": "VT1S V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:146a": {
+    "name": "VT1S V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4675": {
+    "name": "VT2 MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1475": {
+    "name": "VT2 MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b09": {
+    "name": "VT2 MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b09": {
+    "name": "VT2 MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4623": {
+    "name": "VT2 MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1423": {
+    "name": "VT2 MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4668": {
+    "name": "VT2 V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1468": {
+    "name": "VT2 V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4622": {
+    "name": "VT2",
+    "link": "wired",
+    "family": "standard"
+  },
+  "24ae:1422": {
+    "name": "VT2",
+    "link": "receiver",
+    "family": "standard"
+  },
+  "24ae:4b12": {
+    "name": "VT2 Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b12": {
+    "name": "VT2 Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:46a4": {
+    "name": "VT2K MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:14a4": {
+    "name": "VT2K MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4676": {
+    "name": "VT2S MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1476": {
+    "name": "VT2S MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b04": {
+    "name": "VT2S MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b04": {
+    "name": "VT2S MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:465d": {
+    "name": "VT2S V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:145d": {
+    "name": "VT2S V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4b13": {
+    "name": "VT2S Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b13": {
+    "name": "VT2S Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:466d": {
+    "name": "VT3 MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:146d": {
+    "name": "VT3 MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b06": {
+    "name": "VT3 MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b06": {
+    "name": "VT3 MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4617": {
+    "name": "VT3 MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1417": {
+    "name": "VT3 MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:46a5": {
+    "name": "VT3 PRO V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:14a5": {
+    "name": "VT3 PRO V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4662": {
+    "name": "VT3 V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1462": {
+    "name": "VT3 V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4612": {
+    "name": "VT3",
+    "link": "wired",
+    "family": "standard"
+  },
+  "24ae:1412": {
+    "name": "VT3",
+    "link": "receiver",
+    "family": "standard"
+  },
+  "24ae:4b0c": {
+    "name": "VT3 Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b0c": {
+    "name": "VT3 Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:466e": {
+    "name": "VT3S MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:146e": {
+    "name": "VT3S MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:464b": {
+    "name": "VT3S MAX MASTER",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:144b": {
+    "name": "VT3S MAX MASTER",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b07": {
+    "name": "VT3S MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b07": {
+    "name": "VT3S MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4621": {
+    "name": "VT3S MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1421": {
+    "name": "VT3S MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:46a6": {
+    "name": "VT3S PRO V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:14a6": {
+    "name": "VT3S PRO V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4664": {
+    "name": "VT3S V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1464": {
+    "name": "VT3S V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4611": {
+    "name": "VT3S",
+    "link": "wired",
+    "family": "standard"
+  },
+  "24ae:1411": {
+    "name": "VT3S",
+    "link": "receiver",
+    "family": "standard"
+  },
+  "24ae:4b0d": {
+    "name": "VT3S Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b0d": {
+    "name": "VT3S Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:46a2": {
+    "name": "VT3S Air Max",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:14a2": {
+    "name": "VT3S Air Max",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4677": {
+    "name": "VT4 MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1477": {
+    "name": "VT4 MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b03": {
+    "name": "VT4 MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b03": {
+    "name": "VT4 MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:465b": {
+    "name": "VT4 V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:145b": {
+    "name": "VT4 V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4b14": {
+    "name": "VT4 Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b14": {
+    "name": "VT4 Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4652": {
+    "name": "VT6 MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1452": {
+    "name": "VT6 MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4651": {
+    "name": "VT6",
+    "link": "wired",
+    "family": "standard"
+  },
+  "24ae:1451": {
+    "name": "VT6",
+    "link": "receiver",
+    "family": "standard"
+  },
+  "24ae:4670": {
+    "name": "VT7 MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1470": {
+    "name": "VT7 MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b05": {
+    "name": "VT7 MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b05": {
+    "name": "VT7 MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4616": {
+    "name": "VT7 MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1416": {
+    "name": "VT7 MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:46a7": {
+    "name": "VT7 PRO V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:14a7": {
+    "name": "VT7 PRO V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4660": {
+    "name": "VT7 V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1460": {
+    "name": "VT7 V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4613": {
+    "name": "VT7",
+    "link": "wired",
+    "family": "standard"
+  },
+  "24ae:1413": {
+    "name": "VT7",
+    "link": "receiver",
+    "family": "standard"
+  },
+  "24ae:4b0e": {
+    "name": "VT7 Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b0e": {
+    "name": "VT7 Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4671": {
+    "name": "VT7S MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1471": {
+    "name": "VT7S MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b02": {
+    "name": "VT7S MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b02": {
+    "name": "VT7S MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:46a8": {
+    "name": "VT7S PRO V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:14a8": {
+    "name": "VT7S PRO V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4659": {
+    "name": "VT7S V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1459": {
+    "name": "VT7S V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4b0f": {
+    "name": "VT7S Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b0f": {
+    "name": "VT7S Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4678": {
+    "name": "VT8 MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1478": {
+    "name": "VT8 MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b0b": {
+    "name": "VT8 MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b0b": {
+    "name": "VT8 MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:466c": {
+    "name": "VT8 V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:146c": {
+    "name": "VT8 V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4b15": {
+    "name": "VT8 Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b15": {
+    "name": "VT8 Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4673": {
+    "name": "VT9 MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1473": {
+    "name": "VT9 MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b08": {
+    "name": "VT9 MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b08": {
+    "name": "VT9 MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4618": {
+    "name": "VT9 MAX",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1418": {
+    "name": "VT9 MAX",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:46a9": {
+    "name": "VT9 PRO V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:14a9": {
+    "name": "VT9 PRO V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4666": {
+    "name": "VT9 V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1466": {
+    "name": "VT9 V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4614": {
+    "name": "VT9",
+    "link": "wired",
+    "family": "standard"
+  },
+  "24ae:1414": {
+    "name": "VT9",
+    "link": "receiver",
+    "family": "standard"
+  },
+  "24ae:4b10": {
+    "name": "VT9 Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b10": {
+    "name": "VT9 Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4674": {
+    "name": "VT9S MAX MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1474": {
+    "name": "VT9S MAX MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b01": {
+    "name": "VT9S MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b01": {
+    "name": "VT9S MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:46aa": {
+    "name": "VT9S PRO V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:14aa": {
+    "name": "VT9S PRO V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4653": {
+    "name": "VT9S V2",
+    "link": "wired",
+    "family": "ultra"
+  },
+  "24ae:1453": {
+    "name": "VT9S V2",
+    "link": "receiver",
+    "family": "ultra"
+  },
+  "24ae:4b11": {
+    "name": "VT9S Air MAX V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b11": {
+    "name": "VT9S Air MAX V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b20": {
+    "name": "VT2 RT V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b20": {
+    "name": "VT2 RT V2",
+    "link": "receiver",
+    "family": "v2"
+  },
+  "24ae:4b21": {
+    "name": "VT2 RT MASTER V2",
+    "link": "wired",
+    "family": "v2"
+  },
+  "24ae:1b21": {
+    "name": "VT2 RT MASTER V2",
+    "link": "receiver",
+    "family": "v2"
+  }
+}

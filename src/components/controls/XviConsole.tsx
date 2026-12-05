@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ApplyRow, ConsoleModule, Segmented } from "./console";
+import { ApplyRow, Choice, ConsoleModule, Segmented } from "./console";
 import { findGrantedHid } from "@/services/browser";
 import type { BatteryHid } from "@/services/hardware/maya";
 import {
@@ -19,62 +19,6 @@ import type { Device } from "@/types/device";
 const SENSOR = "B02_GROUP_Sensor";
 const BATTERY = "B02_GROUP_Battery";
 const onOff = (v: number) => (v ? "On" : "Off");
-
-/** One setting chosen from a short list: segments plus Apply. */
-function Choice({
-  index,
-  title,
-  part,
-  current,
-  options,
-  show,
-  label,
-  busy,
-  onApply,
-}: {
-  index: number;
-  title: string;
-  part: string;
-  current: number;
-  options: number[];
-  show: (v: number) => string;
-  label: string;
-  busy: boolean;
-  onApply: (v: number) => void;
-}) {
-  const [picked, setPicked] = useState(current);
-  useEffect(() => setPicked(current), [current]);
-  return (
-    <ConsoleModule
-      index={String(index).padStart(2, "0")}
-      title={title}
-      part={part}
-      value={show(current)}
-    >
-      <Segmented
-        label={title}
-        columns={Math.min(options.length, 4)}
-        value={picked}
-        disabled={busy}
-        onChange={setPicked}
-        options={options.map((v) => ({
-          value: v,
-          label: show(v),
-          name: `${title} ${show(v)}`,
-          live: v === current,
-        }))}
-      />
-      <ApplyRow
-        from={show(current)}
-        to={show(picked)}
-        label={label}
-        changed={picked !== current}
-        busy={busy}
-        onApply={() => onApply(picked)}
-      />
-    </ConsoleModule>
-  );
-}
 
 /**
  * WLmouse, LAMZU and Hitscan mice (xvi.ts). Each change is one command

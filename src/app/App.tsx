@@ -4,6 +4,8 @@ import { AtkConsole } from "@/components/controls/AtkConsole";
 import { AtkNkConsole } from "@/components/controls/AtkNkConsole";
 import { XviConsole } from "@/components/controls/XviConsole";
 import { xviModelFor } from "@/services/hardware/xvi";
+import { RapooConsole } from "@/components/controls/RapooConsole";
+import { rapooModelFor } from "@/services/hardware/rapoo";
 import { isAtkMouse } from "@/services/hardware/atk";
 import { isAtkNk } from "@/services/hardware/atkNk";
 import { isArctisNova5 } from "@/services/hardware/arctis";
@@ -207,7 +209,8 @@ function DeviceSelection({
                 (kind === "headphones" && isArctisNova5(selected)) ||
                 (kind === "mouse" && isAtkMouse(selected)) ||
                 (kind === "mouse" && isAtkNk(selected)) ||
-                (kind === "mouse" && xviModelFor(selected))
+                (kind === "mouse" && xviModelFor(selected)) ||
+                (kind === "mouse" && rapooModelFor(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -251,6 +254,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && xviModelFor(selected) && (
             <XviConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && rapooModelFor(selected) && (
+            <RapooConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -262,7 +268,8 @@ function DeviceSelection({
                 sinoProductFor(selected) ||
                 isAtkMouse(selected) ||
                 isAtkNk(selected) ||
-                xviModelFor(selected))
+                xviModelFor(selected) ||
+                rapooModelFor(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

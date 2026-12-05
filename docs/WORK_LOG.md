@@ -693,3 +693,13 @@
 - Не проверено физически. Команды и результаты — ниже.
 
 Результаты: `npm run check` — 179 unit-тестов пройдено; `prettier --check` чисто; e2e без WebGL: 34 пройдено, 6 3D-тестов пропущено (3D локально не проверялось, 3D-код не менялся).
+
+## 2026-12-06 / мыши Rapoo VT
+
+Запрос тот же («продовжуй додавати інші бренди мишок…»).
+
+- Файлы: `src/services/hardware/rapoo.ts`, `rapooMice.json`, `src/components/controls/RapooConsole.tsx`, `console.tsx` (общий `Choice`, раньше в XviConsole), `App.tsx`, `services/browser.ts`, `tests/rapoo.test.ts`, `tests/e2e/rapoo.spec.ts`.
+- Report ID в ответе feature report отрезается, если браузер ставит его первым (источник на устройстве не проверен).
+- Не проверено физически — только эмулируемая мышь.
+
+Результаты: `npm run check` — 183 unit-теста пройдено; prettier чисто; e2e без WebGL: 35 пройдено, 6 3D пропущено.
