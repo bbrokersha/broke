@@ -117,7 +117,7 @@ const model = (vendorId: number, productId: number) =>
   xviModelFor({ vendorId, productId });
 
 it("knows WLmouse, LAMZU and Hitscan ids and leaves MAYA X to its driver", () => {
-  expect(Object.keys(catalog)).toHaveLength(79);
+  expect(Object.keys(catalog)).toHaveLength(81);
   expect(xviName(model(0x36a7, 0xa864)!)).toBe("WLmouse HUAN");
   expect(xviName(model(0x36a7, 0xa882)!)).toBe("WLmouse receiver");
   expect(model(0x37b0, 0x0011)?.brand).toBe("LAMZU");
@@ -206,6 +206,14 @@ it("sends LAMZU and Hitscan only what their sources document", async () => {
       "does not support",
     );
   expect([...lamzu.writes, ...hitscan.writes]).toEqual([]);
+});
+
+it("writes RAWM lift-off without a mode byte and offers no debounce", async () => {
+  const m = new XviMouse(0x373e, 0x0099);
+  const s = await readXvi(hid(m), 0);
+  expect(s).toMatchObject({ debounce: null, motionSync: true, active: 2 });
+  await applyXvi(hid(m), { kind: "lod", value: 2 }, 0);
+  expect(m.writes).toEqual([[1, 0x08, 2, 2, 2]]);
 });
 
 it("does not write LOD over an unknown mode", async () => {

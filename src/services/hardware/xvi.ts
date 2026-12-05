@@ -4,7 +4,7 @@ import catalog from "./xviMice.json";
 
 /**
  * Mice of the 64-byte feature-report platform shared by several web
- * configurators: WLmouse, LAMZU Aurora and Hitscan Control.
+ * configurators: WLmouse, LAMZU Aurora, Hitscan Control and RAWM HUB.
  *
  * Sources, read 2026-12-06: OpenATK (github.com/SunnybeeXD/OpenATK, f39989b,
  * MIT) — notes on the three vendor bundles and its own WLmouse driver — and
@@ -22,7 +22,7 @@ import catalog from "./xviMice.json";
  * commands are never sent.
  */
 export type XviModel = {
-  brand: "WLmouse" | "LAMZU" | "Hitscan";
+  brand: "WLmouse" | "LAMZU" | "Hitscan" | "RAWM";
   models: string[];
   link: "wired" | "receiver";
   rates: number[];
@@ -57,6 +57,16 @@ const FEATURES: Record<XviModel["brand"], Feature[]> = {
   // Hitscan's page uses opcode 0x82 for the stage count, its battery layout
   // is unclear and its debounce has two forms: none of these are sent.
   Hitscan: ["motionSync", "angleSnap", "ripple", "sleep"],
+  // RAWM HUB notes (docs/rawm-protocol.md) list no debounce command.
+  RAWM: [
+    "battery",
+    "active",
+    "lod",
+    "motionSync",
+    "angleSnap",
+    "ripple",
+    "sleep",
+  ],
 };
 type Ids = { vendorId: number | null; productId: number | null };
 const hex = (n: number) => n.toString(16).padStart(4, "0");
@@ -286,7 +296,11 @@ function check(change: XviChange, s: XviState) {
   if (s[change.kind] === null)
     refuse("The mouse does not support this setting.");
   // The two modes the WLmouse hub writes back with the distance.
-  if (change.kind === "lod" && ![3, 11].includes(s.lod!.mode))
+  if (
+    change.kind === "lod" &&
+    s.model.brand === "WLmouse" &&
+    ![3, 11].includes(s.lod!.mode)
+  )
     refuse("The mouse reported a lift-off mode BROKE does not recognise.");
   if (change.kind === "lod" && !s.model.lod.includes(change.value))
     refuse("That lift-off distance is not offered for this mouse.");
@@ -329,9 +343,12 @@ export const applyXvi = (
           stages.length,
           ...stages.flatMap((s) => [s.x >> 8, s.x & 255, s.y >> 8, s.y & 255]),
         ]);
-      } else if (change.kind === "lod")
-        await send(1, 0x08, 3, [p, lodByte(change.value), before.lod!.mode]);
-      else if (change.kind === "debounce")
+      } else if (change.kind === "lod") {
+        // Only the WLmouse hub writes its mode byte back with the distance.
+        if (model.brand === "WLmouse")
+          await send(1, 0x08, 3, [p, lodByte(change.value), before.lod!.mode]);
+        else await send(1, 0x08, 2, [p, lodByte(change.value)]);
+      } else if (change.kind === "debounce")
         await send(0, 0x08, 2, [p, change.value]);
       else if (change.kind === "sleep")
         await send(0, 0x07, 3, [p, change.value >> 8, change.value & 255]);

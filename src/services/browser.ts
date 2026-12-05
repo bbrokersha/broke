@@ -52,7 +52,7 @@ export const chooserFilters: {
   exclusionFilters: HidFilter[];
 } = {
   filters: [
-    { vendorId: 0x373e }, // LAMZU
+    { vendorId: 0x373e }, // LAMZU, RAWM
     { vendorId: 0x37b0 }, // LAMZU
     { vendorId: 0x36a7 }, // WLmouse
     { vendorId: 0x3770 }, // Hitscan

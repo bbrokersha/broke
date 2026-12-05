@@ -720,5 +720,23 @@
     "maxDpi": 30000,
     "lod": [],
     "stages": 4
+  },
+  "373e:0098": {
+    "brand": "RAWM",
+    "models": ["Leviathan V4 GT"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 45000,
+    "lod": [0.7, 1, 2],
+    "stages": 6
+  },
+  "373e:0099": {
+    "brand": "RAWM",
+    "models": ["Leviathan V4 GT"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 45000,
+    "lod": [0.7, 1, 2],
+    "stages": 6
   }
 }
