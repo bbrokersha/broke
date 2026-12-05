@@ -716,6 +716,6 @@
 
 ## 2026-12-06 / мыши G-Wolves
 
-Тот же запрос. Файлы: `gwolves.ts`, `GWolvesConsole.tsx`, `App.tsx`, `services/browser.ts`, `tests/gwolves.test.ts` (4, эмулируемая мышь). Браузерного e2e для этой семьи нет. Не проверено физически.
+Тот же запрос. Файлы: `gwolves.ts`, `GWolvesConsole.tsx`, `App.tsx`, `services/browser.ts`, `tests/gwolves.test.ts` (4, эмулируемая мышь). Браузерный e2e: `tests/e2e/gwolves.spec.ts`. Не проверено физически.
 
 Результаты: 192 unit-теста пройдено; e2e без WebGL: 36 пройдено, 6 3D пропущено.
