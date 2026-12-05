@@ -8,6 +8,8 @@ import { RapooConsole } from "@/components/controls/RapooConsole";
 import { rapooModelFor } from "@/services/hardware/rapoo";
 import { FinalmouseConsole } from "@/components/controls/FinalmouseConsole";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
+import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
+import { isGWolves } from "@/services/hardware/gwolves";
 import { isAtkMouse } from "@/services/hardware/atk";
 import { isAtkNk } from "@/services/hardware/atkNk";
 import { isArctisNova5 } from "@/services/hardware/arctis";
@@ -213,7 +215,8 @@ function DeviceSelection({
                 (kind === "mouse" && isAtkNk(selected)) ||
                 (kind === "mouse" && xviModelFor(selected)) ||
                 (kind === "mouse" && rapooModelFor(selected)) ||
-                (kind === "mouse" && finalmouseModelFor(selected))
+                (kind === "mouse" && finalmouseModelFor(selected)) ||
+                (kind === "mouse" && isGWolves(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -257,6 +260,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && xviModelFor(selected) && (
             <XviConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isGWolves(selected) && (
+            <GWolvesConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" && selected && finalmouseModelFor(selected) && (
             <FinalmouseConsole key={selected.id} device={selected} />
           )}
@@ -276,7 +282,8 @@ function DeviceSelection({
                 isAtkNk(selected) ||
                 xviModelFor(selected) ||
                 rapooModelFor(selected) ||
-                finalmouseModelFor(selected))
+                finalmouseModelFor(selected) ||
+                isGWolves(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

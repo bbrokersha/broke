@@ -5,6 +5,7 @@ import { isAtkNk } from "./hardware/atkNk";
 import { xviModelFor } from "./hardware/xvi";
 import { rapooModelFor } from "./hardware/rapoo";
 import { finalmouseModelFor } from "./hardware/finalmouse";
+import { isGWolves } from "./hardware/gwolves";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
 import { razerInterface } from "./hardware/razer";
@@ -58,6 +59,7 @@ export const chooserFilters: {
     { vendorId: 0x3770 }, // Hitscan
     { vendorId: 0x24ae }, // Rapoo
     { vendorId: 0x361d }, // Finalmouse
+    { vendorId: 0x33e4 }, // G-Wolves
     { vendorId: 0x3434 }, // Keychron (VIA)
     { vendorId: 0x1038 }, // SteelSeries
     { vendorId: 0x373b }, // ATK / VXE
@@ -181,6 +183,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             xviModelFor(device) ||
             rapooModelFor(device) ||
             finalmouseModelFor(device) ||
+            isGWolves(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

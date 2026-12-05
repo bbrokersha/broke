@@ -713,3 +713,9 @@
 ## 2026-12-06 / RAWM Leviathan V4 GT
 
 Тот же 64-байтный протокол: две записи в `xviMice.json`, бренд RAWM в `xvi.ts`, тест на эмуляторе в `tests/xvi.test.ts`. Не проверено физически.
+
+## 2026-12-06 / мыши G-Wolves
+
+Тот же запрос. Файлы: `gwolves.ts`, `GWolvesConsole.tsx`, `App.tsx`, `services/browser.ts`, `tests/gwolves.test.ts` (4, эмулируемая мышь). Браузерного e2e для этой семьи нет. Не проверено физически.
+
+Результаты: 192 unit-теста пройдено; e2e без WebGL: 36 пройдено, 6 3D пропущено.
