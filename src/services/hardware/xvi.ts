@@ -1,0 +1,345 @@
+import type { BrowserHidDevice } from "../browser";
+import type { BatteryHid } from "./maya";
+import catalog from "./xviMice.json";
+
+/**
+ * Mice of the 64-byte feature-report platform shared by several web
+ * configurators: WLmouse, LAMZU Aurora and Hitscan Control.
+ *
+ * Sources, read 2026-12-06: OpenATK (github.com/SunnybeeXD/OpenATK, f39989b,
+ * MIT) — notes on the three vendor bundles and its own WLmouse driver — and
+ * BROKE's MAYA X driver, which speaks the same frames and was checked on a
+ * physical MAYA X (maya.ts keeps that mouse). The models here were NOT
+ * checked on a physical mouse by BROKE.
+ *
+ * Feature report 0, 64 bytes: [_, _, target 2 = mouse, length, category,
+ * opcode, payload…]; a get opcode is the set opcode | 0x80. Reply:
+ * [status 0xA1, _, _, length, category, opcode, payload…], sometimes with a
+ * leading zero. 0xA0 = nothing from the mouse yet, 0xA2 = not supported.
+ *
+ * Each brand is sent only what its own source documents (FEATURES below).
+ * Profile names, buttons, macros, lighting, factory reset and bootloader
+ * commands are never sent.
+ */
+export type XviModel = {
+  brand: "WLmouse" | "LAMZU" | "Hitscan";
+  models: string[];
+  link: "wired" | "receiver";
+  rates: number[];
+  maxDpi: number;
+  lod: number[];
+  stages: number;
+};
+const mice = catalog as unknown as Record<string, XviModel>;
+type Feature =
+  | "battery"
+  | "active"
+  | "lod"
+  | "motionSync"
+  | "angleSnap"
+  | "ripple"
+  | "debounce"
+  | "sleep";
+const FEATURES: Record<XviModel["brand"], Feature[]> = {
+  WLmouse: [
+    "battery",
+    "active",
+    "lod",
+    "motionSync",
+    "angleSnap",
+    "ripple",
+    "debounce",
+    "sleep",
+  ],
+  // The LAMZU notes did not decode the opcode table: only what BROKE checked
+  // on a physical MAYA X (same configurator) is sent.
+  LAMZU: ["battery", "active"],
+  // Hitscan's page uses opcode 0x82 for the stage count, its battery layout
+  // is unclear and its debounce has two forms: none of these are sent.
+  Hitscan: ["motionSync", "angleSnap", "ripple", "sleep"],
+};
+type Ids = { vendorId: number | null; productId: number | null };
+const hex = (n: number) => n.toString(16).padStart(4, "0");
+export const xviModelFor = (d: Ids): XviModel | null =>
+  d.vendorId === null || d.productId === null
+    ? null
+    : (mice[`${hex(d.vendorId)}:${hex(d.productId)}`] ?? null);
+/** A shared receiver does not say which mouse it has. */
+export const xviName = (m: XviModel) =>
+  m.models.length === 1
+    ? `${m.brand} ${m.models[0]}${m.link === "receiver" ? " receiver" : ""}`
+    : `${m.brand} receiver`;
+/** The command interface: a 64-byte feature report 0. */
+export const xviInterface = (d: BrowserHidDevice) =>
+  d.collections.some((c) =>
+    c.featureReports?.some(
+      (r) =>
+        r.reportId === 0 &&
+        r.items.reduce(
+          (sum, item) => sum + item.reportSize * item.reportCount,
+          0,
+        ) === 512,
+    ),
+  );
+
+export const XVI_RATE_CODES: Record<number, number> = {
+  125: 8,
+  250: 4,
+  500: 2,
+  1000: 1,
+  2000: 32,
+  4000: 64,
+  8000: 128,
+};
+export const XVI_DEBOUNCE = [0, 1, 2, 4, 8, 15];
+/** Seconds; the vendor range is 1–30 minutes. */
+export const XVI_SLEEP = [60, 120, 300, 600, 900, 1800];
+export const validXviDpi = (v: number, max: number) =>
+  Number.isInteger(v) && v >= 50 && v <= max && v % 50 === 0;
+const lodByte = (mm: number) => (mm < 1 ? 128 + Math.round(mm * 10) : mm);
+const lodMm = (n: number) =>
+  n >= 128
+    ? (n - 128) / 10
+    : n === 1 || n === 2
+      ? n
+      : ((n >> 4) * 10 + (n & 15)) / 10;
+
+export type XviState = {
+  model: XviModel;
+  profile: number;
+  firmware: string;
+  battery: { percent: number; charging: boolean } | null;
+  hertz: number | null;
+  stages: { x: number; y: number }[];
+  /** Active stage, from 1; null when the brand's source does not say. */
+  active: number | null;
+  /** null: not read from this brand, or the mouse does not report it. */
+  lod: { mm: number; mode: number } | null;
+  motionSync: boolean | null;
+  angleSnap: boolean | null;
+  ripple: boolean | null;
+  debounce: number | null;
+  sleep: number | null;
+};
+export type XviChange =
+  | { kind: "hertz"; value: number }
+  | { kind: "active"; value: number }
+  | { kind: "dpi"; stage: number; value: number }
+  | { kind: "lod"; value: number }
+  | { kind: "motionSync" | "angleSnap" | "ripple"; value: boolean }
+  | { kind: "debounce"; value: number }
+  | { kind: "sleep"; value: number };
+
+const TOGGLE = { angleSnap: 0x04, motionSync: 0x09, ripple: 0x0a } as const;
+
+class Unsupported extends Error {}
+type Send = (
+  category: number,
+  opcode: number,
+  length: number,
+  payload: number[],
+) => Promise<number[]>;
+
+async function withXvi<T>(
+  device: BatteryHid,
+  run: (send: Send, model: XviModel) => Promise<T>,
+  delay: number,
+): Promise<T> {
+  const model = xviModelFor(device);
+  if (!model || !xviInterface(device))
+    throw new Error(
+      "The mouse settings interface is unavailable. Connect it again by cable or its receiver (not Bluetooth).",
+    );
+  if (device.opened)
+    throw new Error(
+      "The mouse connection is busy. Close other configurators and try again.",
+    );
+  const wait = () => new Promise((resolve) => setTimeout(resolve, delay));
+  const send: Send = async (category, opcode, length, payload) => {
+    const packet = new Uint8Array(64);
+    packet.set([0, 0, 2, length, category, opcode, ...payload]);
+    const read = (opcode & 0x80) !== 0;
+    // Reads may be asked again; a write goes out exactly once.
+    for (let attempt = 0; attempt < (read ? 3 : 1); attempt++) {
+      await device.sendFeatureReport(0, packet);
+      for (let poll = 0; poll < 8; poll++) {
+        await wait();
+        const view = await device.receiveFeatureReport(0);
+        let r = Array.from(
+          new Uint8Array(view.buffer, view.byteOffset, view.byteLength),
+        );
+        if (r[0] === 0 && r[1] >= 0xa0) r = r.slice(1);
+        if (r[4] !== category || r[5] !== opcode) continue;
+        if (r[0] === 0xa2)
+          throw new Unsupported("The mouse does not support this setting.");
+        // A profile read echoes the profile before the value.
+        if (r[0] === 0xa1 && (!read || !payload.length || r[6] === payload[0]))
+          return r;
+      }
+    }
+    throw new Error(
+      "The mouse did not answer. Move it to wake it, then read again.",
+    );
+  };
+  await device.open();
+  try {
+    return await run(send, model);
+  } finally {
+    await device.close().catch(() => {});
+  }
+}
+
+async function readState(send: Send, model: XviModel): Promise<XviState> {
+  const bad = () =>
+    new Error(
+      "The mouse reported values BROKE does not recognise. Nothing was changed.",
+    );
+  const profile = (await send(0, 0x85, 1, []))[6];
+  if (profile < 1 || profile > 10) throw bad();
+  /** Settings a firmware may lack: left out, not an error. */
+  const optional = async <T>(work: () => Promise<T>) => {
+    try {
+      return await work();
+    } catch (e) {
+      if (e instanceof Unsupported) return null;
+      throw e;
+    }
+  };
+  const value = async (category: number, opcode: number) =>
+    (await send(category, opcode, 2, [profile]))[7];
+  const has = (feature: Feature) => FEATURES[model.brand].includes(feature);
+  const when = async <T>(feature: Feature, work: () => Promise<T>) =>
+    has(feature) ? optional(work) : null;
+  const flag = (feature: Feature, opcode: number) =>
+    when(feature, async () => {
+      const v = await value(1, opcode);
+      if (v > 1) throw bad();
+      return v === 1;
+    });
+  const firmware = (await send(0, 0x81, 16, [])).slice(6, 10).join(".");
+  const battery = await when("battery", async () => {
+    const r = await send(0, 0x83, 2, []);
+    return r[7] <= 100 ? { percent: r[7], charging: r[6] === 1 } : null;
+  });
+  // The WLmouse hub also reads 16 as 1000 Hz.
+  const raw = await value(1, 0x80);
+  const code = raw === 16 ? 1 : raw;
+  const rate = Object.entries(XVI_RATE_CODES).find(([, c]) => c === code);
+  const table = await send(1, 0x81, 10, [profile, 6]);
+  const count = table[7];
+  const active = has("active") ? await value(1, 0x82) : null;
+  if (count < 1 || count > model.stages) throw bad();
+  if (active !== null && (active < 1 || active > count)) throw bad();
+  const stages = Array.from({ length: count }, (_, i) => {
+    const at = 8 + i * 4;
+    return {
+      x: (table[at] << 8) | table[at + 1],
+      y: (table[at + 2] << 8) | table[at + 3],
+    };
+  });
+  if (stages.some((s) => !s.x || !s.y)) throw bad();
+  return {
+    model,
+    profile,
+    firmware,
+    battery,
+    hertz: rate ? Number(rate[0]) : null,
+    stages,
+    active,
+    lod: await when("lod", async () => {
+      const r = await send(1, 0x88, 3, [profile]);
+      return { mm: lodMm(r[7]), mode: r[8] };
+    }),
+    motionSync: await flag("motionSync", 0x80 | TOGGLE.motionSync),
+    angleSnap: await flag("angleSnap", 0x80 | TOGGLE.angleSnap),
+    ripple: await flag("ripple", 0x80 | TOGGLE.ripple),
+    debounce: await when("debounce", () => value(0, 0x88)),
+    sleep: await when("sleep", async () => {
+      const r = await send(0, 0x87, 3, [profile]);
+      return (r[7] << 8) | r[8];
+    }),
+  };
+}
+
+export const readXvi = (device: BatteryHid, delay = 40) =>
+  withXvi(device, readState, delay);
+
+function check(change: XviChange, s: XviState) {
+  const refuse = (message: string) => {
+    throw new Error(message);
+  };
+  if (change.kind === "hertz") {
+    if (!s.model.rates.includes(change.value))
+      refuse("This connection does not offer that polling rate.");
+    return;
+  }
+  if (change.kind === "active" && s.active === null)
+    refuse("The mouse does not support this setting.");
+  if (change.kind === "active" || change.kind === "dpi") {
+    const stage = change.kind === "dpi" ? change.stage : change.value;
+    if (!s.stages[stage - 1])
+      refuse(`The mouse has ${s.stages.length} DPI stages.`);
+    if (change.kind === "dpi" && !validXviDpi(change.value, s.model.maxDpi))
+      refuse(`DPI is 50 to ${s.model.maxDpi} in steps of 50.`);
+    return;
+  }
+  if (s[change.kind] === null)
+    refuse("The mouse does not support this setting.");
+  // The two modes the WLmouse hub writes back with the distance.
+  if (change.kind === "lod" && ![3, 11].includes(s.lod!.mode))
+    refuse("The mouse reported a lift-off mode BROKE does not recognise.");
+  if (change.kind === "lod" && !s.model.lod.includes(change.value))
+    refuse("That lift-off distance is not offered for this mouse.");
+  if (change.kind === "debounce" && !XVI_DEBOUNCE.includes(change.value))
+    refuse("Choose a listed debounce time.");
+  if (change.kind === "sleep" && !XVI_SLEEP.includes(change.value))
+    refuse("Choose a listed sleep time.");
+}
+
+const holds = (change: XviChange, s: XviState) =>
+  change.kind === "dpi"
+    ? s.stages[change.stage - 1]?.x === change.value &&
+      s.stages[change.stage - 1]?.y === change.value
+    : change.kind === "lod"
+      ? s.lod?.mm === change.value
+      : s[change.kind] === change.value;
+
+/** Fresh read, one command, full read back. */
+export const applyXvi = (
+  device: BatteryHid,
+  change: XviChange,
+  delay = 40,
+): Promise<XviState> =>
+  withXvi(
+    device,
+    async (send, model) => {
+      const before = await readState(send, model);
+      check(change, before);
+      const p = before.profile;
+      if (change.kind === "hertz")
+        await send(1, 0x00, 2, [p, XVI_RATE_CODES[change.value]]);
+      else if (change.kind === "active")
+        await send(1, 0x02, 2, [p, change.value]);
+      else if (change.kind === "dpi") {
+        const stages = before.stages.map((s, i) =>
+          i === change.stage - 1 ? { x: change.value, y: change.value } : s,
+        );
+        await send(1, 0x01, 26, [
+          p,
+          stages.length,
+          ...stages.flatMap((s) => [s.x >> 8, s.x & 255, s.y >> 8, s.y & 255]),
+        ]);
+      } else if (change.kind === "lod")
+        await send(1, 0x08, 3, [p, lodByte(change.value), before.lod!.mode]);
+      else if (change.kind === "debounce")
+        await send(0, 0x08, 2, [p, change.value]);
+      else if (change.kind === "sleep")
+        await send(0, 0x07, 3, [p, change.value >> 8, change.value & 255]);
+      else await send(1, TOGGLE[change.kind], 2, [p, change.value ? 1 : 0]);
+      const after = await readState(send, model);
+      if (!holds(change, after))
+        throw new Error("The mouse did not confirm the new value.");
+      return after;
+    },
+    delay,
+  );

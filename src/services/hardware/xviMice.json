@@ -1,0 +1,724 @@
+{
+  "36a7:a864": {
+    "brand": "WLmouse",
+    "models": ["HUAN"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a863": {
+    "brand": "WLmouse",
+    "models": ["HUAN", "HUAN M"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a859": {
+    "brand": "WLmouse",
+    "models": ["HUAN M"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a867": {
+    "brand": "WLmouse",
+    "models": ["BEAST MIAO"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a882": {
+    "brand": "WLmouse",
+    "models": [
+      "BEAST MIAO",
+      "STRIDER",
+      "YING",
+      "SWORD X",
+      "BEAST MINI",
+      "BEAST MINI PRO",
+      "BEAST MAX",
+      "BEAST X",
+      "BEAST X PRO",
+      "BEAST G"
+    ],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 26000,
+    "lod": [1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a866": {
+    "brand": "WLmouse",
+    "models": ["BEAST MIAO"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a873": {
+    "brand": "WLmouse",
+    "models": ["STRIDER"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a872": {
+    "brand": "WLmouse",
+    "models": ["STRIDER"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a875": {
+    "brand": "WLmouse",
+    "models": ["YING"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a874": {
+    "brand": "WLmouse",
+    "models": ["YING"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a879": {
+    "brand": "WLmouse",
+    "models": ["SWORD X"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a878": {
+    "brand": "WLmouse",
+    "models": ["SWORD X"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a886": {
+    "brand": "WLmouse",
+    "models": ["BEAST MINI"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 26000,
+    "lod": [1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a885": {
+    "brand": "WLmouse",
+    "models": ["BEAST MINI"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 26000,
+    "lod": [1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a869": {
+    "brand": "WLmouse",
+    "models": ["BEAST MINI PRO"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a868": {
+    "brand": "WLmouse",
+    "models": ["BEAST MINI PRO"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a881": {
+    "brand": "WLmouse",
+    "models": ["BEAST MAX"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a880": {
+    "brand": "WLmouse",
+    "models": ["BEAST MAX"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a884": {
+    "brand": "WLmouse",
+    "models": ["BEAST X"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 26000,
+    "lod": [1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a883": {
+    "brand": "WLmouse",
+    "models": ["BEAST X"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 26000,
+    "lod": [1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a871": {
+    "brand": "WLmouse",
+    "models": ["BEAST X PRO"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a870": {
+    "brand": "WLmouse",
+    "models": ["BEAST X PRO"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a861": {
+    "brand": "WLmouse",
+    "models": ["BEAST G"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a860": {
+    "brand": "WLmouse",
+    "models": ["BEAST G"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a857": {
+    "brand": "WLmouse",
+    "models": ["BEAST X V2"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "36a7:a856": {
+    "brand": "WLmouse",
+    "models": ["BEAST X V2"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 6
+  },
+  "373e:001d": {
+    "brand": "LAMZU",
+    "models": ["Maya X"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0005": {
+    "brand": "LAMZU",
+    "models": ["TACHI"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:000b": {
+    "brand": "LAMZU",
+    "models": ["TACHI"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:000c": {
+    "brand": "LAMZU",
+    "models": ["TACHI"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0009": {
+    "brand": "LAMZU",
+    "models": ["INCA"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:000f": {
+    "brand": "LAMZU",
+    "models": ["INCA"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0010": {
+    "brand": "LAMZU",
+    "models": ["INCA"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0011": {
+    "brand": "LAMZU",
+    "models": ["Maya"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0013": {
+    "brand": "LAMZU",
+    "models": ["Maya"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0015": {
+    "brand": "LAMZU",
+    "models": ["Maya"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0007": {
+    "brand": "LAMZU",
+    "models": ["PARO"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:000d": {
+    "brand": "LAMZU",
+    "models": ["PARO"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:000e": {
+    "brand": "LAMZU",
+    "models": ["PARO"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0017": {
+    "brand": "LAMZU",
+    "models": ["THORN"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0019": {
+    "brand": "LAMZU",
+    "models": ["THORN"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:001b": {
+    "brand": "LAMZU",
+    "models": ["THORN"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0021": {
+    "brand": "LAMZU",
+    "models": ["THORN V2"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0003": {
+    "brand": "LAMZU",
+    "models": ["THORN V2"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0023": {
+    "brand": "LAMZU",
+    "models": ["THORN V2"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:001c": {
+    "brand": "LAMZU",
+    "models": ["Tachi Lite"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:001e": {
+    "brand": "LAMZU",
+    "models": ["Tachi Lite"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:001f": {
+    "brand": "LAMZU",
+    "models": ["MayaX V2"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:00ff": {
+    "brand": "LAMZU",
+    "models": ["MayaX V2"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "373e:0016": {
+    "brand": "LAMZU",
+    "models": ["MayaX V2"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0025": {
+    "brand": "LAMZU",
+    "models": ["Atlantis OG Champion"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0027": {
+    "brand": "LAMZU",
+    "models": ["Atlantis OG Champion"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0028": {
+    "brand": "LAMZU",
+    "models": ["Atlantis Mini"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:002b": {
+    "brand": "LAMZU",
+    "models": ["Atlantis Mini"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:002a": {
+    "brand": "LAMZU",
+    "models": ["Atlantis Mini"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:002c": {
+    "brand": "LAMZU",
+    "models": ["MAYA M(54H20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:002e": {
+    "brand": "LAMZU",
+    "models": ["MAYA M(54H20)", "THORN V2(54H20)"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0030": {
+    "brand": "LAMZU",
+    "models": ["THORN V2(54H20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0032": {
+    "brand": "LAMZU",
+    "models": ["THORN V2(54H20)"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0040": {
+    "brand": "LAMZU",
+    "models": ["THORN V2(54H20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0034": {
+    "brand": "LAMZU",
+    "models": ["DM198(54H20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0036": {
+    "brand": "LAMZU",
+    "models": ["DM198(54H20)", "DM198_OP(54H20)", "MAYA (54H20)", "ORCUS"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0038": {
+    "brand": "LAMZU",
+    "models": ["DM198_OP(54H20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:003a": {
+    "brand": "LAMZU",
+    "models": ["MAYA X(54H20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:003b": {
+    "brand": "LAMZU",
+    "models": ["MAYA X(54H20)"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:003c": {
+    "brand": "LAMZU",
+    "models": ["MAYA (54H20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:003e": {
+    "brand": "LAMZU",
+    "models": ["Atlantis Mini(54H20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:003f": {
+    "brand": "LAMZU",
+    "models": ["Atlantis Mini(54H20)"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0042": {
+    "brand": "LAMZU",
+    "models": ["ORCUS"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0044": {
+    "brand": "LAMZU",
+    "models": ["Maya X(LM20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0048": {
+    "brand": "LAMZU",
+    "models": ["Maya X(LM20)", "MAYA M(LM20)", "Maya(LM20)", "Orcus V2(LM20)"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0052": {
+    "brand": "LAMZU",
+    "models": ["MAYA M(LM20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0050": {
+    "brand": "LAMZU",
+    "models": ["Maya(LM20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0046": {
+    "brand": "LAMZU",
+    "models": ["Mini(LM20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0054": {
+    "brand": "LAMZU",
+    "models": ["Mini(LM20)"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "37b0:0056": {
+    "brand": "LAMZU",
+    "models": ["Orcus V2(LM20)"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 50000,
+    "lod": [],
+    "stages": 5
+  },
+  "3770:0136": {
+    "brand": "Hitscan",
+    "models": ["Hyperlight X"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 4
+  },
+  "3770:0194": {
+    "brand": "Hitscan",
+    "models": ["Hyperlight N"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 4
+  },
+  "3770:0300": {
+    "brand": "Hitscan",
+    "models": ["Hyperlight"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 4
+  }
+}
