@@ -703,3 +703,9 @@
 - Не проверено физически — только эмулируемая мышь.
 
 Результаты: `npm run check` — 183 unit-теста пройдено; prettier чисто; e2e без WebGL: 35 пройдено, 6 3D пропущено.
+
+## 2026-12-06 / мыши Finalmouse
+
+Запрос тот же. Файлы: `finalmouse.ts`, `FinalmouseConsole.tsx`, `App.tsx`, `services/browser.ts`, `tests/finalmouse.test.ts` (4, эмулируемая мышь). Есть e2e `tests/e2e/finalmouse.spec.ts`. Не проверено физически.
+
+Результаты: 187 unit-тестов пройдено; prettier чисто; e2e без WebGL: 36 пройдено, 6 3D пропущено.
