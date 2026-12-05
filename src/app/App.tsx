@@ -1,7 +1,9 @@
 import { MouseConsole } from "@/components/controls/MouseConsole";
 import { HeadsetConsole } from "@/components/controls/HeadsetConsole";
-import { AtkConsole, AtkUnsupported } from "@/components/controls/AtkConsole";
-import { isAtkMouse, isAtkNewMouse } from "@/services/hardware/atk";
+import { AtkConsole } from "@/components/controls/AtkConsole";
+import { AtkNkConsole } from "@/components/controls/AtkNkConsole";
+import { isAtkMouse } from "@/services/hardware/atk";
+import { isAtkNk } from "@/services/hardware/atkNk";
 import { isArctisNova5 } from "@/services/hardware/arctis";
 import { isMayaX } from "@/services/hardware/maya";
 import { MouseSettings } from "@/components/controls/MouseSettings";
@@ -201,7 +203,8 @@ function DeviceSelection({
                 {kind === "keyboard" ||
                 (kind === "mouse" && isMayaX(selected)) ||
                 (kind === "headphones" && isArctisNova5(selected)) ||
-                (kind === "mouse" && isAtkMouse(selected))
+                (kind === "mouse" && isAtkMouse(selected)) ||
+                (kind === "mouse" && isAtkNk(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -239,8 +242,8 @@ function DeviceSelection({
           {kind === "mouse" && selected && isAtkMouse(selected) && (
             <AtkConsole key={selected.id} device={selected} />
           )}
-          {kind === "mouse" && selected && isAtkNewMouse(selected) && (
-            <AtkUnsupported device={selected} />
+          {kind === "mouse" && selected && isAtkNk(selected) && (
+            <AtkNkConsole key={selected.id} device={selected} />
           )}
           {kind === "mouse" &&
             !(
@@ -252,7 +255,7 @@ function DeviceSelection({
                 asusModelFor(selected) ||
                 sinoProductFor(selected) ||
                 isAtkMouse(selected) ||
-                isAtkNewMouse(selected))
+                isAtkNk(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

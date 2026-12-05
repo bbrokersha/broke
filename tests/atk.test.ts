@@ -1,9 +1,9 @@
+import { isAtkNk } from "@/services/hardware/atkNk";
 import { expect, it } from "vitest";
 import {
   applyAtk,
   atkPacket,
   isAtkMouse,
-  isAtkNewMouse,
   readAtk,
   type AtkChange,
   type AtkHid,
@@ -43,7 +43,7 @@ it("recognises the two families from the hub's own lists", () => {
   expect(isAtkMouse({ vendorId: 0x373b, productId: 0x103f })).toBe(true); // MAD R
   expect(isAtkMouse({ vendorId: 0x3554, productId: 0xf58c })).toBe(true); // R1 PRO
   expect(isAtkMouse({ vendorId: 0x373b, productId: 0x124d })).toBe(false);
-  expect(isAtkNewMouse({ vendorId: 0x373b, productId: 0x124d })).toBe(true);
+  expect(isAtkNk({ vendorId: 0x373b, productId: 0x124d })).toBe(true);
   expect(isAtkMouse({ vendorId: 0x373e, productId: 0x001e })).toBe(false);
 });
 

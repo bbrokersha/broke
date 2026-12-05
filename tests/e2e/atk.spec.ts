@@ -4,8 +4,8 @@ import { connectButton, noWebGlOnCI } from "./open-device";
 test.beforeEach(({ page }) => noWebGlOnCI(page));
 
 /** An ATK mouse with the memory layout of madr/libatk (MAD R ids). */
-async function fakeAtk(page: Page, productId = 0x103f) {
-  await page.addInitScript((productId) => {
+async function fakeAtk(page: Page) {
+  await page.addInitScript(() => {
     const pair = (v: number) => [v, (0x55 - v) & 0xff];
     const dpi = (x: number) => {
       const v = x / 50 - 1;
@@ -23,7 +23,7 @@ async function fakeAtk(page: Page, productId = 0x103f) {
     const log = { out: [] as number[][], feature: [] as number[][] };
     const mouse: any = Object.assign(new EventTarget(), {
       vendorId: 0x373b,
-      productId,
+      productId: 0x103f,
       productName: "MAD R",
       opened: false,
       collections: [
@@ -84,7 +84,7 @@ async function fakeAtk(page: Page, productId = 0x103f) {
       requestDevice: async () => (granted = [mouse]),
     });
     Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
-  }, productId);
+  });
 }
 
 test("an ATK mouse is recognised, read on opening and changed with readback", async ({
@@ -127,22 +127,4 @@ test("an ATK mouse is recognised, read on opening and changed with readback", as
     path: "outputs/broke-atk-panel.png",
     fullPage: true,
   });
-});
-
-test("a newer-protocol ATK mouse is recognised but never sent a command", async ({
-  page,
-}) => {
-  await fakeAtk(page, 0x124d); // VXE R1 S NK (0xFF05 family)
-  await page.goto("/");
-  await connectButton(page).click();
-  await expect(page).toHaveURL(/#mouse$/);
-  const panel = page.getByRole("region", { name: "ATK controls" });
-  await expect(panel).toContainText("newer ATK settings interface");
-  await page.waitForTimeout(500);
-  const sent = await page.evaluate(
-    () =>
-      (window as any).atk.log.out.length +
-      (window as any).atk.log.feature.length,
-  );
-  expect(sent).toBe(0);
 });

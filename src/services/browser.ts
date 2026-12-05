@@ -1,6 +1,7 @@
 import { isMayaX } from "./hardware/maya";
 import { isArctisNova5 } from "./hardware/arctis";
-import { isAtkMouse, isAtkNewMouse } from "./hardware/atk";
+import { isAtkMouse } from "./hardware/atk";
+import { isAtkNk } from "./hardware/atkNk";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
 import { razerInterface } from "./hardware/razer";
@@ -168,7 +169,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             asusModelFor(device) ||
             sinoProductFor(device) ||
             isAtkMouse(device) ||
-            isAtkNewMouse(device) ||
+            isAtkNk(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

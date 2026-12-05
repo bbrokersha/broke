@@ -1,5 +1,5 @@
 import type { BrowserHidDevice } from "../browser";
-import { atkFf04, atkFf05 } from "./atkDevices";
+import { atkFf04 } from "./atkDevices";
 
 /**
  * ATK / VXE mice, "ff04" family (VXE R1 / MAD R / Dragonfly / ATK A9, X1,
@@ -45,10 +45,7 @@ const known = (list: readonly (readonly [number, number, string])[], d: Ids) =>
   list.find(([v, p]) => v === d.vendorId && p === d.productId);
 /** A mouse BROKE can drive (ff04 family). */
 export const isAtkMouse = (d: Ids) => !!known(atkFf04, d);
-/** A newer ATK/VXE mouse whose protocol BROKE does not know (ff05). */
-export const isAtkNewMouse = (d: Ids) => !!known(atkFf05, d);
-export const atkModelName = (d: Ids) =>
-  (known(atkFf04, d) ?? known(atkFf05, d))?.[2] ?? null;
+export const atkModelName = (d: Ids) => known(atkFf04, d)?.[2] ?? null;
 /** The settings interface: usage page 0xFF04, usage 2. */
 export const atkInterface = (d: BrowserHidDevice) =>
   d.collections.some((c) => c.usagePage === 0xff04 && c.usage === 2);

@@ -4,9 +4,9 @@
  *  - "ff04": settings interface usage page 0xFF04, usage 2. Same protocol
  *    as the VXE MAD R reverse engineered in madr and libatk-rs — driven by
  *    BROKE (see atk.ts).
- *  - "ff05": usage page 0xFF05, usage 1 (newer "NK"/Nearlink models). Its
- *    protocol is not documented anywhere BROKE could check: recognised
- *    only, never sent a command.
+ *  - "ff05": usage page 0xFF05, usage 1 (newer "NK"/Nearlink models) —
+ *    driven by BROKE (see atkNk.ts). Their receivers have their own product
+ *    ids (atkctl's list, read from ATK Hub 3.2.27).
  * Entries are [vendorId, productId, name]; vendors 0x373B (ATK) and
  * 0x3554 (CompX).
  */
@@ -246,4 +246,27 @@ export const atkFf05: readonly AtkModel[] = [
   [0x373b, 0x1372, "Mouse"],
   [0x373b, 0x1374, "Mouse"],
   [0x373b, 0x1376, "ATK X1 V3 SE NK"],
+];
+
+/** Receivers of the "ff05" mice. */
+export const atkFf05Receivers: readonly AtkModel[] = [
+  [0x373b, 0x1155, "Wireless mouse 8k dongle-L1"],
+  [0x373b, 0x11dc, "NK mouse 8K NANO dongle"],
+  [0x373b, 0x1216, "NK mouse NANO dongle"],
+  [0x373b, 0x124f, "Wireless mouse 8k dongle-L0"],
+  [0x373b, 0x1290, "Wireless mouse 8k dongle-M1"],
+  [0x373b, 0x1291, "Wireless mouse 8k NANO dongle-M1"],
+  [0x373b, 0x12cd, "Wireless mouse 8k NANO dongle-M1"],
+  [0x373b, 0x12d1, "Wireless mouse -8K TOWER dongle"],
+  [0x373b, 0x12ea, "Wireless mouse 8k dongle-G"],
+  [0x373b, 0x12f5, "Wireless mouse 8k dongle-M1"],
+  [0x373b, 0x1302, "Wireless mouse 8k dongle-O"],
+  [0x373b, 0x1315, "Wireless mouse 8k NANO dongle-M1"],
+  [0x373b, 0x1332, "Wireless mouse 8k dongle-G"],
+  [0x373b, 0x133e, "Wireless mouse 8k NANO dongle-A1"],
+  [0x373b, 0x133f, "Wireless mouse -1k dongle"],
+  [0x373b, 0x1346, "Wireless mouse 8k dongle-M1"],
+  [0x373b, 0x1347, "Wireless mouse 8k NANO dongle-M1"],
+  [0x373b, 0x1348, "Wireless mouse 8k NANO dongle-M1"],
+  [0x373b, 0x134b, "Wireless mouse 8k dongle"],
 ];

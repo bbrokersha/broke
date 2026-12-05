@@ -494,30 +494,3 @@ export function AtkConsole({ device }: { device: Device }) {
     </section>
   );
 }
-
-/** Newer ATK/VXE models: recognised, but their protocol is not known. */
-export function AtkUnsupported({ device }: { device: Device }) {
-  return (
-    <section className="mouse-console" aria-label="ATK controls">
-      <header className="console-head">
-        <div>
-          <p className="console-kicker">ATK · VXE · newer protocol</p>
-          <h2>{atkModelName(device) ?? device.name}</h2>
-        </div>
-      </header>
-      <p className="console-note">
-        This model uses the newer ATK settings interface (usage page 0xFF05).
-        Its commands are not documented anywhere BROKE can verify, so nothing is
-        sent to it. Use the official ATK hub for its settings for now.
-      </p>
-      <a
-        className="console-link"
-        href="https://hub.atk.pro/"
-        target="_blank"
-        rel="noreferrer"
-      >
-        Open hub.atk.pro ↗
-      </a>
-    </section>
-  );
-}

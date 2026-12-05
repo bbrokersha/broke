@@ -3873,6 +3873,10 @@ body {
   align-items: end;
   gap: 8px;
 }
+/* Without the X/Y link button the two fields share the row equally. */
+.dpi-fields:not(:has(.dpi-link)) {
+  grid-template-columns: 1fr 1fr;
+}
 .dpi-fields label {
   display: grid;
   gap: 6px;
