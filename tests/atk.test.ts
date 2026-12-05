@@ -68,6 +68,9 @@ class Mouse extends EventTarget {
   memory = new Map<number, number>();
   sent: { kind: "out" | "feature"; packet: number[] }[] = [];
   ignoreWrites = false;
+  /** Company and model id a receiver reports for its mouse. */
+  mouseId: [number, number] = [2, 49];
+  online = 1;
   collections = [
     {
       usagePage: 0xff04,
@@ -80,8 +83,9 @@ class Mouse extends EventTarget {
       ],
     },
   ];
-  constructor() {
+  constructor(productId = 0x103f) {
     super();
+    this.productId = productId;
     const put = (address: number, bytes: number[]) =>
       bytes.forEach((b, i) => this.memory.set(address + i, b));
     put(0x00, [...pair(0x01), ...pair(4), ...pair(1)]); // 1000 Hz, 4 stages, stage 2
@@ -112,6 +116,8 @@ class Mouse extends EventTarget {
     expect(id).toBe(8);
     this.sent.push({ kind: "out", packet: [...p] });
     if (p[0] === 0x04) this.reply([0x04, 0, 0, 0, 3, 77, 0, 0x0f]);
+    if (p[0] === 0x03) this.reply([0x03, 0, 0, 0, 1, this.online]);
+    if (p[0] === 0x10) this.reply([0x10, 0, 0, 0, 2, ...this.mouseId]);
     if (p[0] === 0x08) {
       const address = (p[2] << 8) | p[3];
       const data = Array.from(
@@ -238,4 +244,85 @@ it("rejects invalid changes without touching the mouse", async () => {
   ] as AtkChange[])
     await expect(applyAtk(hid(mouse), s, change, signal())).rejects.toThrow();
   expect(mouse.sent).toHaveLength(0);
+});
+
+/** Fill the stage rows of a mouse with `[bytes…, check]`. */
+const store = (m: Mouse, address: number, bytes: number[]) =>
+  [...bytes, (0x55 - bytes.reduce((a, b) => a + b, 0)) & 0xff].forEach((b, i) =>
+    m.memory.set(address + i, b),
+  );
+const bytesAt = (m: Mouse, address: number, length: number) =>
+  Array.from({ length }, (_, i) => m.memory.get(address + i));
+
+it("reads and writes DPI the PAW3950 Ultra way on those models", async () => {
+  const mouse = new Mouse(0x102e); // ATK F1 Ultimate
+  [39, 79, 159, 319].forEach((code, i) =>
+    store(mouse, 0x0c + i * 4, [code & 0xff, code & 0xff, (code >> 8) * 0x44]),
+  );
+  const s = await readAtk(hid(mouse), signal());
+  expect(s.dpiFormat).toBe("A");
+  expect(s.dpi.map((d) => d.x)).toEqual([400, 800, 1600, 3200]);
+  const r = await applyAtk(
+    hid(mouse),
+    s,
+    { kind: "dpi", stage: 1, x: 12000, y: 800 },
+    signal(),
+  );
+  expect(r.dpi[0]).toEqual({ x: 12000, y: 800 });
+  // x: 50-step range (bit 1), code 39; y: 10-DPI steps, code 79.
+  expect(bytesAt(mouse, 0x0c, 3)).toEqual([39, 79, 0x02]);
+});
+it("uses the six-byte rows of the PAW3955 models", async () => {
+  const mouse = new Mouse(0x1292); // ATK A9 Ultimate +
+  [400, 800, 1600, 3200].forEach((v, i) =>
+    store(mouse, 0x1b00 + i * 6, [
+      (v - 1) & 255,
+      (v - 1) >> 8,
+      (v - 1) & 255,
+      (v - 1) >> 8,
+      0,
+    ]),
+  );
+  const s = await readAtk(hid(mouse), signal());
+  expect(s.dpiFormat).toBe("M");
+  expect(s.dpi.map((d) => d.x)).toEqual([400, 800, 1600, 3200]);
+  mouse.sent = [];
+  const r = await applyAtk(
+    hid(mouse),
+    s,
+    { kind: "dpi", stage: 2, x: 26000, y: 26000 },
+    signal(),
+  );
+  expect(r.dpi[1]).toEqual({ x: 26000, y: 26000 });
+  expect(writes(mouse).map((w) => w.packet.slice(2, 5))).toEqual([
+    [0x1b, 0x06, 6],
+  ]);
+});
+it("neither shows nor writes DPI when the format is unknown", async () => {
+  const mouse = new Mouse(0x121f); // VXE R1 S NK: sensor not mapped
+  const s = await readAtk(hid(mouse), signal());
+  expect(s).toMatchObject({ dpiFormat: null, dpi: [], stages: 4, hertz: 1000 });
+  mouse.sent = [];
+  await expect(
+    applyAtk(
+      hid(mouse),
+      s,
+      { kind: "dpi", stage: 1, x: 400, y: 400 },
+      signal(),
+    ),
+  ).rejects.toThrow("DPI format");
+  expect(mouse.sent).toHaveLength(0);
+});
+it("asks a receiver which mouse it has before choosing the format", async () => {
+  const mouse = new Mouse(0x1040); // MAD 8K dongle
+  expect(isAtkMouse(mouse)).toBe(true);
+  const s = await readAtk(hid(mouse), signal());
+  expect(s.dpiFormat).toBe("B");
+  expect(s.dpi[0]).toEqual({ x: 400, y: 400 });
+  mouse.mouseId = [200, 200];
+  expect((await readAtk(hid(mouse), signal())).dpiFormat).toBeNull();
+  mouse.online = 0;
+  await expect(readAtk(hid(mouse), signal())).rejects.toThrow(
+    "no mouse connected",
+  );
 });

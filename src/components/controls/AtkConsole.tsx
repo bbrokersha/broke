@@ -22,6 +22,11 @@ const rates = Object.keys(pollingCodes).map(Number);
 const sleepName = (t: number) =>
   t < 6 ? `${t * 10} s` : `${Math.round((t * 10) / 60)} min`;
 const onOff = (v: boolean) => (v ? "On" : "Off");
+const dpiText = (r: AtkReading) => {
+  const d = r.dpi[r.active - 1];
+  if (!d) return `Stage ${r.active}`;
+  return d.y === d.x ? `${d.x}` : `${d.x} / ${d.y}`;
+};
 
 /**
  * ATK / VXE mouse panel (ff04 family). Reads when opened; each change is
@@ -55,8 +60,8 @@ export function AtkConsole({ device }: { device: Device }) {
     setActive(x.active);
     setStage((s) => Math.min(s, x.stages));
     const st = x.dpi[Math.min(stage, x.stages) - 1];
-    setDx(String(st.x));
-    setDy(String(st.y));
+    setDx(st ? String(st.x) : "");
+    setDy(st ? String(st.y) : "");
     setDebounce(x.debounce);
     setToggles({
       motionSync: +x.motionSync,
@@ -134,7 +139,7 @@ export function AtkConsole({ device }: { device: Device }) {
   }, []);
   const pickStage = (s: number) => {
     setStage(s);
-    if (r) {
+    if (r?.dpi[s - 1]) {
       setDx(String(r.dpi[s - 1].x));
       setDy(String(r.dpi[s - 1].y));
     }
@@ -278,12 +283,8 @@ export function AtkConsole({ device }: { device: Device }) {
         index="03"
         title="Sensitivity"
         part="B02_GROUP_Sensor"
-        value={
-          r
-            ? `${r.dpi[r.active - 1].x}${r.dpi[r.active - 1].y !== r.dpi[r.active - 1].x ? ` / ${r.dpi[r.active - 1].y}` : ""}`
-            : undefined
-        }
-        unit="DPI"
+        value={r ? dpiText(r) : undefined}
+        unit={r?.dpiFormat ? "DPI" : undefined}
       >
         {r && (
           <>
@@ -296,13 +297,18 @@ export function AtkConsole({ device }: { device: Device }) {
                 setActive(v);
                 pickStage(v);
               }}
-              options={r.dpi.map((d, i) => ({
-                value: i + 1,
-                label: `${d.x}`,
-                name: `Stage ${i + 1}: ${d.x} / ${d.y} DPI`,
-                note: `Stage ${i + 1}`,
-                live: i + 1 === r.active,
-              }))}
+              options={Array.from({ length: r.stages }, (_, i) => {
+                const d = r.dpi[i];
+                return {
+                  value: i + 1,
+                  label: d ? `${d.x}` : String(i + 1),
+                  name: d
+                    ? `Stage ${i + 1}: ${d.x} / ${d.y} DPI`
+                    : `Stage ${i + 1}`,
+                  note: `Stage ${i + 1}`,
+                  live: i + 1 === r.active,
+                };
+              })}
             />
             <ApplyRow
               from={`Stage ${r.active}`}
@@ -314,7 +320,18 @@ export function AtkConsole({ device }: { device: Device }) {
                 apply({ kind: "active", value: active }, "DPI stage")
               }
             />
-            <fieldset className="dpi-editor" disabled={busy}>
+            {!r.dpiFormat && (
+              <p className="module-caption">
+                DPI values are stored differently from sensor to sensor, and
+                BROKE does not know this model&rsquo;s format, so it neither
+                shows nor changes them. Use hub.atk.pro for DPI.
+              </p>
+            )}
+            <fieldset
+              className="dpi-editor"
+              disabled={busy}
+              hidden={!r.dpiFormat}
+            >
               <legend className="module-caption">
                 Edit stage {stage} (50–30,000, steps of 50)
               </legend>
@@ -345,16 +362,18 @@ export function AtkConsole({ device }: { device: Device }) {
                 </label>
               </div>
             </fieldset>
-            <ApplyRow
-              from={cur ? `${cur.x} / ${cur.y}` : ""}
-              to={`${dx} / ${dy}`}
-              label="Apply DPI values"
-              changed={dpiChanged}
-              busy={busy}
-              onApply={() =>
-                apply({ kind: "dpi", stage, x, y }, `Stage ${stage} DPI`)
-              }
-            />
+            {r.dpiFormat && (
+              <ApplyRow
+                from={cur ? `${cur.x} / ${cur.y}` : ""}
+                to={`${dx} / ${dy}`}
+                label="Apply DPI values"
+                changed={dpiChanged}
+                busy={busy}
+                onApply={() =>
+                  apply({ kind: "dpi", stage, x, y }, `Stage ${stage} DPI`)
+                }
+              />
+            )}
           </>
         )}
       </ConsoleModule>

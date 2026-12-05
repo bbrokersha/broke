@@ -3854,6 +3854,9 @@ body {
   border-top: 1px solid #ffffff12;
   min-width: 0;
 }
+.dpi-editor[hidden] {
+  display: none;
+}
 .dpi-editor legend {
   font-size: 10px;
   letter-spacing: 1.2px;
