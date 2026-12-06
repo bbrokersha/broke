@@ -301,7 +301,11 @@ test("a K3 shared with only its media keys (Chrome hides typing) opens the keybo
   await page.goto("/");
   await connectButton(page).click();
   await expect(page).toHaveURL(/#keyboard$/);
-  await expect(page.getByRole("alert")).toHaveCount(0);
+  // No error from the page; without WebGL the 3D fallback note is also an
+  // alert and may already have appeared.
+  await expect(
+    page.getByRole("alert").filter({ hasNotText: "3D model unavailable" }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole("region", { name: "Keychron K3 shortcuts" }),
   ).toBeVisible();
