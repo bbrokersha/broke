@@ -14,6 +14,8 @@ import { PulsarConsole } from "@/components/controls/PulsarConsole";
 import { isPulsar } from "@/services/hardware/pulsar";
 import { MchoseConsole } from "@/components/controls/MchoseConsole";
 import { isMchose } from "@/services/hardware/mchose";
+import { EggConsole } from "@/components/controls/EggConsole";
+import { isEgg } from "@/services/hardware/endgame";
 import { isAtkMouse } from "@/services/hardware/atk";
 import { isAtkNk } from "@/services/hardware/atkNk";
 import { isArctisNova5 } from "@/services/hardware/arctis";
@@ -222,7 +224,8 @@ function DeviceSelection({
                 (kind === "mouse" && finalmouseModelFor(selected)) ||
                 (kind === "mouse" && isGWolves(selected)) ||
                 (kind === "mouse" && isPulsar(selected)) ||
-                (kind === "mouse" && isMchose(selected))
+                (kind === "mouse" && isMchose(selected)) ||
+                (kind === "mouse" && isEgg(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -272,6 +275,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isMchose(selected) && (
             <MchoseConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isEgg(selected) && (
+            <EggConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" && selected && isPulsar(selected) && (
             <PulsarConsole key={selected.id} device={selected} />
           )}
@@ -297,7 +303,8 @@ function DeviceSelection({
                 finalmouseModelFor(selected) ||
                 isGWolves(selected) ||
                 isPulsar(selected) ||
-                isMchose(selected))
+                isMchose(selected) ||
+                isEgg(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&
