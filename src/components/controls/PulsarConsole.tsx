@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { ApplyRow, Choice, ConsoleModule, Segmented } from "./console";
 import { findGrantedHid } from "@/services/browser";
 import {
-  PULSAR_DEBOUNCE,
   PULSAR_SLEEP,
   applyPulsar,
   pulsarInterface,
+  pulsarDebounce,
   pulsarLimits,
   readPulsar,
   validPulsarDpi,
@@ -13,14 +13,17 @@ import {
   type PulsarHid,
   type PulsarState,
 } from "@/services/hardware/pulsar";
+import { isScyrox } from "@/services/hardware/scyrox";
 import type { Device } from "@/types/device";
 
 const SENSOR = "B02_GROUP_Sensor";
 const title = (name: string) =>
-  name.startsWith("Pulsar") ? name : `Pulsar ${name}`;
+  /^(Pulsar|Scyrox)/.test(name) ? name : `Pulsar ${name}`;
 
-/** Pulsar mice of the main configurator (pulsar.ts). */
+/** Pulsar mice of the main configurator, and Scyrox (pulsar.ts). */
 export function PulsarConsole({ device }: { device: Device }) {
+  const scyrox = isScyrox(device);
+  const brand = scyrox ? "Scyrox" : "Pulsar";
   const busyRef = useRef(false);
   const [s, setS] = useState<PulsarState | null>(null);
   const [stage, setStage] = useState(1);
@@ -80,9 +83,9 @@ export function PulsarConsole({ device }: { device: Device }) {
         <div>
           <p className="console-kicker">
             <span className="console-led" data-on={s ? "" : undefined} />
-            Pulsar · onboard memory
+            {brand} · onboard memory
           </p>
-          <h2>{s ? title(s.model.name) : "Pulsar mouse"}</h2>
+          <h2>{s ? title(s.model.name) : `${brand} mouse`}</h2>
         </div>
         <button
           type="button"
@@ -94,9 +97,12 @@ export function PulsarConsole({ device }: { device: Device }) {
         </button>
       </header>
       <p className="console-note">
-        Each change is confirmed by reading the mouse again. Built from Pulsar’s
-        web configurator; not yet checked on this mouse by BROKE. Buttons,
-        macros, lighting and sensor modes stay in Pulsar’s own software.
+        Each change is confirmed by reading the mouse again. Built from{" "}
+        {scyrox
+          ? "the OpenMouse project’s protocol notes"
+          : "Pulsar’s web configurator"}
+        ; not yet checked on this mouse by BROKE. Buttons, macros, lighting and
+        sensor modes stay in {brand}’s own software.
         {s &&
           ` Firmware ${s.firmware}, ${s.wired ? "cable" : "wireless receiver"}.`}
       </p>
@@ -234,7 +240,7 @@ export function PulsarConsole({ device }: { device: Device }) {
           title="Debounce"
           part="B02_GROUP_MainPCB"
           current={s.debounce}
-          options={PULSAR_DEBOUNCE}
+          options={pulsarDebounce(s.model)}
           show={(v) => `${v} ms`}
           label="Apply debounce"
           busy={busy}

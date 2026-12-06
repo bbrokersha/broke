@@ -11,7 +11,7 @@ import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
 import { isGWolves } from "@/services/hardware/gwolves";
 import { PulsarConsole } from "@/components/controls/PulsarConsole";
-import { isPulsar } from "@/services/hardware/pulsar";
+import { isPulsarFamily } from "@/services/hardware/pulsar";
 import { MchoseConsole } from "@/components/controls/MchoseConsole";
 import { isMchose } from "@/services/hardware/mchose";
 import { EggConsole } from "@/components/controls/EggConsole";
@@ -223,7 +223,7 @@ function DeviceSelection({
                 (kind === "mouse" && rapooModelFor(selected)) ||
                 (kind === "mouse" && finalmouseModelFor(selected)) ||
                 (kind === "mouse" && isGWolves(selected)) ||
-                (kind === "mouse" && isPulsar(selected)) ||
+                (kind === "mouse" && isPulsarFamily(selected)) ||
                 (kind === "mouse" && isMchose(selected)) ||
                 (kind === "mouse" && isEgg(selected))
                   ? "Selected in BROKE. See configuration status below."
@@ -278,7 +278,7 @@ function DeviceSelection({
           {kind === "mouse" && selected && isEgg(selected) && (
             <EggConsole key={selected.id} device={selected} />
           )}
-          {kind === "mouse" && selected && isPulsar(selected) && (
+          {kind === "mouse" && selected && isPulsarFamily(selected) && (
             <PulsarConsole key={selected.id} device={selected} />
           )}
           {kind === "mouse" && selected && finalmouseModelFor(selected) && (
@@ -302,7 +302,7 @@ function DeviceSelection({
                 rapooModelFor(selected) ||
                 finalmouseModelFor(selected) ||
                 isGWolves(selected) ||
-                isPulsar(selected) ||
+                isPulsarFamily(selected) ||
                 isMchose(selected) ||
                 isEgg(selected))
             ) && <MouseSettings />}

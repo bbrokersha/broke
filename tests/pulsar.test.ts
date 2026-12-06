@@ -208,3 +208,43 @@ it("refuses bad values and reports silence or an unconfirmed write", async () =>
   await expect(readPulsar(hid(m), 5)).rejects.toThrow("did not answer");
   expect(m.opened).toBe(false);
 });
+
+it("drives Scyrox mice over the same protocol with their own limits", async () => {
+  const scyrox = (productId: number, sensor: Sensor, mid: number) => {
+    const m = new Pulsar(sensor);
+    Object.assign(m, { vendorId: 0x3554, productId, cid: 0x3e, mid });
+    return m;
+  };
+  // V8 on its cable: 1000 Hz ceiling, three lift-off codes, 30 ms debounce.
+  const v8 = scyrox(0xf5f6, "5", 1);
+  v8.type = 2;
+  v8.memory.set([3, 82], 10);
+  v8.memory.set([20, 65], 169);
+  expect(await readPulsar(hid(v8), 5)).toMatchObject({
+    model: { name: "Scyrox V8" },
+    rates: [125, 250, 500, 1000],
+    lod: 0.7,
+    debounce: 20,
+  });
+  expect((await readPulsar(hid(scyrox(0xf5f7, "5", 2)), 5)).model.name).toBe(
+    "Scyrox V6",
+  );
+  // V8S: the 3955 records, 1600 DPI as the source's example bytes.
+  const v8s = scyrox(0xf517, "m", 5);
+  await applyPulsar(hid(v8s), { kind: "dpi", stage: 1, value: 1600 }, 5);
+  expect(v8s.writes).toEqual([[0x1b00, 0x3f, 6, 0x3f, 6, 0, 0xcb]]);
+  v8s.writes = [];
+  await applyPulsar(hid(v8s), { kind: "lod", value: 1.6 }, 5);
+  expect(v8s.writes).toEqual([[10, 5, 80]]);
+  v8s.writes = [];
+  for (const [change, message] of [
+    [{ kind: "dpi", stage: 1, value: 1605 }, "range or step"],
+    [{ kind: "debounce", value: 16 }, "0–15"],
+    [{ kind: "lod", value: 2 }, "not offered"],
+  ] as [PulsarChange, string][])
+    await expect(applyPulsar(hid(v8s), change, 5)).rejects.toThrow(message);
+  expect(v8s.writes).toEqual([]);
+  // Another CompX mouse behind a claimed id is not touched.
+  const other = scyrox(0xf5f6, "5", 99);
+  await expect(readPulsar(hid(other), 5)).rejects.toThrow("does not know");
+});

@@ -6,7 +6,7 @@ import { xviModelFor } from "./hardware/xvi";
 import { rapooModelFor } from "./hardware/rapoo";
 import { finalmouseModelFor } from "./hardware/finalmouse";
 import { isGWolves } from "./hardware/gwolves";
-import { isPulsar } from "./hardware/pulsar";
+import { isPulsarFamily } from "./hardware/pulsar";
 import { isMchose } from "./hardware/mchose";
 import { isEgg } from "./hardware/endgame";
 import { viaInterface } from "./hardware/via";
@@ -190,7 +190,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             rapooModelFor(device) ||
             finalmouseModelFor(device) ||
             isGWolves(device) ||
-            isPulsar(device) ||
+            isPulsarFamily(device) ||
             isMchose(device) ||
             isEgg(device) ||
             usages.includes(2)

@@ -1,6 +1,7 @@
 import type { BrowserHidDevice } from "../browser";
 import { atkPacket } from "./atk";
 import data from "./pulsarMice.json";
+import { isScyrox, scyroxModel } from "./scyrox";
 
 /**
  * Pulsar mice of the main "Bibimbap" mouse configurator (bbb.pulsar.gg/cMouse).
@@ -16,19 +17,32 @@ import data from "./pulsarMice.json";
  * Commands: 1 identity, 3 online, 4 battery, 7 write memory, 8 read memory,
  * 18 firmware version. Settings are pairs [value, 85 - value].
  *
- * Only vendor 0x3710 and the ids of the mouse configurator are claimed. The
+ * Scyrox mice share the protocol and are described in scyrox.ts.
+ *
+ * For Pulsar, only vendor 0x3710 and the ids of the mouse configurator are claimed. The
  * eS Xlite, eS keyboards and the other Pulsar sites speak other protocols.
  * Buttons, macros, colours, lighting, sensor and turbo modes, angle tuning,
  * pairing, reset and firmware are never written.
  */
 type Sensor = "x" | "5" | "m";
-export type PulsarModel = { name: string; sensor: Sensor };
+export type PulsarModel = {
+  name: string;
+  sensor: Sensor;
+  /** Narrower limits than the sensor's own, where a brand has them. */
+  step?: number;
+  max?: number;
+  /** Lift-off code on the wire → millimetres. */
+  lod?: Record<number, number>;
+  debounceMax?: number;
+};
 const VENDOR = 0x3710;
 type Ids = { vendorId: number | null; productId: number | null };
 export const isPulsar = (d: Ids) =>
   d.vendorId === VENDOR &&
   d.productId !== null &&
   data.pids.includes(d.productId);
+/** Every mouse this driver claims: Pulsar, and Scyrox (scyrox.ts). */
+export const isPulsarFamily = (d: Ids) => isPulsar(d) || isScyrox(d);
 export const pulsarInterface = (d: BrowserHidDevice) =>
   d.collections.some((c) => c.outputReports?.some((r) => r.reportId === 8));
 
@@ -59,17 +73,27 @@ const range = (sensor: Sensor, dpi: number) =>
     ([from, to, step]) => dpi >= from && dpi <= to && dpi % step === 0,
   );
 export const validPulsarDpi = (m: PulsarModel, v: number) =>
-  Number.isInteger(v) && !!range(m.sensor, v);
+  Number.isInteger(v) &&
+  !!range(m.sensor, v) &&
+  v % (m.step ?? 1) === 0 &&
+  v <= (m.max ?? Infinity);
+/** Lift-off codes: the model's own table, else the sensor's. */
+const lodTable = (m: PulsarModel): Record<number, number> =>
+  m.lod ??
+  (m.sensor === "m"
+    ? Object.fromEntries(
+        Array.from({ length: 11 }, (_, i) => [i + 1, (i + 7) / 10]),
+      )
+    : { 3: 0.7, 1: 1, 2: 2 });
+export const pulsarDebounce = (m: PulsarModel) =>
+  Array.from({ length: (m.debounceMax ?? 15) + 1 }, (_, i) => i);
 export const pulsarLimits = (m: PulsarModel) => {
   const ranges = RANGES[m.sensor];
   return {
-    min: ranges[0][0],
-    max: ranges[ranges.length - 1][1],
-    step: ranges[0][2],
-    lod:
-      m.sensor === "m"
-        ? Array.from({ length: 11 }, (_, i) => (i + 7) / 10)
-        : [0.7, 1, 2],
+    min: Math.max(ranges[0][0], m.step ?? 0),
+    max: m.max ?? ranges[ranges.length - 1][1],
+    step: m.step ?? ranges[0][2],
+    lod: Object.values(lodTable(m)).sort((x, y) => x - y),
   };
 };
 
@@ -140,7 +164,6 @@ export const PULSAR_RATES: Record<number, number> = {
 const CAPS = [1000, 4000, 1000, 8000, 2000, 8000];
 /** Seconds; stored in units of 10. */
 export const PULSAR_SLEEP = [10, 30, 60, 300, 600, 1800];
-export const PULSAR_DEBOUNCE = Array.from({ length: 16 }, (_, i) => i);
 
 const CMD = {
   id: 1,
@@ -205,13 +228,13 @@ async function withPulsar<T>(
   run: (send: Send) => Promise<T>,
   timeout: number,
 ): Promise<T> {
-  if (!isPulsar(device) || !pulsarInterface(device))
+  if (!isPulsarFamily(device) || !pulsarInterface(device))
     throw new Error(
       "The mouse settings interface is unavailable. Connect it again by cable or its receiver.",
     );
   if (device.opened)
     throw new Error(
-      "The mouse connection is busy. Close the Pulsar page and other tools, then try again.",
+      "The mouse connection is busy. Close the maker's software and other tools, then try again.",
     );
   const once = (packet: Uint8Array) =>
     new Promise<number[] | null>((resolve, reject) => {
@@ -273,12 +296,16 @@ async function readPair(send: Send, address: number) {
   return ((v + c) & 255) === 85 ? v : null;
 }
 
-async function readState(send: Send): Promise<PulsarState> {
+async function readState(send: Send, device: PulsarHid): Promise<PulsarState> {
   // The identity request carries four random bytes, as the vendor page does.
   const random = Array.from(crypto.getRandomValues(new Uint8Array(4)));
   const id = await send(CMD.id, 0, [...random, 0, 0, 0, 0]);
   const [cid, mid, type] = [id[9], id[10], id[11]];
-  const model = cid === data.cid ? pulsarModel(mid) : null;
+  const model = isScyrox(device)
+    ? scyroxModel(device.productId, cid, mid)
+    : cid === data.cid
+      ? pulsarModel(mid)
+      : null;
   if (!model)
     throw new Error(
       "The mouse reports a model BROKE does not know. Nothing was changed.",
@@ -329,15 +356,11 @@ async function readState(send: Send): Promise<PulsarState> {
     hertz: hertz ? Number(hertz[0]) : null,
     stages,
     active: active + 1,
-    lod:
-      lod === null
-        ? null
-        : model.sensor === "m"
-          ? lod >= 1 && lod <= 11
-            ? (lod + 6) / 10
-            : null
-          : ({ 3: 0.7, 1: 1, 2: 2 }[lod] ?? null),
-    debounce: debounce !== null && debounce <= 15 ? debounce : null,
+    lod: lod === null ? null : (lodTable(model)[lod] ?? null),
+    debounce:
+      debounce !== null && debounce <= (model.debounceMax ?? 15)
+        ? debounce
+        : null,
     sleep: sleep ? sleep * 10 : null,
     motionSync: await flag(A.motion),
     angleSnap: await flag(A.snap),
@@ -346,7 +369,7 @@ async function readState(send: Send): Promise<PulsarState> {
 }
 
 export const readPulsar = (device: PulsarHid, timeout = 600) =>
-  withPulsar(device, readState, timeout);
+  withPulsar(device, (send) => readState(send, device), timeout);
 
 function validate(change: PulsarChange, s: PulsarState) {
   const refuse = (message: string) => {
@@ -369,8 +392,11 @@ function validate(change: PulsarChange, s: PulsarState) {
     !pulsarLimits(s.model).lod.includes(change.value)
   )
     refuse("That lift-off distance is not offered for this mouse.");
-  if (change.kind === "debounce" && !PULSAR_DEBOUNCE.includes(change.value))
-    refuse("Debounce is 0–15 ms.");
+  if (
+    change.kind === "debounce" &&
+    !pulsarDebounce(s.model).includes(change.value)
+  )
+    refuse(`Debounce is 0–${s.model.debounceMax ?? 15} ms.`);
   if (change.kind === "sleep" && !PULSAR_SLEEP.includes(change.value))
     refuse("Choose a listed sleep time.");
 }
@@ -390,7 +416,7 @@ export const applyPulsar = (
   withPulsar(
     device,
     async (send) => {
-      const before = await readState(send);
+      const before = await readState(send, device);
       validate(change, before);
       const sensor = before.model.sensor;
       const pair = (address: number, v: number) =>
@@ -407,9 +433,11 @@ export const applyPulsar = (
       else if (change.kind === "lod")
         await pair(
           A.lod,
-          sensor === "m"
-            ? Math.round(change.value * 10) - 6
-            : { 0.7: 3, 1: 1, 2: 2 }[change.value as 1],
+          Number(
+            Object.entries(lodTable(before.model)).find(
+              ([, mm]) => mm === change.value,
+            )![0],
+          ),
         );
       else if (change.kind === "debounce") await pair(A.debounce, change.value);
       else if (change.kind === "sleep") {
@@ -423,7 +451,7 @@ export const applyPulsar = (
           ],
           Number(change.value),
         );
-      const after = await readState(send);
+      const after = await readState(send, device);
       if (!holds(change, after))
         throw new Error("The mouse did not confirm the new value.");
       return after;
