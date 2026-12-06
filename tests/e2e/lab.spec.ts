@@ -78,6 +78,8 @@ test("continuous real model selection, automatic reveal and reverse navigation",
     page.getByRole("region", { name: "Mouse selection" }),
   ).toBeVisible();
   await expect(page.locator(".is-configuring [data-ready=true]")).toBeVisible();
+  // The live view keeps its part readout; only the fallback hides it.
+  await expect(page.locator(".is-configuring .split-readout p")).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(1000);
   await page.screenshot({

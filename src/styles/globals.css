@@ -2893,6 +2893,19 @@ body {
     color: #8a8a8a;
     letter-spacing: 0.4px;
   }
+  /* The split stage spans the viewport and the live model is framed into the
+     left half inside WebGL; the static fallback needs that half from CSS. */
+  .persistent-device.is-split .viewer-fallback {
+    right: 50%;
+  }
+  /* No model, so no part count or auto-rotate to report; the line would also
+     sit under the fallback message. A live canvas keeps its own unused copy of
+     the fallback inside <canvas>, which must not count. */
+  .persistent-device.is-split:has(.viewer-fallback:not(canvas *))
+    .split-readout
+    p {
+    display: none;
+  }
   @keyframes split-seam {
     to {
       opacity: 1;

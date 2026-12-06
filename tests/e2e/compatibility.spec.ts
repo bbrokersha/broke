@@ -165,6 +165,19 @@ test("without WebGL each stage keeps a device illustration", async ({
   await expect(
     page.getByRole("button", { name: "Choose in browser" }),
   ).toBeVisible();
+  // Split view: the illustration and its message stay in the left half and
+  // never cover the technical panel.
+  const half = page.viewportSize()!.width / 2;
+  for (const part of [".sculpture", ".viewer-message"])
+    await expect
+      .poll(async () => {
+        const box = await page
+          .locator(`.is-configuring [data-fallback="keyboard"] ${part}`)
+          .boundingBox();
+        return box!.x + box!.width;
+      })
+      .toBeLessThanOrEqual(half);
+  await expect(page.locator(".is-configuring .split-readout p")).toBeHidden();
   await page.screenshot({ path: "outputs/broke-fallback-keyboard.png" });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
