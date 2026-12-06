@@ -326,3 +326,9 @@ it("asks a receiver which mouse it has before choosing the format", async () => 
     "no mouse connected",
   );
 });
+
+it("sums both address bytes above 255 (PAW3955 rows at 0x1B00)", () => {
+  const p = atkPacket(0x08, 0x1b06, new Array(6).fill(0));
+  expect([p[2], p[3]]).toEqual([0x1b, 0x06]);
+  expect((8 + p.reduce((a, b) => a + b, 0)) & 0xff).toBe(0x55);
+});

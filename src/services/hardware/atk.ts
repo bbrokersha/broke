@@ -28,7 +28,7 @@ import sensors from "./atkSensors.json";
  *
  * Packet (report 0x08, 16 bytes after the id):
  *   [cmd, status, addr hi, addr lo, length, data × 10, checksum]
- *   checksum = 0x55 − (0x08 + cmd + status + addr + length + Σ data)
+ *   checksum = 0x55 − (0x08 + Σ of the fifteen bytes before it)
  * Commands: 0x04 battery, 0x07 write memory, 0x08 read memory,
  * 0x03 whether a receiver has its mouse, 0x10 company and model id (both
  * asked only through a receiver).
@@ -74,8 +74,8 @@ export const atkPacket = (cmd: number, address = 0, data: number[] = []) => {
   p[3] = address & 0xff;
   p[4] = data.length;
   p.set(data, 5);
-  let sum = REPORT + cmd + address + data.length;
-  for (const b of data) sum += b;
+  // Over the bytes as sent: an address above 255 counts as its two bytes.
+  const sum = p.reduce((total, b) => total + b, REPORT);
   p[15] = (0x55 - sum) & 0xff;
   return p;
 };
