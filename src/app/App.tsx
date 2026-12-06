@@ -12,6 +12,8 @@ import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
 import { isGWolves } from "@/services/hardware/gwolves";
 import { PulsarConsole } from "@/components/controls/PulsarConsole";
 import { isPulsar } from "@/services/hardware/pulsar";
+import { MchoseConsole } from "@/components/controls/MchoseConsole";
+import { isMchose } from "@/services/hardware/mchose";
 import { isAtkMouse } from "@/services/hardware/atk";
 import { isAtkNk } from "@/services/hardware/atkNk";
 import { isArctisNova5 } from "@/services/hardware/arctis";
@@ -219,7 +221,8 @@ function DeviceSelection({
                 (kind === "mouse" && rapooModelFor(selected)) ||
                 (kind === "mouse" && finalmouseModelFor(selected)) ||
                 (kind === "mouse" && isGWolves(selected)) ||
-                (kind === "mouse" && isPulsar(selected))
+                (kind === "mouse" && isPulsar(selected)) ||
+                (kind === "mouse" && isMchose(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -266,6 +269,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isGWolves(selected) && (
             <GWolvesConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isMchose(selected) && (
+            <MchoseConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" && selected && isPulsar(selected) && (
             <PulsarConsole key={selected.id} device={selected} />
           )}
@@ -290,7 +296,8 @@ function DeviceSelection({
                 rapooModelFor(selected) ||
                 finalmouseModelFor(selected) ||
                 isGWolves(selected) ||
-                isPulsar(selected))
+                isPulsar(selected) ||
+                isMchose(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&
