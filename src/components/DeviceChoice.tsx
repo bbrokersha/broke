@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "motion/react";
 import type { DeviceKind } from "./DeviceSculpture";
-import { ScrambleText } from "./ScrambleText";
 import { DeviceSpecs } from "./DeviceSpecs";
 export const choices: {
   kind: DeviceKind;
@@ -42,7 +41,6 @@ export function DeviceChoice({
   const [active, setActive] = useState(false);
   const [near, setNear] = useState(false);
   const nearRef = useRef(false);
-  const [pulse, setPulse] = useState(0);
   const card = useRef<HTMLElement>(null);
   const reduce = useReducedMotion();
   // Wide screens show one shared readout on the stage; only narrow cards
@@ -56,20 +54,15 @@ export function DeviceChoice({
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
-  // Re-decode the name whenever this device takes the home stage.
-  useEffect(() => {
-    if (current) setPulse((n) => n + 1);
-  }, [current]);
   useEffect(() => {
     const node = card.current;
     if (!node) return;
-    // The 3D viewer reports cursor proximity; replay the title on each approach.
+    // The 3D viewer reports cursor proximity.
     const enter = (event: Event) => {
       const isNear = !!(event as CustomEvent<{ near: boolean }>).detail?.near;
       if (isNear === nearRef.current) return;
       nearRef.current = isNear;
       setNear(isNear);
-      if (isNear) setPulse((n) => n + 1);
     };
     node.addEventListener("device-presence", enter);
     if (reduce) return () => node.removeEventListener("device-presence", enter);
@@ -113,7 +106,6 @@ export function DeviceChoice({
       onFocus={() => {
         setActive(true);
         onPreview?.();
-        setPulse((n) => n + 1);
       }}
       onBlur={() => setActive(false)}
     >
@@ -135,9 +127,7 @@ export function DeviceChoice({
       </div>
       <div className="choice-caption">
         <div>
-          <h2>
-            <ScrambleText text={label} trigger={pulse} />
-          </h2>
+          <h2>{label}</h2>
           <p>{caption}</p>
         </div>
       </div>

@@ -367,6 +367,18 @@ function DeviceSelection({
   );
 }
 const order: DeviceKind[] = ["headphones", "mouse", "keyboard"];
+/** One of these opens the home page; picked once per visit. */
+const headlines = [
+  "Tune every device you own.",
+  "Your gear, set up your way.",
+  "Every setting, one place.",
+  "Plug in. Make it yours.",
+  "Small changes, big difference.",
+  "Made to fit your hands.",
+  "Your desk, finely tuned.",
+  "Quiet tools for loud setups.",
+];
+const headline = headlines[Math.floor(Math.random() * headlines.length)];
 /**
  * The one way in: the browser asks which device to share, BROKE works out
  * what it is and opens its controls. A device shared before is recognised
@@ -419,7 +431,7 @@ function ConnectBar({
         ref={buttonRef}
         className="connect-hero"
         disabled={busy || !supported}
-        aria-describedby="connect-note"
+        aria-describedby={!supported || !known ? "connect-note" : undefined}
         onClick={() => void (known ? open(known) : ask())}
       >
         <span className="connect-pulse" aria-hidden="true" />
@@ -434,13 +446,13 @@ function ConnectBar({
         </span>
         <ArrowRight size={18} />
       </button>
-      <p id="connect-note" className="connect-note">
-        {!supported
-          ? "Device access needs desktop Chrome or Edge. Everything else works here."
-          : known
-            ? "Recognised from last time — no new permission needed."
+      {(!supported || !known) && (
+        <p id="connect-note" className="connect-note">
+          {!supported
+            ? "Device access needs desktop Chrome or Edge. Everything else works here."
             : "Your browser asks which device to share. BROKE recognises it and opens the right controls."}
-      </p>
+        </p>
+      )}
       {known && supported && (
         <button
           type="button"
@@ -630,10 +642,6 @@ export function App() {
             </svg>
             BROKE
           </a>
-          <span className="header-note">
-            <span />
-            Just you and your gear.
-          </span>
         </header>
         <main className="main-stage">
           <>
@@ -654,21 +662,13 @@ export function App() {
                 transition={{ duration: reduce ? 0 : 0.22 }}
               >
                 <div className="intro">
-                  <motion.p
-                    className="intro-eyebrow"
-                    initial={reduce ? false : { opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ delay: 0.05, duration: 0.6 }}
-                  >
-                    LESS, BUT BETTER.
-                  </motion.p>
                   <h1 id="chooser-title">
                     <motion.span
                       initial={reduce ? false : { y: "110%", rotate: 3 }}
                       animate={{ y: 0, rotate: 0 }}
                       transition={{ duration: 0.85, ease: [0.22, 1, 0.36, 1] }}
                     >
-                      <PixelText text="Your gear. Your rules." />
+                      <PixelText text={headline} />
                     </motion.span>
                   </h1>
                   <motion.p
@@ -722,13 +722,6 @@ export function App() {
           current={current}
           onSelect={setKind}
         />
-        <footer className="site-footer">
-          <span>Made for your everyday.</span>
-          <span className="privacy-note">
-            <span />
-            Private by design
-          </span>
-        </footer>
       </div>
     </MotionConfig>
   );

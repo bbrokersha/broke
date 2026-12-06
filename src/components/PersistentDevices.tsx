@@ -259,8 +259,6 @@ export function PersistentDevices({
                 <span className="split-corner" />
                 <span className="split-corner" />
                 <span className="split-scan" />
-                <span className="split-ruler split-ruler-x" />
-                <span className="split-ruler split-ruler-y" />
                 <div className="split-callouts" />
                 <p>
                   <span>B-{number}</span>

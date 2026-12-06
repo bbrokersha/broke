@@ -186,7 +186,7 @@ test("a device shared before is named on arrival, without a prompt", async ({
   await page.goto("/");
   const open = page.getByRole("button", { name: "Open LAMZU MAYA X 8K" });
   await expect(open).toBeVisible();
-  await expect(page.getByText("Recognised from last time")).toBeVisible();
+  await expect(page.getByText("Recognised from last time")).toHaveCount(0);
   expect(await page.evaluate(() => (window as any).hidLog.requests)).toBe(0);
   await open.click();
   await expect(page).toHaveURL(/#mouse$/);
