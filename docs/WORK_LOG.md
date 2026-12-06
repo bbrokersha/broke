@@ -719,3 +719,15 @@
 Тот же запрос. Файлы: `gwolves.ts`, `GWolvesConsole.tsx`, `App.tsx`, `services/browser.ts`, `tests/gwolves.test.ts` (4, эмулируемая мышь). Браузерный e2e: `tests/e2e/gwolves.spec.ts`. Не проверено физически.
 
 Результаты: 192 unit-теста пройдено; e2e без WebGL: 36 пройдено, 6 3D пропущено.
+
+## 2026-12-06 / мыши Pulsar и исправление контрольной суммы ATK
+
+Запрос: «Так, спробуй Pulsar».
+
+- Файлы: `pulsar.ts`, `pulsarMice.json`, `PulsarConsole.tsx`, `App.tsx`, `services/browser.ts`, `tests/pulsar.test.ts` (5), `tests/e2e/pulsar.spec.ts`, `atk.ts`, `tests/atk.test.ts`.
+- Заметок OpenATK не хватало для кодировки значений, поэтому прочитан (как текст, без запуска у нас) код и JSON официальной страницы bbb.pulsar.gg/cMouse.
+- Найдено при тестах: `atkPacket` считал контрольную сумму неверно для адресов памяти выше 255. Это затрагивало чтение и запись DPI на ATK/VXE ff04 с PAW3955 (строки с `0x1B00`). Исправлено, добавлен регрессионный тест.
+- Не проверено физически — только эмулируемая мышь.
+
+Результаты: `npm run check` — 198 unit-тестов пройдено; `prettier --check` чисто; `CI=1 npx playwright test -c playwright.production.config.ts --workers=2` — 38 пройдено, 6 3D пропущено (3D-код не менялся).
+Следующий шаг: проверка на настоящих устройствах; MCHOSE — только после разбора кода производителя.

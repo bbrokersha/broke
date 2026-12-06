@@ -1,0 +1,210 @@
+import { expect, it } from "vitest";
+import {
+  applyPulsar,
+  isPulsar,
+  pulsarModel,
+  pulsarRow,
+  readPulsar,
+  validPulsarDpi,
+  type PulsarChange,
+  type PulsarHid,
+} from "@/services/hardware/pulsar";
+
+type Listener = (e: { reportId: number; data: DataView }) => void;
+type Sensor = "x" | "5" | "m";
+/** Model ids of one mouse per sensor. */
+const MID: Record<Sensor, number> = { x: 1, "5": 68, m: 101 };
+
+/** An emulated Pulsar: memory behind 16-byte report 8 commands. */
+class Pulsar {
+  opened = false;
+  vendorId = 0x3710;
+  productId = 0x3414;
+  productName = "mouse";
+  collections = [{ outputReports: [{ reportId: 8 }] }];
+  memory = new Uint8Array(0x1c00);
+  writes: number[][] = [];
+  cid = 87;
+  mid: number;
+  type = 1;
+  online = 1;
+  silent = false;
+  ignoreWrites = false;
+  private listeners = new Set<Listener>();
+  constructor(sensor: Sensor = "x") {
+    this.mid = MID[sensor];
+    const pair = (a: number, v: number) => this.memory.set([v, 85 - v], a);
+    pair(0, 1); // 1000 Hz
+    pair(2, 2);
+    pair(4, 1);
+    pair(10, 1);
+    pair(169, 3);
+    pair(171, 1);
+    pair(173, 6);
+    pair(175, 0);
+    pair(177, 0);
+    [400, 800].forEach((d, i) =>
+      this.memory.set(
+        pulsarRow(sensor, d),
+        sensor === "m" ? 0x1b00 + 6 * i : 12 + 4 * i,
+      ),
+    );
+  }
+  async open() {
+    this.opened = true;
+  }
+  async close() {
+    this.opened = false;
+  }
+  addEventListener(_: string, l: Listener) {
+    this.listeners.add(l);
+  }
+  removeEventListener(_: string, l: Listener) {
+    this.listeners.delete(l);
+  }
+  async sendReport(id: number, p: Uint8Array) {
+    expect(this.opened).toBe(true);
+    expect(id).toBe(8);
+    expect(p).toHaveLength(16);
+    expect((8 + p.reduce((a, b) => a + b, 0)) & 255).toBe(85);
+    if (this.silent) return;
+    const [command, , hi, lo, length] = p;
+    const address = (hi << 8) | lo;
+    const r = new Uint8Array(16);
+    r.set(p.slice(0, 5));
+    if (command === 1) r.set([this.cid, this.mid, this.type], 9);
+    if (command === 3) r[5] = this.online;
+    if (command === 4) r.set([77, 0], 5);
+    if (command === 18) r.set([3, 5], 5);
+    if (command === 7) {
+      this.writes.push([address, ...p.slice(5, 5 + length)]);
+      if (!this.ignoreWrites) this.memory.set(p.slice(5, 5 + length), address);
+    }
+    if (command === 8) r.set(this.memory.slice(address, address + length), 5);
+    queueMicrotask(() => {
+      for (const l of this.listeners) {
+        // A status report first: it must not be taken as the reply.
+        l({ reportId: 8, data: new DataView(Uint8Array.of(10, 0).buffer) });
+        l({ reportId: 8, data: new DataView(r.buffer) });
+      }
+    });
+  }
+}
+const hid = (m: Pulsar) => m as unknown as PulsarHid;
+
+it("claims only the mouse configurator ids on the Pulsar vendor id", () => {
+  expect(isPulsar({ vendorId: 0x3710, productId: 0x3414 })).toBe(true);
+  expect(isPulsar({ vendorId: 0x3710, productId: 0x5406 })).toBe(true);
+  // eS keyboard and eS Xlite ids, and a CompX id that ATK also uses.
+  expect(isPulsar({ vendorId: 0x3710, productId: 0x2402 })).toBe(false);
+  expect(isPulsar({ vendorId: 0x3710, productId: 0x9604 })).toBe(false);
+  expect(isPulsar({ vendorId: 0x3554, productId: 0xf517 })).toBe(false);
+  expect(pulsarModel(1)?.sensor).toBe("x");
+  expect(pulsarModel(101)).toMatchObject({
+    name: "Feinmann F01 Noctua Edition",
+    sensor: "m",
+  });
+  expect(pulsarModel(161)).toBeNull();
+});
+
+it("reads a mouse without writing and refuses unknown or absent ones", async () => {
+  const m = new Pulsar();
+  const s = await readPulsar(hid(m), 5);
+  expect(s).toMatchObject({
+    model: { name: "X2 CrazyLight Mini", sensor: "x" },
+    firmware: "3.05",
+    wired: false,
+    battery: { percent: 77, charging: false },
+    hertz: 1000,
+    active: 2,
+    lod: 1,
+    debounce: 3,
+    sleep: 60,
+    motionSync: true,
+    angleSnap: false,
+    ripple: false,
+  });
+  expect(s.stages.map((d) => d.x)).toEqual([400, 800]);
+  // A 4K receiver.
+  expect(s.rates).toEqual([125, 250, 500, 1000, 2000, 4000]);
+  expect(m.writes).toEqual([]);
+  expect(m.opened).toBe(false);
+  m.online = 0;
+  await expect(readPulsar(hid(m), 5)).rejects.toThrow("no mouse connected");
+  m.cid = 1;
+  await expect(readPulsar(hid(m), 5)).rejects.toThrow("does not know");
+});
+
+it("writes DPI in each sensor's format, as the vendor page encodes it", async () => {
+  // [x low, y low, high and range bits, check], computed by hand.
+  expect(pulsarRow("x", 800)).toEqual([79, 79, 0x00, 183]);
+  expect(pulsarRow("x", 10050)).toEqual([0, 0, 0x22, 51]);
+  expect(pulsarRow("x", 32000)).toEqual([119, 119, 0x33, 52]);
+  expect(pulsarRow("5", 32000)).toEqual([63, 63, 0x55, 130]);
+  expect(pulsarRow("m", 42000)).toEqual([0x0f, 0xa4, 0x0f, 0xa4, 0, 239]);
+  const values: Record<Sensor, number[]> = {
+    x: [10, 10000, 10050, 30000, 30100, 32000],
+    "5": [50, 12800, 13000, 30000, 30100, 32000],
+    m: [50, 1601, 42000],
+  };
+  for (const sensor of ["x", "5", "m"] as const) {
+    const m = new Pulsar(sensor);
+    for (const value of values[sensor]) {
+      m.writes = [];
+      const s = await applyPulsar(hid(m), { kind: "dpi", stage: 2, value }, 5);
+      expect(s.stages[1]).toEqual({ x: value, y: value });
+      expect(m.writes).toEqual([
+        [sensor === "m" ? 0x1b06 : 16, ...pulsarRow(sensor, value)],
+      ]);
+    }
+  }
+  expect(validPulsarDpi(pulsarModel(1)!, 10010)).toBe(false);
+  expect(validPulsarDpi(pulsarModel(68)!, 30050)).toBe(false);
+});
+
+it("writes one setting and reads it back", async () => {
+  const m = new Pulsar();
+  const cases: [PulsarChange, number[][]][] = [
+    [{ kind: "hertz", value: 4000 }, [[0, 0x20, 53]]],
+    [{ kind: "active", value: 1 }, [[4, 0, 85]]],
+    [{ kind: "lod", value: 0.7 }, [[10, 3, 82]]],
+    [{ kind: "debounce", value: 0 }, [[169, 0, 85]]],
+    [{ kind: "motionSync", value: false }, [[171, 0, 85]]],
+    [{ kind: "angleSnap", value: true }, [[175, 1, 84]]],
+    [{ kind: "ripple", value: true }, [[177, 1, 84]]],
+    [
+      { kind: "sleep", value: 1800 },
+      [
+        [173, 180, 161],
+        [183, 180, 161],
+      ],
+    ],
+  ];
+  for (const [change, writes] of cases) {
+    m.writes = [];
+    await applyPulsar(hid(m), change, 5);
+    expect(m.writes).toEqual(writes);
+  }
+  const newer = new Pulsar("m");
+  await applyPulsar(hid(newer), { kind: "lod", value: 1.7 }, 5);
+  expect(newer.writes).toEqual([[10, 11, 74]]);
+});
+
+it("refuses bad values and reports silence or an unconfirmed write", async () => {
+  const m = new Pulsar();
+  await expect(
+    applyPulsar(hid(m), { kind: "hertz", value: 8000 }, 5),
+  ).rejects.toThrow("does not offer");
+  await expect(
+    applyPulsar(hid(m), { kind: "dpi", stage: 3, value: 800 }, 5),
+  ).rejects.toThrow("2 stages");
+  expect(m.writes).toEqual([]);
+  m.ignoreWrites = true;
+  await expect(
+    applyPulsar(hid(m), { kind: "ripple", value: true }, 5),
+  ).rejects.toThrow("did not confirm");
+  expect(m.writes).toHaveLength(1);
+  m.silent = true;
+  await expect(readPulsar(hid(m), 5)).rejects.toThrow("did not answer");
+  expect(m.opened).toBe(false);
+});
