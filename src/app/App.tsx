@@ -16,6 +16,8 @@ import { MchoseConsole } from "@/components/controls/MchoseConsole";
 import { isMchose } from "@/services/hardware/mchose";
 import { EggConsole } from "@/components/controls/EggConsole";
 import { isEgg } from "@/services/hardware/endgame";
+import { KeychronMouseConsole } from "@/components/controls/KeychronMouseConsole";
+import { keychronModelFor } from "@/services/hardware/keychronMouse";
 import { isAtkMouse } from "@/services/hardware/atk";
 import { isAtkNk } from "@/services/hardware/atkNk";
 import { isArctisNova5 } from "@/services/hardware/arctis";
@@ -225,7 +227,8 @@ function DeviceSelection({
                 (kind === "mouse" && isGWolves(selected)) ||
                 (kind === "mouse" && isPulsarFamily(selected)) ||
                 (kind === "mouse" && isMchose(selected)) ||
-                (kind === "mouse" && isEgg(selected))
+                (kind === "mouse" && isEgg(selected)) ||
+                (kind === "mouse" && keychronModelFor(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -275,6 +278,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isMchose(selected) && (
             <MchoseConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && keychronModelFor(selected) && (
+            <KeychronMouseConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" && selected && isEgg(selected) && (
             <EggConsole key={selected.id} device={selected} />
           )}
@@ -304,7 +310,8 @@ function DeviceSelection({
                 isGWolves(selected) ||
                 isPulsarFamily(selected) ||
                 isMchose(selected) ||
-                isEgg(selected))
+                isEgg(selected) ||
+                keychronModelFor(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

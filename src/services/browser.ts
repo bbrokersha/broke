@@ -9,6 +9,7 @@ import { isGWolves } from "./hardware/gwolves";
 import { isPulsarFamily } from "./hardware/pulsar";
 import { isMchose } from "./hardware/mchose";
 import { isEgg } from "./hardware/endgame";
+import { keychronModelFor } from "./hardware/keychronMouse";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
 import { razerInterface } from "./hardware/razer";
@@ -193,6 +194,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isPulsarFamily(device) ||
             isMchose(device) ||
             isEgg(device) ||
+            keychronModelFor(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)
