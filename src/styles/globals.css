@@ -4680,12 +4680,15 @@ body {
 @media (min-width: 901px) {
   html:has(.chooser),
   html:has(.chooser) body {
-    background: radial-gradient(
-        ellipse 70% 60% at 50% 46%,
-        #18233a 0%,
-        #090d17 72%
-      )
-      #090d17;
+    background:
+      radial-gradient(
+          circle 380px at var(--sx, 50%) var(--sy, 46%),
+          #9db4ff2b,
+          #9db4ff00
+        )
+        fixed,
+      radial-gradient(ellipse 70% 60% at 50% 46%, #18233a 0%, #090d17 72%)
+        #090d17;
   }
   .main-stage:has(.chooser) {
     max-width: none;

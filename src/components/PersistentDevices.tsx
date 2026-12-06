@@ -61,6 +61,40 @@ export function PersistentDevices({
     window.addEventListener("broke-focus", focus);
     return () => window.removeEventListener("broke-focus", focus);
   }, []);
+  // A soft light follows the cursor across the page background (see
+  // `html:has(.chooser)` in globals.css). Eased; skipped for touch/reduced motion.
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const root = document.documentElement;
+    let tx = window.innerWidth / 2,
+      ty = window.innerHeight * 0.46,
+      x = tx,
+      y = ty,
+      frame = 0;
+    const tick = () => {
+      x += (tx - x) * 0.08;
+      y += (ty - y) * 0.08;
+      root.style.setProperty("--sx", `${x.toFixed(1)}px`);
+      root.style.setProperty("--sy", `${y.toFixed(1)}px`);
+      frame =
+        Math.abs(tx - x) + Math.abs(ty - y) > 0.5
+          ? requestAnimationFrame(tick)
+          : 0;
+    };
+    const move = (e: PointerEvent) => {
+      if (e.pointerType === "touch") return;
+      tx = e.clientX;
+      ty = e.clientY;
+      if (!frame) frame = requestAnimationFrame(tick);
+    };
+    window.addEventListener("pointermove", move);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      cancelAnimationFrame(frame);
+      root.style.removeProperty("--sx");
+      root.style.removeProperty("--sy");
+    };
+  }, []);
   useEffect(() => {
     const query = window.matchMedia(HERO_QUERY);
     const update = () => setHero(query.matches);
