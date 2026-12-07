@@ -17,11 +17,19 @@ test("the home stage shows one device at a time, changes on its own and holds un
   const opacity = (kind: string) =>
     device(kind).evaluate((n) => Number(getComputedStyle(n).opacity));
   // One device on stage; the other two wait out of sight, on either side.
-  await expect(device("headphones")).toHaveAttribute("data-turn", "on");
-  await expect(device("mouse")).toHaveAttribute("data-turn", "next");
-  await expect(device("keyboard")).toHaveAttribute("data-turn", "past");
-  await expect.poll(() => opacity("headphones")).toBe(1);
-  await expect.poll(() => opacity("mouse")).toBe(0);
+  // Rest the pointer on it first so the stage holds while it is checked.
+  const kinds = ["headphones", "mouse", "keyboard"];
+  await page.locator('[data-turn="on"] .persistent-frame').hover();
+  const on = (await page
+    .locator('[data-turn="on"]')
+    .getAttribute("data-persistent-device"))!;
+  const next = kinds[(kinds.indexOf(on) + 1) % 3],
+    past = kinds[(kinds.indexOf(on) + 2) % 3];
+  await expect(device(next)).toHaveAttribute("data-turn", "next");
+  await expect(device(past)).toHaveAttribute("data-turn", "past");
+  await expect.poll(() => opacity(on)).toBe(1);
+  await expect.poll(() => opacity(next)).toBe(0);
+  await page.mouse.move(10, 980);
   // All three share the same stage.
   const places = await page.evaluate(() =>
     ["headphones", "mouse", "keyboard"].map((k) => {
@@ -34,11 +42,12 @@ test("the home stage shows one device at a time, changes on its own and holds un
   expect(new Set(places).size).toBe(1);
   // Nothing on the page picks the device: no names to point at.
   await expect(page.locator(".choice-caption").first()).toBeHidden();
-  // Three bars show the turns; the current one fills.
-  await expect(page.locator(".stage-progress i")).toHaveCount(3);
-  await expect(page.locator(".stage-progress .is-current")).toHaveCount(1);
+  // No bars counting down a turn; only the two arrows.
+  await expect(page.locator(".stage-progress")).toHaveCount(0);
   // The next device comes on by itself.
   await waitForTurn(page, "mouse");
+  // (held under the pointer while it is checked)
+  await device("mouse").locator(".persistent-frame").hover();
   await expect.poll(() => opacity("mouse")).toBe(1);
   await expect.poll(() => opacity("headphones")).toBe(0);
   // The arrows and ←/→ move the showreel by hand.
@@ -66,14 +75,17 @@ test("the home stage shows one device at a time, changes on its own and holds un
     ),
   ).toBe(true);
   // Resting the pointer on it holds the stage past its turn.
-  await page.getByRole("button", { name: "Open mouse controls" }).hover();
-  await expect(page.locator(".stage-progress")).toHaveAttribute(
-    "data-held",
-    "",
-  );
-  await page.waitForTimeout(11000);
+  const model = device("mouse").locator(".persistent-frame");
+  await model.hover();
+  await page.waitForTimeout(8000);
   await expect(device("mouse")).toHaveAttribute("data-turn", "on");
-  // Clicking it opens the device page.
-  await page.getByRole("button", { name: "Open mouse controls" }).click();
-  await expect(page).toHaveURL(/#mouse$/);
+  // The model is not a way in: clicking it opens nothing. A device page
+  // opens when a connected device is recognised.
+  await expect(
+    page.getByRole("button", { name: /Open .* controls/ }),
+  ).toHaveCount(0);
+  await model.click();
+  await page.waitForTimeout(500);
+  await expect(page).not.toHaveURL(/#mouse$/);
+  await expect(page.locator(".chooser")).toBeVisible();
 });

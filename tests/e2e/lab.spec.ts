@@ -32,7 +32,7 @@ test("continuous real model selection, automatic reveal and reverse navigation",
     // The home stage shows one device at a time and changes on its own:
     // wait for this one, then rest the pointer on it, which holds it.
     await waitForTurn(page, kind);
-    await visual.hover();
+    await visual.locator(".persistent-frame").hover();
     await expect
       .poll(async () => Number(await canvas.getAttribute("data-reveal")))
       .toBeGreaterThan(0.38);
@@ -40,9 +40,7 @@ test("continuous real model selection, automatic reveal and reverse navigation",
       path: `outputs/broke-${kind}-hover.png`,
       fullPage: true,
     });
-    await page
-      .getByRole("button", { name: `Open ${kind} controls`, exact: true })
-      .click();
+    await openDevice(page, kind);
     await expect(
       page.getByRole("region", { name: new RegExp(`${kind} selection`, "i") }),
     ).toBeVisible();
@@ -76,6 +74,8 @@ test("continuous real model selection, automatic reveal and reverse navigation",
       await canvas.evaluate((n) => n === (window as any).originalCanvas),
     ).toBe(true);
     await page.waitForTimeout(850);
+    // Back home the pointer would rest on the stage and hold it; move off.
+    await page.mouse.move(8, 990);
   }
   await page.goto("/#mouse");
   await expect(

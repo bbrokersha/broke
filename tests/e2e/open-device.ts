@@ -1,9 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 
 /**
- * Open one device's page by hand, as a visitor without a connected device
- * would: headphones from the link under the connect button, the others by
- * waiting for the device's turn on the stage and clicking its model.
+ * Open one device's page without a connected device. Headphones have a link
+ * under the connect button; the mouse and keyboard pages open only when a
+ * device is recognised (clicking a model does nothing), so here they are
+ * opened by their address, as a bookmark would.
  */
 export async function openDevice(page: Page, kind: string) {
   if (kind === "headphones") {
@@ -12,10 +13,9 @@ export async function openDevice(page: Page, kind: string) {
       .click();
     return;
   }
-  await waitForTurn(page, kind);
-  await page
-    .getByRole("button", { name: `Open ${kind} controls`, exact: true })
-    .click();
+  await page.evaluate((k) => {
+    location.hash = k;
+  }, kind);
 }
 
 export const connectButton = (page: Page) =>

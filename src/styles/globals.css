@@ -5210,10 +5210,9 @@ html:has(.selection-view) body {
   }
 }
 
-/* ───────────── Home showreel: progress instead of a menu ─────────────
-   The stage changes device on its own (App TURN_MS). Three thin bars say
-   where it is; the current one fills over its turn and waits, full, while
-   the pointer rests on the device. */
+/* ───────────── Home showreel: arrows instead of a menu ─────────────
+   The stage changes device on its own (App TURN_MS); two arrows on either
+   side of it move it by hand. Nothing shows how long a turn lasts. */
 .stage-nav {
   display: none;
 }
@@ -5227,29 +5226,29 @@ html:has(.selection-view) body {
     box-shadow: none;
   }
   .stage-nav {
-    order: 1;
-    position: relative;
+    position: absolute;
     z-index: 6;
+    top: calc(var(--stage-h) * 0.5 - 22px);
+    left: 50%;
+    width: min(88vw, 1320px);
+    translate: -50% 0;
     display: flex;
-    align-items: center;
-    gap: 14px;
-  }
-  .stage-progress {
-    display: flex;
-    gap: 6px;
+    justify-content: space-between;
+    pointer-events: none;
   }
   .stage-arrow {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     border: 0;
     border-radius: 999px;
     background: #161618;
-    box-shadow: inset 0 0 0 1px #ffffff0d;
+    box-shadow: inset 0 0 0 1px #ffffff12;
     color: var(--dim);
     cursor: pointer;
+    pointer-events: auto;
     transition:
       background 0.25s,
       color 0.25s,
@@ -5267,46 +5266,34 @@ html:has(.selection-view) body {
     box-shadow: 0 0 0 2px var(--ivory);
   }
   .stage-arrow svg {
-    width: 14px;
-    height: 14px;
+    width: 16px;
+    height: 16px;
     fill: none;
     stroke: currentColor;
     stroke-width: 1.6;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
-  .stage-progress i {
-    display: block;
-    width: 46px;
-    height: 2px;
-    border-radius: 2px;
-    background: #ffffff1f;
-    overflow: hidden;
+  /* The stage canvas spans the page; a device waiting at the side must not
+     widen it. */
+  html:has(.chooser) body {
+    overflow-x: clip;
   }
-  .stage-progress b {
-    display: block;
-    height: 100%;
-    background: var(--ivory, #ededee);
-    transform: scaleX(0);
-    transform-origin: left;
-  }
-  .stage-progress .is-current b {
-    animation: turn-fill var(--turn, 9s) linear forwards;
-  }
-  /* Held: the bar stops where it is and goes on from there. */
-  .stage-progress[data-held] .is-current b {
-    animation-play-state: paused;
-  }
-}
-@keyframes turn-fill {
-  to {
-    transform: scaleX(1);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .stage-progress .is-current b {
-    animation: none;
-    transform: scaleX(1);
+  /* A bigger field of dots for the bigger stage. */
+  .chooser::before {
+    top: -120px;
+    width: 100vw;
+    height: calc(var(--stage-h) + 320px);
+    -webkit-mask-image: radial-gradient(
+      ellipse 62% 58% at 50% 50%,
+      #000 0%,
+      #0000 100%
+    );
+    mask-image: radial-gradient(
+      ellipse 62% 58% at 50% 50%,
+      #000 0%,
+      #0000 100%
+    );
   }
 }
 
@@ -5453,6 +5440,12 @@ html:has(.selection-view) body {
    The stage's canvas reaches past the stage on every side (PersistentDevices
    BLEED_X/Y), under the text, so a device swinging in close is never cut by
    an edge. Only the stage itself (.persistent-frame) takes the pointer. */
+/* The 3D library sets pointer-events on its own wrappers; on the page-wide
+   home canvas they would catch the cursor everywhere above the stage. */
+.persistent-hit[data-bleed] .device-viewer,
+.persistent-hit[data-bleed] .device-viewer * {
+  pointer-events: none !important;
+}
 .persistent-hit[data-bleed] {
   position: relative;
   pointer-events: none;
@@ -5464,14 +5457,10 @@ html:has(.selection-view) body {
   z-index: 2;
   border-radius: 28px;
   pointer-events: auto;
-  cursor: pointer;
 }
-.persistent-hit[data-bleed]:focus-visible {
-  outline: none;
-}
-.persistent-hit[data-bleed]:focus-visible .persistent-frame {
-  outline: 1px solid #ddd;
-  outline-offset: -4px;
+/* The models only show; a device page opens from Add device. */
+.persistent-device:not(.is-configuring) .persistent-hit {
+  cursor: default;
 }
 @media (min-width: 901px) {
   .chooser .intro,

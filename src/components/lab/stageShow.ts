@@ -30,13 +30,22 @@ type Prepared = ReturnType<typeof prepareModel>;
  * Everything here is decoration on top of the prepared model; it never moves
  * the parts itself (the viewer does, from the returned `reveal`).
  */
-export const SHOW_SECONDS = 7.4;
+// The timeline below is written in "story" seconds (7.4 in all); PACE plays
+// it faster so the devices change more often.
+const PACE = 1.35;
+export const SHOW_SECONDS = 7.4 / PACE;
 
 const smooth = (a: number, b: number, v: number) => {
   const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
+// How much larger the device grows as it swings in close.
+const CLOSE: Record<DeviceKind, number> = {
+  headphones: 0.6,
+  mouse: 0.7,
+  keyboard: 0.32,
+};
 const OPEN: Record<DeviceKind, number> = {
   headphones: 0.62,
   mouse: 0.8,
@@ -298,6 +307,7 @@ export function applyShow(show: Show, t: number | null): ShowPose | null {
     return null;
   }
   show.active = true;
+  t *= PACE;
   // Light pours in and lands on the surface.
   show.pointsMaterial.uniforms.uProgress.value = smooth(0.3, 2.5, t) * 1.7;
   const dots = smooth(0.2, 0.5, t) * (1 - smooth(2.4, 3.2, t));
@@ -333,6 +343,6 @@ export function applyShow(show: Show, t: number | null): ShowPose | null {
     reveal: open * OPEN[show.kind],
     yaw: (1 - turn) * -1.5 + close * 0.25,
     pitch: close * 0.3,
-    scale: 1 + close * 0.42,
+    scale: 1 + close * CLOSE[show.kind],
   };
 }

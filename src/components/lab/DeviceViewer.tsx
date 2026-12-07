@@ -26,6 +26,7 @@ import { ViewerFallback } from "../ViewerFallback";
 import { prepareModel, cameraDistance, previewDistance } from "./model";
 import { anchorsFor, updateCallouts } from "./callouts";
 import { applyShow, buildShow, SHOW_SECONDS, type Show } from "./stageShow";
+import { softwareWebGl } from "./softwareWebGl";
 
 export type ViewRect = { x: number; y: number; w: number; h: number };
 /**
@@ -48,6 +49,13 @@ const OPEN_SECONDS = 1.6;
 const CLOSE_SECONDS = 1.0;
 // How far parts open in the single-column (narrow) configuration view.
 const MOBILE_OPEN = { headphones: 0.6, mouse: 0.8, keyboard: 0.55 } as const;
+// Camera distance on the desktop home stage relative to a snug fit: under 1
+// shows the device larger than the stage frame (it may pass under the text).
+export const HOME_ZOOM = {
+  headphones: 0.78,
+  mouse: 0.66,
+  keyboard: 0.86,
+} as const;
 const SWAY = 0.32; // rad, idle sway of the models on the device cards
 const SPIN_SPEED = 0.2; // rad/s, slow turntable while inspected
 
@@ -201,7 +209,7 @@ function Model(props: ViewerProps) {
     [data],
   );
   useEffect(() => {
-    if (!onHomeStage || still) return;
+    if (!onHomeStage || still || softwareWebGl) return;
     const idle =
       window.requestIdleCallback ??
       ((cb: () => void) => window.setTimeout(cb, 400));
@@ -324,12 +332,10 @@ function Model(props: ViewerProps) {
     const fov = (cam.fov * Math.PI) / 180;
     const { card, panel } = s;
     const config = SPLIT[kind];
-    const dCard = previewDistance(
-      data.previewBounds,
-      direction,
-      card.w / card.h,
-      fov,
-    );
+    // The card is the home stage, which frames its device larger.
+    const dCard =
+      previewDistance(data.previewBounds, direction, card.w / card.h, fov) *
+      HOME_ZOOM[kind];
     const dPanel =
       cameraDistance(data.previewRadius, panel.w / panel.h, fov) * config.zoom;
     const final = {
@@ -412,7 +418,9 @@ function Model(props: ViewerProps) {
           aspect,
           fov,
         )
-      : previewDistance(data.previewBounds, direction, aspect, fov);
+      : previewDistance(data.previewBounds, direction, aspect, fov) *
+        // The desktop home stage shows its device larger.
+        (fw > 0 ? HOME_ZOOM[kind] : 1);
     frameTarget.current = direction.clone().multiplyScalar(distance);
     if (!framed.current || reduce) {
       camera.position.copy(frameTarget.current);
@@ -471,6 +479,9 @@ function Model(props: ViewerProps) {
       if (e.pointerType === "touch" || document.hidden) return;
       if (stageRef.current || inspection || dormantRef.current) return;
       lastPointer = e;
+      // Measured on every move: the stage slides its device in and out
+      // with transforms, which no resize or scroll event reports.
+      rect = stageRect();
       const dx = (e.clientX - rect.left - rect.width / 2) / rect.width,
         dy = (e.clientY - rect.top - rect.height / 2) / rect.height;
       const strength = Math.max(0, 1 - Math.hypot(dx, dy) / 1.15);
@@ -580,6 +591,8 @@ function Model(props: ViewerProps) {
     // A turn that starts before its show is ready waits, unseen, for it:
     // the device appears with its light, never as a plain model first.
     if (presentation.current) presentation.current.visible = !waiting;
+    // The home stage's turn starts counting once the device is seen (App).
+    gl.domElement.dataset.waiting = String(waiting);
     if (waiting) featuredTime.current = 0;
     else if (
       featured &&

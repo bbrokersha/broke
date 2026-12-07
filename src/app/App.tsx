@@ -373,9 +373,9 @@ function DeviceSelection({
   );
 }
 const order: DeviceKind[] = ["headphones", "mouse", "keyboard"];
-/** One device's time on the home stage: its show (stageShow.ts, 7.4 s) and
- *  a moment of the finished device. */
-const TURN_MS = 9000;
+/** One device's time on the home stage: its show (stageShow.ts, about
+ *  5.5 s) and a short look at the finished device. */
+const TURN_MS = 6000;
 /** One of these opens the home page; picked once per visit. */
 const headlines = [
   "Tune every device you own.",
@@ -627,22 +627,46 @@ export function App() {
       turnLeft.current = TURN_MS;
     }
     if (kind || held) return;
-    const started = performance.now();
-    let timer = 0;
-    const arm = (wait: number) => {
-      timer = window.setTimeout(() => {
-        // A device still flying back from its page finishes first.
-        if (document.querySelector(".persistent-device.is-split")) arm(1000);
-        else step(1);
-      }, wait);
+    // A turn counts from the moment its device is on screen: its model is
+    // loaded and its show ready (or it has an illustration instead), so a
+    // slow first load never eats the first device's turn.
+    const seen = () => {
+      const device = document.querySelector(
+        `[data-persistent-device="${current}"]`,
+      );
+      return (
+        !device ||
+        !!device.querySelector("[data-fallback]") ||
+        !!device.querySelector(
+          '.device-viewer[data-ready="true"] canvas:not([data-waiting="true"])',
+        )
+      );
     };
-    arm(turnLeft.current);
+    let started = 0,
+      timer = 0;
+    const tick = () => {
+      if (!started) {
+        if (!seen()) {
+          timer = window.setTimeout(tick, 250);
+          return;
+        }
+        started = performance.now();
+        timer = window.setTimeout(tick, turnLeft.current);
+        return;
+      }
+      // A device still flying back from its page finishes first.
+      if (document.querySelector(".persistent-device.is-split"))
+        timer = window.setTimeout(tick, 1000);
+      else step(1);
+    };
+    tick();
     return () => {
       window.clearTimeout(timer);
-      turnLeft.current = Math.max(
-        300,
-        turnLeft.current - (performance.now() - started),
-      );
+      if (started)
+        turnLeft.current = Math.max(
+          300,
+          turnLeft.current - (performance.now() - started),
+        );
     };
   }, [kind, held, current]);
   // The arrows (and ←/→ on the home page) move the showreel by hand.
@@ -787,8 +811,7 @@ export function App() {
                     />
                   ))}
                 </div>
-                {/* Where the showreel is: one bar per device, the current one
-                    fills over its turn; arrows on either side move it. */}
+                {/* Arrows on either side of the stage move the showreel. */}
                 <div className="stage-nav">
                   <button
                     type="button"
@@ -800,21 +823,6 @@ export function App() {
                       <path d="M10 3 5 8l5 5" />
                     </svg>
                   </button>
-                  <div
-                    className="stage-progress"
-                    aria-hidden="true"
-                    data-held={held ? "" : undefined}
-                  >
-                    {order.map((k) => (
-                      <i
-                        key={k}
-                        className={k === current ? "is-current" : ""}
-                        style={{ ["--turn" as string]: `${TURN_MS}ms` }}
-                      >
-                        <b key={k === current ? current : undefined} />
-                      </i>
-                    ))}
-                  </div>
                   <button
                     type="button"
                     className="stage-arrow"
@@ -839,12 +847,7 @@ export function App() {
             )}
           </>
         </main>
-        <PersistentDevices
-          selected={kind}
-          current={current}
-          onSelect={setKind}
-          onHold={setHeld}
-        />
+        <PersistentDevices selected={kind} current={current} onHold={setHeld} />
       </div>
     </MotionConfig>
   );

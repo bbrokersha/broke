@@ -11,6 +11,7 @@ import { motion, useReducedMotion } from "motion/react";
 import type { DeviceKind } from "./DeviceSculpture";
 import type { SplitStage, ViewRect } from "./lab/DeviceViewer";
 import { choices } from "./DeviceChoice";
+import { softwareWebGl } from "./lab/softwareWebGl";
 const Viewer = lazy(() => import("./lab/DeviceViewer"));
 const kinds: DeviceKind[] = ["headphones", "mouse", "keyboard"];
 type Rect = {
@@ -35,18 +36,16 @@ const centred = (panel: ViewRect): ViewRect => ({
   h: panel.h * 0.28,
 });
 const HERO_QUERY = "(min-width: 901px)";
-// Margin of the home stage's canvas around the stage, as a share of it.
-const BLEED_X = 0.12,
-  BLEED_Y = 0.32;
+// How far the home stage's canvas reaches below the stage, as a share of it
+// (sideways it spans the page, upwards it reaches the top of the page).
+const BLEED_BELOW = 0.75;
 export function PersistentDevices({
   selected,
   current,
-  onSelect,
   onHold,
 }: {
   selected: DeviceKind | null;
   current: DeviceKind;
-  onSelect: (kind: DeviceKind) => void;
   /** The pointer rests on the device on stage (the showreel waits). */
   onHold?: (held: boolean) => void;
 }) {
@@ -191,7 +190,8 @@ export function PersistentDevices({
         const active = selected === kind,
           hidden = !!selected && !active && !stage;
         const dormant = hero && !selected && !stage && kind !== current;
-        const featured = hero && !selected && !stage && kind === current;
+        const featured =
+          hero && !selected && !stage && kind === current && !softwareWebGl;
         // Which way it moves: the one that just left exits to the left, the
         // next one waits on the right.
         const turn =
@@ -203,23 +203,31 @@ export function PersistentDevices({
               : "next";
         const { fixed, ...box } = rect;
         const number = choices.find((c) => c.kind === kind)?.number;
-        // Desktop home: the canvas reaches past the stage on every side, so a
-        // device that swings in close passes under the text, not into an
-        // edge. `frame` is where the stage sits inside it.
-        const bleed = hero && !selected && !stage;
-        const bx = bleed ? Math.round(box.width * BLEED_X) : 0,
-          by = bleed ? Math.round(box.height * BLEED_Y) : 0;
-        const frame = bleed
-          ? { x: bx, y: by, w: box.width, h: box.height }
-          : null;
+        // Desktop home: the canvas spans the page's width, reaches up to the
+        // top of the page and well below the stage, so a device that swings
+        // in close passes under the header and the text instead of being cut
+        // by an edge. `frame` is where the stage sits inside it.
+        const bleed = hero && !selected && !stage && !softwareWebGl;
+        const pageWidth = document.documentElement.clientWidth;
+        const left = bleed ? Math.max(0, Math.round(box.left)) : 0,
+          right = bleed
+            ? Math.max(0, Math.round(pageWidth - box.left - box.width))
+            : 0,
+          above = bleed ? Math.max(0, Math.round(box.top)) : 0,
+          below = bleed ? Math.round(box.height * BLEED_BELOW) : 0;
+        // The stage inside the canvas (the whole canvas without bleed).
+        const frame =
+          hero && !selected && !stage
+            ? { x: left, y: above, w: box.width, h: box.height }
+            : null;
         // A split stage covers the viewport; the zoom happens inside WebGL.
         const target = stage
           ? { left: 0, top: 0, width: viewport.width, height: viewport.height }
           : {
-              left: box.left - bx,
-              top: box.top - by,
-              width: box.width + 2 * bx,
-              height: box.height + 2 * by,
+              left: box.left - left,
+              top: box.top - above,
+              width: box.width + left + right,
+              height: box.height + above + below,
             };
         return (
           <motion.div
@@ -254,28 +262,15 @@ export function PersistentDevices({
             )}
             <div
               className="persistent-hit"
-              role={active ? undefined : "button"}
-              tabIndex={active || hidden || dormant || stage ? -1 : 0}
-              aria-label={active ? undefined : `Open ${kind} controls`}
+              // The model is a showpiece, not a way in: a device page opens
+              // when a connected device is recognised (Add device), never
+              // from a click on the model. Resting the pointer holds it.
               onPointerEnter={(e) => {
                 if (e.pointerType !== "touch" && !active && !dormant)
                   onHold?.(true);
               }}
               onPointerLeave={() => onHold?.(false)}
-              onFocus={() => {
-                if (!active && !dormant) onHold?.(true);
-              }}
-              onBlur={() => onHold?.(false)}
               data-bleed={frame ? "" : undefined}
-              onClick={() => {
-                if (!active) onSelect(kind);
-              }}
-              onKeyDown={(e) => {
-                if (!active && (e.key === "Enter" || e.key === " ")) {
-                  e.preventDefault();
-                  onSelect(kind);
-                }
-              }}
             >
               {frame && !dormant && (
                 // Only the stage itself takes the pointer; the margin around

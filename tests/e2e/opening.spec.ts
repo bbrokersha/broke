@@ -79,14 +79,17 @@ test("opening reveals compressed model smoothly; wheel and +/- cannot zoom", asy
       timeout: 30000,
     })
     .toBe(0);
-  // Handed back to the card: no clip, canvas sized to the card slot again.
+  // Handed back to the stage: no clip, and the stage frame inside the
+  // (page-wide) home canvas sits exactly on the stage slot again.
   await expect
     .poll(
       async () => {
         const slot = (await page
           .locator('[data-model-slot="mouse"]')
           .boundingBox())!;
-        const back = (await canvas.boundingBox())!;
+        const back = (await page
+          .locator("[data-persistent-device=mouse] .persistent-frame")
+          .boundingBox())!;
         return Math.max(
           Math.abs(back.width - slot.width),
           Math.abs(back.y - slot.y),

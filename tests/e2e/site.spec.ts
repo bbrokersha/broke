@@ -83,17 +83,15 @@ test("the stage presents each device in turn and holds under the pointer", async
   await page.mouse.move(40, 40);
   await page.mouse.move(60, 60);
   await expect(turn("mouse")).toHaveAttribute("data-turn", "on", {
-    timeout: process.env.CI ? 30000 : 13000,
+    timeout: process.env.CI ? 30000 : 20000,
   });
-  // Keyboard focus on the device holds it, like the pointer does.
-  await page
-    .getByRole("button", { name: "Open mouse controls", exact: true })
-    .focus();
-  await page.waitForTimeout(11000);
+  // Resting the pointer on the device holds it.
+  await turn("mouse").locator(".persistent-frame").hover();
+  await page.waitForTimeout(8000);
   await expect(turn("mouse")).toHaveAttribute("data-turn", "on");
-  await page.getByRole("button", { name: "Add device" }).focus();
+  await page.mouse.move(20, 860);
   await expect(turn("keyboard")).toHaveAttribute("data-turn", "on", {
-    timeout: process.env.CI ? 30000 : 13000,
+    timeout: process.env.CI ? 30000 : 20000,
   });
 });
 
@@ -103,6 +101,6 @@ test("reduced motion still takes turns, without the show", async ({ page }) => {
   await expect(
     page.locator('[data-persistent-device="mouse"]'),
   ).toHaveAttribute("data-turn", "on", {
-    timeout: process.env.CI ? 30000 : 13000,
+    timeout: process.env.CI ? 30000 : 20000,
   });
 });
