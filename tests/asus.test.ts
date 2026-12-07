@@ -38,6 +38,7 @@ class AsusMouse extends EventTarget {
     [2, 1, 0, 0, 255],
   ];
   ignoreWrites = false;
+  battery = 64;
   constructor(
     public productId: number,
     private opts: {
@@ -117,6 +118,9 @@ class AsusMouse extends EventTarget {
         r[6 + i * 4] = y & 0xff;
         r[7 + i * 4] = y >> 8;
       });
+    } else if (cmd === 0x0712) {
+      r[4] = this.battery;
+      r[9] = 1; // charging
     } else if (cmd === 0x0312) {
       if (this.opts.v2) r.splice(4, 5, ...this.leds[p[0]]);
       else this.leds.forEach((l, i) => r.splice(4 + i * 5, 5, ...l));
@@ -303,4 +307,19 @@ it("switching profile is sent without saving and read back", async () => {
   const s = await applyAsus(hid(m), { kind: "profile", index: 2 });
   expect(s.profile.current).toBe(2);
   expect(m.saved).toBe(0);
+});
+
+it("Harpe: battery read with 12 07; 0% (asleep) shows as unknown; other models are not asked", async () => {
+  const harpe = new AsusMouse(0x1a92, { dpis: 4 });
+  expect((await readAsus(hid(harpe))).battery).toEqual({
+    percent: 64,
+    charging: true,
+  });
+  harpe.battery = 0;
+  expect((await readAsus(hid(harpe))).battery).toBeNull();
+  const core = new AsusMouse(0x1958, { dpis: 4, strix: true });
+  expect((await readAsus(hid(core))).battery).toBeNull();
+  expect(core.sent.some((p) => p.data[0] === 0x12 && p.data[1] === 0x07)).toBe(
+    false,
+  );
 });

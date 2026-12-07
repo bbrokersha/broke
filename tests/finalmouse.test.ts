@@ -52,7 +52,12 @@ class Fm {
     const command = op & 127;
     if (n) {
       this.writes.push([command, ...f.slice(3, 3 + n)]);
-      if (!this.ignoreWrites) this.values[command] = [...f.slice(3, 3 + n)];
+      // A profile write carries the index; the roster keeps its count.
+      if (!this.ignoreWrites)
+        this.values[command] =
+          command === 57
+            ? [f[3], this.values[57]?.[1] ?? 1]
+            : [...f.slice(3, 3 + n)];
       return;
     }
     // The Ultralight X reads DPI and polling with commands 3 and 4.
@@ -138,4 +143,34 @@ it("refuses bad values and reports silence or an unconfirmed write", async () =>
   m.silent = true;
   await expect(readFinalmouse(hid(m), 5)).rejects.toThrow("did not answer");
   expect(m.opened).toBe(false);
+});
+
+it("sets Starlight X lift-off and profile, and reads the signal", async () => {
+  const star = new Fm(0x300);
+  star.values[25] = [2]; // 1 mm preset
+  star.values[57] = [0, 3];
+  star.values[13] = [0xc4]; // -60 dBm
+  expect(await readFinalmouse(hid(star), 5)).toMatchObject({
+    lod: 1,
+    profile: { active: 0, count: 3 },
+    rssi: -60,
+  });
+  const cases: [FinalmouseChange, number[]][] = [
+    [{ kind: "lod", value: 2 }, [25, 3]],
+    [{ kind: "lod", value: 1.3 }, [25, 13]],
+    [{ kind: "profile", value: 2 }, [57, 2]],
+  ];
+  for (const [change, bytes] of cases) {
+    star.writes = [];
+    const after = await applyFinalmouse(hid(star), change, 5, 0);
+    expect(star.writes).toEqual([bytes]);
+    if (change.kind === "profile") expect(after.profile?.active).toBe(2);
+    else expect(after.lod).toBe(change.value);
+  }
+  await expect(
+    applyFinalmouse(hid(star), { kind: "profile", value: 3 }, 5, 0),
+  ).rejects.toThrow("profiles");
+  await expect(
+    applyFinalmouse(hid(star), { kind: "lod", value: 2.5 }, 5, 0),
+  ).rejects.toThrow("listed");
 });

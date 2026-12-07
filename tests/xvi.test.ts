@@ -16,6 +16,7 @@ import catalog from "@/services/hardware/xviMice.json";
 class XviMouse {
   opened = false;
   profile = 2;
+  profiles = 3;
   rate = 1;
   active = 2;
   dpi = [400, 800, 1600];
@@ -83,6 +84,7 @@ class XviMouse {
       if (opcode === 0x81) return [1, 0, 2, 7];
       if (opcode === 0x83) return [0, 81];
       if (opcode === 0x88) return [p, this.debounce];
+      if (opcode === 0x86) return [this.profiles];
       return [p, this.sleep >> 8, this.sleep & 255];
     }
     if (opcode === 0x80) return [p, this.rate];
@@ -97,6 +99,10 @@ class XviMouse {
     return [p, this.flags[opcode & 0x7f]];
   }
   private write(category: number, opcode: number, p: Uint8Array) {
+    if (category === 0 && opcode === 0x05) {
+      this.profile = p[6];
+      return;
+    }
     expect(p[6]).toBe(this.profile);
     const v = p[7];
     if (category === 0 && opcode === 0x08) this.debounce = v;
@@ -188,13 +194,15 @@ it("sends LAMZU and Hitscan only what their sources document", async () => {
   const hitscan = new XviMouse(0x3770, 0x0194);
   const b = await readXvi(hid(hitscan), 0);
   expect(b).toMatchObject({
-    battery: null,
+    battery: { percent: 81, charging: false },
     active: null,
-    lod: null,
+    lod: { mm: 1 },
+    profiles: 3,
     debounce: null,
     motionSync: true,
     sleep: 300,
   });
+  expect(a.profiles).toBeNull();
   expect(model(0x3770, 0x0300)?.rates).toEqual([125, 250, 500, 1000]);
   for (const [m, change] of [
     [lamzu, { kind: "lod", value: 2 }],
@@ -205,7 +213,21 @@ it("sends LAMZU and Hitscan only what their sources document", async () => {
     await expect(applyXvi(hid(m), change, 0)).rejects.toThrow(
       "does not support",
     );
+  await expect(
+    applyXvi(hid(lamzu), { kind: "profile", value: 1 }, 0),
+  ).rejects.toThrow("does not support");
+  await expect(
+    applyXvi(hid(hitscan), { kind: "profile", value: 4 }, 0),
+  ).rejects.toThrow("3 profiles");
   expect([...lamzu.writes, ...hitscan.writes]).toEqual([]);
+  // Lift-off without a mode byte; 0.7 mm is 7 | 0x80.
+  await applyXvi(hid(hitscan), { kind: "lod", value: 0.7 }, 0);
+  const s = await applyXvi(hid(hitscan), { kind: "profile", value: 1 }, 0);
+  expect(s.profile).toBe(1);
+  expect(hitscan.writes).toEqual([
+    [1, 0x08, 2, 2, 0x87],
+    [0, 0x05, 1, 1],
+  ]);
 });
 
 it("writes RAWM lift-off without a mode byte and offers no debounce", async () => {

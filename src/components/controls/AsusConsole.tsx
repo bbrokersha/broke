@@ -112,6 +112,19 @@ export function AsusConsole({ device }: { device: Device }) {
         a physical ASUS mouse by BROKE. Button remapping is not offered yet.
         {s && ` Firmware ${s.firmware}.`}
       </p>
+      {s?.battery && (
+        <ConsoleModule
+          index={idx()}
+          title="Battery"
+          part="B02_GROUP_Battery"
+          value={s.battery.percent}
+          unit="%"
+        >
+          <p className="module-caption">
+            {s.battery.charging ? "Charging" : "Not charging"}
+          </p>
+        </ConsoleModule>
+      )}
       {s && s.profile.count > 1 && (
         <ConsoleModule
           index={idx()}

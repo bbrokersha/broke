@@ -9,8 +9,16 @@ import type { BrowserHidDevice } from "../browser";
  *
  * Output report, 63 bytes: [2 + n, 0x80 | command, n, args…]; the reply is an
  * input report in the same layout. No arguments reads, arguments write.
- * Profiles, click and trigger modes, dongle lights, pairing and firmware are
- * never sent.
+ * Click and trigger modes, profile contents, dongle lights, pairing and
+ * firmware are never sent.
+ *
+ * Added 2026-12-07 from the OpenMouse protocol library
+ * (github.com/OpenMouse-Project/mouse-protocol, 7b3b657, AGPL-3.0,
+ * src/finalmouse/index.ts, read as text; also built from Xpanel and not
+ * checked on a Starlight X): Starlight X lift-off (command 25: raw 2 = 1 mm,
+ * 3 = 2 mm, 7–17 = 0.7–1.7 mm), its active profile (command 57:
+ * [active, count], up to 5; a write sends the index), and the radio signal
+ * (command 13, signed dBm) for both mice.
  */
 export type FinalmouseModel = {
   name: string;
@@ -34,6 +42,20 @@ export const finalmouseInterface = (d: BrowserHidDevice) =>
 
 export const FM_RATES = [500, 1000, 2000, 4000, 8000];
 export const FM_LOD = [1, 2];
+/** Starlight X lift-off choices in mm. */
+export const SLX_LOD = [0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 2];
+const slxLodMm = (raw: number) =>
+  raw === 1
+    ? 0.7
+    : raw === 2
+      ? 1
+      : raw === 3
+        ? 2
+        : SLX_LOD.includes(raw / 10)
+          ? raw / 10
+          : null;
+const slxLodRaw = (mm: number) =>
+  mm === 1 ? 2 : mm === 2 ? 3 : Math.round(mm * 10);
 export const validFmDpi = (v: number) =>
   Number.isInteger(v) && v >= 400 && v <= 12800 && v % 100 === 0;
 
@@ -44,6 +66,9 @@ const CMD = {
   rate: 17,
   motion: 18,
   lod: 21,
+  slxLod: 25,
+  profile: 57,
+  rssi: 13,
   battery: 38,
   firmware: 12,
 } as const;
@@ -56,11 +81,16 @@ export type FinalmouseState = {
   /** null: the Starlight X handles polling itself, or no known value. */
   hertz: number | null;
   motionSync: boolean | null;
-  /** Ultralight X only; null also when a custom height is set. */
+  /** Lift-off in mm; null when unknown (on the Ultralight X also when a
+   * custom height is set). */
   lod: number | null;
+  /** Starlight X: the active profile (zero-based) and how many exist. */
+  profile: { active: number; count: number } | null;
+  /** Radio signal in dBm, when the mouse reports one. */
+  rssi: number | null;
 };
 export type FinalmouseChange =
-  | { kind: "dpi" | "hertz" | "lod"; value: number }
+  | { kind: "dpi" | "hertz" | "lod" | "profile"; value: number }
   | { kind: "motionSync"; value: boolean };
 
 export interface FinalmouseHid extends BrowserHidDevice {
@@ -155,7 +185,9 @@ async function readState(
     );
   const rate = ulx ? await link.ask(CMD.rate) : null;
   const motion = ulx ? await link.ask(CMD.motion) : null;
-  const lod = ulx ? await link.ask(CMD.lod) : null;
+  const lod = await link.ask(ulx ? CMD.lod : CMD.slxLod);
+  const profile = ulx ? null : await link.ask(CMD.profile);
+  const rssi = await link.ask(CMD.rssi);
   const battery = await link.ask(CMD.battery);
   const firmware = await link.ask(CMD.firmware);
   const hertz = rate && rate.length >= 2 ? u16(rate) : 0;
@@ -168,7 +200,22 @@ async function readState(
     dpi: u16(dpi),
     hertz: FM_RATES.includes(hertz) ? hertz : null,
     motionSync: motion?.length ? motion[0] !== 0 : null,
-    lod: lod && FM_LOD.includes(lod[0]) ? lod[0] : null,
+    lod: !lod?.length
+      ? null
+      : ulx
+        ? FM_LOD.includes(lod[0])
+          ? lod[0]
+          : null
+        : slxLodMm(lod[0]),
+    profile:
+      profile &&
+      profile.length >= 2 &&
+      profile[1] >= 1 &&
+      profile[1] <= 5 &&
+      profile[0] < profile[1]
+        ? { active: profile[0], count: profile[1] }
+        : null,
+    rssi: rssi?.length ? (rssi[0] > 127 ? rssi[0] - 256 : rssi[0]) : null,
   };
 }
 
@@ -190,20 +237,36 @@ export const applyFinalmouse = (
         throw new Error("DPI is 400 to 12800 in steps of 100.");
       if (change.kind !== "dpi" && before[change.kind] === null)
         throw new Error("The mouse does not report this setting.");
+      const ulx = model.family === "ulx";
+      if (
+        change.kind === "profile" &&
+        (change.value < 0 || change.value >= (before.profile?.count ?? 0))
+      )
+        throw new Error("Choose one of the mouse's profiles.");
       if (change.kind === "hertz" && !FM_RATES.includes(change.value))
         throw new Error("Choose a listed polling rate.");
-      if (change.kind === "lod" && !FM_LOD.includes(change.value))
+      if (
+        change.kind === "lod" &&
+        !(ulx ? FM_LOD : SLX_LOD).includes(change.value)
+      )
         throw new Error("Choose a listed lift-off distance.");
       const value = Number(change.value);
       if (change.kind === "dpi")
         await link.write(CMD.dpi, [value & 255, value >> 8]);
       else if (change.kind === "hertz")
         await link.write(CMD.rate, [value & 255, value >> 8]);
-      else if (change.kind === "lod") await link.write(CMD.lod, [value]);
+      else if (change.kind === "lod")
+        await link.write(ulx ? CMD.lod : CMD.slxLod, [
+          ulx ? value : slxLodRaw(value),
+        ]);
+      else if (change.kind === "profile")
+        await link.write(CMD.profile, [value]);
       else await link.write(CMD.motion, [value]);
       await new Promise((resolve) => setTimeout(resolve, settle));
       const after = await readState(link, model);
-      if (after[change.kind] !== change.value)
+      const got =
+        change.kind === "profile" ? after.profile?.active : after[change.kind];
+      if (got !== change.value)
         throw new Error("The mouse did not confirm the new value.");
       return after;
     },

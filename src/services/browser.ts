@@ -10,6 +10,8 @@ import { isPulsarFamily } from "./hardware/pulsar";
 import { isMchose } from "./hardware/mchose";
 import { isEgg } from "./hardware/endgame";
 import { keychronModelFor } from "./hardware/keychronMouse";
+import { isVaxee } from "./hardware/vaxee";
+import { isZaunkoenig } from "./hardware/zaunkoenig";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
 import { razerInterface } from "./hardware/razer";
@@ -67,6 +69,9 @@ export const chooserFilters: {
     { vendorId: 0x3710 }, // Pulsar
     { vendorId: 0x3837 }, // MCHOSE
     { vendorId: 0x3367 }, // Endgame Gear
+    { vendorId: 0x3057 }, // VAXEE
+    { vendorId: 0x0483, productId: 0xa462 }, // Zaunkoenig M3K
+    { vendorId: 0x0483, productId: 0xa3cf }, // Zaunkoenig M2K
     { vendorId: 0x3434 }, // Keychron (VIA)
     { vendorId: 0x1038 }, // SteelSeries
     { vendorId: 0x373b }, // ATK / VXE
@@ -195,6 +200,8 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isMchose(device) ||
             isEgg(device) ||
             keychronModelFor(device) ||
+            isVaxee(device) ||
+            isZaunkoenig(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

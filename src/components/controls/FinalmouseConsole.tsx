@@ -4,6 +4,7 @@ import { findGrantedHid } from "@/services/browser";
 import {
   FM_LOD,
   FM_RATES,
+  SLX_LOD,
   applyFinalmouse,
   finalmouseInterface,
   finalmouseModelFor,
@@ -92,9 +93,10 @@ export function FinalmouseConsole({ device }: { device: Device }) {
       </header>
       <p className="console-note">
         Each change is one command, confirmed by reading the mouse again. Built
-        from notes on Xpanel; not yet checked on this mouse by BROKE. Profiles,
-        click modes and dongle lights stay in Xpanel.
+        from notes on Xpanel; not yet checked on this mouse by BROKE. Profile
+        contents, click modes and dongle lights stay in Xpanel.
         {s?.firmware && ` Firmware ${s.firmware}.`}
+        {s?.rssi != null && ` Signal ${s.rssi} dBm.`}
       </p>
 
       {s && s.battery !== null && (
@@ -157,11 +159,24 @@ export function FinalmouseConsole({ device }: { device: Device }) {
           title="Lift-off distance"
           part={SENSOR}
           current={s.lod}
-          options={FM_LOD}
+          options={s.model.family === "ulx" ? FM_LOD : SLX_LOD}
           show={(v) => `${v} mm`}
           label="Apply lift-off"
           busy={busy}
           onApply={(v) => apply({ kind: "lod", value: v }, "Lift-off distance")}
+        />
+      )}
+      {s && s.profile && (
+        <Choice
+          index={6}
+          title="Profile"
+          part="B02_GROUP_MainPCB"
+          current={s.profile.active}
+          options={Array.from({ length: s.profile.count }, (_, i) => i)}
+          show={(v) => `Profile ${v + 1}`}
+          label="Apply profile"
+          busy={busy}
+          onApply={(v) => apply({ kind: "profile", value: v }, "Profile")}
         />
       )}
       {s && s.motionSync !== null && (

@@ -264,6 +264,19 @@ export function XviConsole({ device }: { device: Device }) {
           onApply={(v) => apply({ kind: "sleep", value: v }, "Sleep time")}
         />
       )}
+      {s && s.profiles !== null && (
+        <Choice
+          index={10}
+          title="Onboard profile"
+          part="B02_GROUP_MainPCB"
+          current={s.profile}
+          options={Array.from({ length: s.profiles }, (_, i) => i + 1)}
+          show={(v) => `Profile ${v}`}
+          label="Apply profile"
+          busy={busy}
+          onApply={(v) => apply({ kind: "profile", value: v }, "Profile")}
+        />
+      )}
 
       <div
         className="console-status"

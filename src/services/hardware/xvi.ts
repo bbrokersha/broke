@@ -18,6 +18,10 @@ import catalog from "./xviMice.json";
  * leading zero. 0xA0 = nothing from the mouse yet, 0xA2 = not supported.
  *
  * Each brand is sent only what its own source documents (FEATURES below).
+ * Hitscan battery, lift-off and profile choice were added 2026-12-07 from
+ * OpenMouse (github.com/OpenMouse-Project/mouse-protocol, 7b3b657, AGPL-3.0,
+ * docs/hitscan-web-protocol.md, read as text; taken from the
+ * control.hitscan.com 1.0.15 bundle, not checked on hardware there).
  * Profile names, buttons, macros, lighting, factory reset and bootloader
  * commands are never sent.
  */
@@ -39,7 +43,8 @@ type Feature =
   | "angleSnap"
   | "ripple"
   | "debounce"
-  | "sleep";
+  | "sleep"
+  | "profiles";
 const FEATURES: Record<XviModel["brand"], Feature[]> = {
   WLmouse: [
     "battery",
@@ -54,9 +59,18 @@ const FEATURES: Record<XviModel["brand"], Feature[]> = {
   // The LAMZU notes did not decode the opcode table: only what BROKE checked
   // on a physical MAYA X (same configurator) is sent.
   LAMZU: ["battery", "active"],
-  // Hitscan's page uses opcode 0x82 for the stage count, its battery layout
-  // is unclear and its debounce has two forms: none of these are sent.
-  Hitscan: ["motionSync", "angleSnap", "ripple", "sleep"],
+  // The two Hitscan sources disagree on opcode 0x82 (stage count or active
+  // stage), and its click timing is four values, not one: neither is sent.
+  // Battery [charging, percent], lift-off and profiles come from OpenMouse.
+  Hitscan: [
+    "battery",
+    "lod",
+    "motionSync",
+    "angleSnap",
+    "ripple",
+    "sleep",
+    "profiles",
+  ],
   // RAWM HUB notes (docs/rawm-protocol.md) list no debounce command.
   RAWM: [
     "battery",
@@ -117,6 +131,8 @@ const lodMm = (n: number) =>
 export type XviState = {
   model: XviModel;
   profile: number;
+  /** How many onboard profiles; null when not read for this brand. */
+  profiles: number | null;
   firmware: string;
   battery: { percent: number; charging: boolean } | null;
   hertz: number | null;
@@ -138,7 +154,8 @@ export type XviChange =
   | { kind: "lod"; value: number }
   | { kind: "motionSync" | "angleSnap" | "ripple"; value: boolean }
   | { kind: "debounce"; value: number }
-  | { kind: "sleep"; value: number };
+  | { kind: "sleep"; value: number }
+  | { kind: "profile"; value: number };
 
 const TOGGLE = { angleSnap: 0x04, motionSync: 0x09, ripple: 0x0a } as const;
 
@@ -248,9 +265,15 @@ async function readState(send: Send, model: XviModel): Promise<XviState> {
     };
   });
   if (stages.some((s) => !s.x || !s.y)) throw bad();
+  const profiles = await when("profiles", async () => {
+    const n = (await send(0, 0x86, 1, []))[6];
+    if (n < 1 || n > 10 || profile > n) throw bad();
+    return n;
+  });
   return {
     model,
     profile,
+    profiles,
     firmware,
     battery,
     hertz: rate ? Number(rate[0]) : null,
@@ -281,6 +304,12 @@ function check(change: XviChange, s: XviState) {
   if (change.kind === "hertz") {
     if (!s.model.rates.includes(change.value))
       refuse("This connection does not offer that polling rate.");
+    return;
+  }
+  if (change.kind === "profile") {
+    if (s.profiles === null) refuse("The mouse does not support this setting.");
+    if (change.value < 1 || change.value > s.profiles!)
+      refuse(`The mouse has ${s.profiles} profiles.`);
     return;
   }
   if (change.kind === "active" && s.active === null)
@@ -316,7 +345,9 @@ const holds = (change: XviChange, s: XviState) =>
       s.stages[change.stage - 1]?.y === change.value
     : change.kind === "lod"
       ? s.lod?.mm === change.value
-      : s[change.kind] === change.value;
+      : change.kind === "profile"
+        ? s.profile === change.value
+        : s[change.kind] === change.value;
 
 /** Fresh read, one command, full read back. */
 export const applyXvi = (
@@ -350,6 +381,8 @@ export const applyXvi = (
         else await send(1, 0x08, 2, [p, lodByte(change.value)]);
       } else if (change.kind === "debounce")
         await send(0, 0x08, 2, [p, change.value]);
+      else if (change.kind === "profile")
+        await send(0, 0x05, 1, [change.value]);
       else if (change.kind === "sleep")
         await send(0, 0x07, 3, [p, change.value >> 8, change.value & 255]);
       else await send(1, TOGGLE[change.kind], 2, [p, change.value ? 1 : 0]);

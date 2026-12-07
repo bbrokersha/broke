@@ -7,6 +7,10 @@ import { xviModelFor } from "@/services/hardware/xvi";
 import { RapooConsole } from "@/components/controls/RapooConsole";
 import { rapooModelFor } from "@/services/hardware/rapoo";
 import { FinalmouseConsole } from "@/components/controls/FinalmouseConsole";
+import { VaxeeConsole } from "@/components/controls/VaxeeConsole";
+import { ZaunkoenigConsole } from "@/components/controls/ZaunkoenigConsole";
+import { isVaxee } from "@/services/hardware/vaxee";
+import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
 import { isGWolves } from "@/services/hardware/gwolves";
@@ -234,7 +238,9 @@ function DeviceSelection({
                 (kind === "mouse" && isPulsarFamily(selected)) ||
                 (kind === "mouse" && isMchose(selected)) ||
                 (kind === "mouse" && isEgg(selected)) ||
-                (kind === "mouse" && keychronModelFor(selected))
+                (kind === "mouse" && keychronModelFor(selected)) ||
+                (kind === "mouse" && isVaxee(selected)) ||
+                (kind === "mouse" && zaunkoenigModelFor(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -299,6 +305,12 @@ function DeviceSelection({
           {kind === "mouse" && selected && rapooModelFor(selected) && (
             <RapooConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isVaxee(selected) && (
+            <VaxeeConsole key={selected.id} device={selected} />
+          )}
+          {kind === "mouse" && selected && zaunkoenigModelFor(selected) && (
+            <ZaunkoenigConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -317,7 +329,9 @@ function DeviceSelection({
                 isPulsarFamily(selected) ||
                 isMchose(selected) ||
                 isEgg(selected) ||
-                keychronModelFor(selected))
+                keychronModelFor(selected) ||
+                isVaxee(selected) ||
+                zaunkoenigModelFor(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

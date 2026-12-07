@@ -17,6 +17,13 @@ import data from "./asusMice.json";
  *  - Settings are readable, so every change is sent, saved (0x0350) and
  *    read back.
  * Not checked on a physical ASUS mouse by BROKE.
+ *
+ * Battery (added 2026-12-07): request 0x12 0x07, percent in byte 4 and
+ * charging in byte 9 (0% while the mouse sleeps), from the OpenMouse
+ * protocol library (github.com/OpenMouse-Project/mouse-protocol, 7b3b657,
+ * AGPL-3.0, docs/asus-harpe-ace-mini.md and src/asus, read as text). They
+ * measured it on a Harpe Ace Mini; BROKE asks only the Harpe Ace models
+ * they mark as having a battery.
  */
 export interface AsusHid extends BrowserHidDevice, EventTarget {
   opened: boolean;
@@ -62,7 +69,12 @@ const CMD = {
   setProfile: 0x0250,
   save: 0x0350,
   omniIdentify: 0x1212,
+  getBattery: 0x0712,
 };
+/** Harpe Ace (Aim Lab Edition, Mini): OpenMouse reads their battery. */
+const BATTERY_PIDS = [0x1a92, 0x1a94, 0x1b63, 0x1b65];
+export const asusHasBattery = (m: AsusModel) =>
+  m.productIds.some((id) => BATTERY_PIDS.includes(id));
 const FIELD = { rate: 0, response: 1, snapping: 2 };
 /** asus.h: what the mouse says when it is asleep or not ready. */
 const STATUS_ERROR = 0xaaff;
@@ -199,6 +211,8 @@ export type AsusState = {
   snapping: boolean;
   leds: AsusLed[];
   firmware: string;
+  /** null: not asked of this model, asleep, or no answer. */
+  battery: { percent: number; charging: boolean } | null;
 };
 
 async function identifyOmni(s: Session) {
@@ -269,8 +283,17 @@ async function readState(
       rgb: [l[o + 2], l[o + 3], l[o + 4]],
     });
   }
+  // The mouse answers 0% while it sleeps: shown as unknown.
+  const b = asusHasBattery(model)
+    ? await s.query(CMD.getBattery).catch(() => null)
+    : null;
+  const battery =
+    b && b[0] === 0x12 && b[1] === 0x07 && b[4] > 0 && b[4] <= 100
+      ? { percent: b[4], charging: b[9] > 0 }
+      : null;
   return {
     model,
+    battery,
     profile: { current, count: model.profiles },
     dpi,
     activeDpi,
