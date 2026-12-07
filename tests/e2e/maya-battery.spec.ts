@@ -437,14 +437,15 @@ test("leaving during a delayed open closes the eventual connection without sendi
     page.getByRole("region", { name: "MAYA X controls" }),
   ).toHaveCount(0);
 });
-test("Read all fills every module and the panel points at the matching model part", async ({
+test("opening reads every module by itself and the panel points at the matching model part", async ({
   page,
 }) => {
   test.setTimeout(60000 * (process.env.CI ? 3 : 1));
   await installMaya(page);
   await page.goto("/#mouse");
   const panel = await openRead(page);
-  await panel.getByRole("button", { name: "Read all" }).click();
+  // No manual "read everything" step: the opening read already filled it.
+  await expect(panel.getByRole("button", { name: /Read all|Try again/ })).toHaveCount(0);
   await expect(panel.getByText("— not read")).toHaveCount(0);
   await expect(panel).toContainText("68% · Charging");
   await expect(

@@ -28,6 +28,7 @@ export function DeviceChoice({
   number,
   caption,
   onPreview,
+  onOpen,
   current = false,
 }: {
   kind: DeviceKind;
@@ -36,6 +37,8 @@ export function DeviceChoice({
   caption: string;
   index: number;
   onPreview?: () => void;
+  /** Clicking the name opens the device page (the model is the keyboard way in). */
+  onOpen?: () => void;
   current?: boolean;
 }) {
   const [active, setActive] = useState(false);
@@ -125,7 +128,7 @@ export function DeviceChoice({
         </span>
         <span className="choice-orbit" aria-hidden="true" />
       </div>
-      <div className="choice-caption">
+      <div className="choice-caption" onClick={onOpen}>
         <div>
           <h2>{label}</h2>
           <p>{caption}</p>

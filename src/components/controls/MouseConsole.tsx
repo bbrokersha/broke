@@ -259,14 +259,15 @@ export function MouseConsole({ device }: { device: Device }) {
           </p>
           <h2>MAYA X controls</h2>
         </div>
-        <button
-          type="button"
-          className="console-read"
-          disabled={busy}
-          onClick={() => void run(ALL)}
-        >
-          Read all
-        </button>
+        {error && !busy && (
+          <button
+            type="button"
+            className="console-read"
+            onClick={() => void run(ALL)}
+          >
+            Try again
+          </button>
+        )}
       </header>
       <p className="console-note">
         Settings are read when this panel opens. Changes are sent only when you

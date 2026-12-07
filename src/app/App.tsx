@@ -53,14 +53,19 @@ import {
   ArrowRight,
   Check,
   ChevronRight,
+  Headphones,
+  Keyboard,
   LoaderCircle,
+  Mouse,
   Plus,
   RotateCcw,
+  X,
 } from "lucide-react";
 import { DeviceChoice, choices } from "@/components/DeviceChoice";
 import { DeviceSpecs } from "@/components/DeviceSpecs";
 import { type DeviceKind } from "@/components/DeviceSculpture";
 import { useDevices } from "@/stores/devices";
+import { liveDevice, pageFor, savedKey, useSaved } from "@/stores/saved";
 import { canConnectHid, subscribeToDevices } from "@/services/browser";
 import type { Device } from "@/types/device";
 // The K3 Pro keeps its own, physically designed keymap panel.
@@ -380,10 +385,16 @@ const headlines = [
   "Quiet tools for loud setups.",
 ];
 const headline = headlines[Math.floor(Math.random() * headlines.length)];
+const kindIcon: Record<DeviceKind, typeof Mouse> = {
+  mouse: Mouse,
+  keyboard: Keyboard,
+  headphones: Headphones,
+};
 /**
  * The one way in: the browser asks which device to share, BROKE works out
- * what it is and opens its controls. A device shared before is recognised
- * on arrival without any prompt (getDevices), so the button names it.
+ * what it is and opens its controls. Devices opened before are kept in this
+ * browser (stores/saved.ts) and listed under the button; one still shared
+ * opens without any prompt (getDevices).
  */
 function ConnectBar({
   onOpen,
@@ -393,34 +404,54 @@ function ConnectBar({
   buttonRef: (element: HTMLButtonElement | null) => void;
 }) {
   const { devices, error, connect, select } = useDevices();
+  const { saved, forget } = useSaved();
   // Only the visitor's own request shows progress; the quiet look for
   // devices shared before (on arrival) must not flicker the button.
   const [busy, setBusy] = useState(false);
   const reduce = useReducedMotion();
   const [note, setNote] = useState<string | null>(null);
-  // What each recognised kind of device opens.
-  const pages: Partial<Record<Device["category"], DeviceKind>> = {
-    mouse: "mouse",
-    keyboard: "keyboard",
-    headset: "headphones",
-  };
-  const known = devices.find((d) => d.source === "webhid" && pages[d.category]);
   const open = (device: Device) => {
     select(device.id);
-    onOpen(pages[device.category]!);
+    onOpen(pageFor(device)!);
   };
   const ask = async () => {
     setNote(null);
     setBusy(true);
     const device = await connect().finally(() => setBusy(false));
     if (!device) return;
-    if (pages[device.category]) open(device);
+    if (pageFor(device)) open(device);
     else
       setNote(
         `${device.name} is shared, but BROKE cannot tell what it is. Nothing was changed.`,
       );
   };
   const supported = canConnectHid();
+  // Saved devices first (most recent first), then recognised devices this
+  // browser already shares that were never opened here.
+  const shared = devices.filter((d) => d.source === "webhid" && pageFor(d));
+  const entries = [
+    ...saved.map((entry) => ({
+      key: entry.key,
+      name: entry.name,
+      kind: entry.kind,
+      live: liveDevice(entry, shared),
+      saved: true,
+    })),
+    ...shared
+      .filter(
+        (d) =>
+          d.vendorId === null ||
+          d.productId === null ||
+          !saved.some((e) => e.key === savedKey(d.vendorId!, d.productId!)),
+      )
+      .map((d) => ({
+        key: d.id,
+        name: d.name,
+        kind: pageFor(d)!,
+        live: d,
+        saved: false,
+      })),
+  ];
   return (
     <motion.div
       className="connect-bar"
@@ -432,43 +463,21 @@ function ConnectBar({
         ref={buttonRef}
         className="connect-hero"
         disabled={busy || !supported}
-        aria-describedby={!supported || !known ? "connect-note" : undefined}
-        onClick={() => void (known ? open(known) : ask())}
+        aria-describedby="connect-note"
+        onClick={() => void ask()}
       >
-        {known ? (
-          <span className="connect-pulse" aria-hidden="true" />
+        {busy ? (
+          <LoaderCircle size={16} className="spin" aria-hidden="true" />
         ) : (
           <Plus size={16} aria-hidden="true" className="connect-plus" />
         )}
-        <span className="connect-label">
-          {busy ? (
-            <LoaderCircle size={16} className="spin" />
-          ) : known ? (
-            <>Open {known.name}</>
-          ) : (
-            "Add device"
-          )}
-        </span>
-        {known && <ArrowRight size={18} />}
+        <span className="connect-label">Add device</span>
       </button>
-      {(!supported || !known) && (
-        <p id="connect-note" className="connect-note">
-          {!supported
-            ? "Device access needs desktop Chrome or Edge. Everything else works here."
-            : "Mouse, keyboard or headset. BROKE tells which it is and opens its controls."}
-        </p>
-      )}
-      {known && supported && (
-        <button
-          type="button"
-          className="connect-another"
-          onClick={() => void ask()}
-          disabled={busy}
-        >
-          <span>Another device</span>
-          <ArrowRight size={16} />
-        </button>
-      )}
+      <p id="connect-note" className="connect-note">
+        {!supported
+          ? "Device access needs desktop Chrome or Edge. Everything else works here."
+          : "Use a cable or the 2.4 GHz receiver. BROKE tells what it is and opens its controls."}
+      </p>
       <div className="connect-links">
         <button type="button" onClick={() => onOpen("headphones")}>
           Headphones? See audio outputs
@@ -478,6 +487,53 @@ function ConnectBar({
         <p className="connect-error" role="alert">
           {note ?? error}
         </p>
+      )}
+      {entries.length > 0 && (
+        <section className="saved-devices" aria-label="Your devices">
+          <h2>Your devices</h2>
+          <ul>
+            {entries.map((entry) => {
+              const Icon = kindIcon[entry.kind];
+              return (
+                <li key={entry.key} className="saved-device">
+                  <button
+                    type="button"
+                    className="saved-open"
+                    aria-label={`Open ${entry.name}`}
+                    data-live={entry.live ? "" : undefined}
+                    disabled={busy || (!entry.live && !supported)}
+                    onClick={() =>
+                      void (entry.live ? open(entry.live) : ask())
+                    }
+                  >
+                    <span className="saved-icon" aria-hidden="true">
+                      <Icon size={18} strokeWidth={1.5} />
+                    </span>
+                    <span className="saved-text">
+                      <strong>{entry.name}</strong>
+                      <small>
+                        <i aria-hidden="true" />
+                        {entry.live ? "Ready" : "Not connected"}
+                      </small>
+                    </span>
+                    <ArrowRight size={16} aria-hidden="true" />
+                  </button>
+                  {entry.saved && (
+                    <button
+                      type="button"
+                      className="saved-forget"
+                      aria-label={`Forget ${entry.name}`}
+                      title="Forget on this browser"
+                      onClick={() => forget(entry.key)}
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
     </motion.div>
   );
@@ -563,7 +619,8 @@ export function App() {
         // A device still flying back from its page finishes first.
         if (document.querySelector(".persistent-device.is-split")) arm();
         else setCurrent((c) => order[(order.indexOf(c) + 1) % order.length]);
-      }, 6000);
+        // A turn (stageShow.ts, 7.4 s) plus a moment of the finished device.
+      }, 9000);
     };
     arm();
     window.addEventListener("pointermove", arm);
@@ -698,6 +755,7 @@ export function App() {
                       key={choice.kind}
                       current={current === choice.kind}
                       onPreview={() => setCurrent(choice.kind)}
+                      onOpen={() => setKind(choice.kind)}
                     />
                   ))}
                 </div>

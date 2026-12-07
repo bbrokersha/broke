@@ -25,6 +25,7 @@ import type { DeviceKind } from "../DeviceSculpture";
 import { ViewerFallback } from "../ViewerFallback";
 import { prepareModel, cameraDistance, previewDistance } from "./model";
 import { anchorsFor, updateCallouts } from "./callouts";
+import { applyShow, buildShow, SHOW_SECONDS, type Show } from "./stageShow";
 
 export type ViewRect = { x: number; y: number; w: number; h: number };
 /**
@@ -49,11 +50,6 @@ const CLOSE_SECONDS = 1.0;
 const MOBILE_OPEN = { headphones: 0.6, mouse: 0.8, keyboard: 0.55 } as const;
 const SWAY = 0.32; // rad, idle sway of the models on the device cards
 const SPIN_SPEED = 0.2; // rad/s, slow turntable while inspected
-// Home scene: on its turn a device opens into its parts and closes again.
-const BREATH = {
-  seconds: 5.2,
-  open: { headphones: 0.5, mouse: 0.65, keyboard: 0.42 },
-} as const;
 
 export type ViewerProps = {
   kind: DeviceKind;
@@ -63,7 +59,7 @@ export type ViewerProps = {
   stage?: SplitStage | null;
   /** Hidden behind another device on the desktop home stage. */
   dormant?: boolean;
-  /** The home scene's turn: the device opens into its parts once and closes. */
+  /** The home stage's turn: cable, light, X-ray, fly-by (see stageShow.ts). */
   featured?: boolean;
   onClosed?: () => void;
   onParts?: (parts: { id: string; label: string }[]) => void;
@@ -135,8 +131,19 @@ function Model(props: ViewerProps) {
     glintTime = useRef(1);
   const dormantRef = useRef(dormant);
   dormantRef.current = dormant;
-  // Seconds since this device's turn on the home scene began (see BREATH).
-  const featuredTime = useRef<number>(BREATH.seconds);
+  // Seconds since this device's turn on the home stage began (stageShow.ts).
+  const featuredTime = useRef<number>(SHOW_SECONDS);
+  const featuredRef = useRef(featured);
+  featuredRef.current = featured;
+  // Built on the first turn only; the device pages never need it.
+  const show = useRef<Show | null>(null);
+  useEffect(
+    () => () => {
+      show.current?.dispose();
+      show.current = null;
+    },
+    [data],
+  );
   const reveal = useRef(0),
     revealTarget = useRef(0);
   // Split stage timeline (0 = card framing, 1 = opened on the left half).
@@ -446,6 +453,8 @@ function Model(props: ViewerProps) {
   // exploded state, swings into place and catches a passing highlight.
   useEffect(() => {
     if (dormant || reduce || stageRef.current || inspection) return;
+    // A turn on the home stage builds the device its own way (stageShow).
+    if (featuredRef.current) return;
     reveal.current = 1.1;
     placeParts(reveal.current, false);
     if (presentation.current) presentation.current.rotation.y -= 1.1;
@@ -477,6 +486,27 @@ function Model(props: ViewerProps) {
     const dt = Math.min(rawDt, 0.05);
     let moving = false;
     const s = stageRef.current;
+    // The home stage's turn (stageShow.ts): cable, light, X-ray, fly-by.
+    let pose: ReturnType<typeof applyShow> = null;
+    if (featured && !inspection && !reduce && !s && presentation.current) {
+      if (!show.current) {
+        show.current = buildShow(data, kind);
+      }
+      if (featuredTime.current < SHOW_SECONDS) {
+        // Wall-clock time, so a slow frame rate cannot stretch the turn.
+        featuredTime.current = Math.min(
+          SHOW_SECONDS,
+          featuredTime.current + Math.min(rawDt, 0.25),
+        );
+        moving = true;
+      }
+      pose = applyShow(show.current, featuredTime.current);
+    } else if (show.current) applyShow(show.current, null);
+    if (presentation.current) {
+      const k = pose?.scale ?? 1;
+      if (presentation.current.scale.x !== k)
+        presentation.current.scale.setScalar(k);
+    }
 
     if (s) {
       // ── Split stage: one eased timeline drives zoom, clip, reveal, spin.
@@ -595,7 +625,8 @@ function Model(props: ViewerProps) {
           sway = Math.sin(idleTime.current * 0.42) * SWAY;
           moving = true;
         }
-        const [x, y] = targetRotation.current;
+        const x = targetRotation.current[0] + (pose?.pitch ?? 0),
+          y = targetRotation.current[1] + (pose?.yaw ?? 0);
         g.rotation.x += (x - g.rotation.x) * a;
         g.rotation.y += (y + sway - g.rotation.y) * a;
         if (
@@ -625,22 +656,8 @@ function Model(props: ViewerProps) {
           (kind === "keyboard" ? 0.3 : kind === "mouse" ? 0.2 : 0.42);
         moving = true;
       }
-      let breath = 0;
-      if (featured && !inspection && !reduce) {
-        if (featuredTime.current < BREATH.seconds) {
-          featuredTime.current = Math.min(
-            BREATH.seconds,
-            // Wall-clock time, so a slow frame rate cannot stretch the turn.
-            featuredTime.current + Math.min(rawDt, 0.25),
-          );
-          moving = true;
-        }
-        breath =
-          Math.pow(
-            Math.sin((Math.PI * featuredTime.current) / BREATH.seconds),
-            2,
-          ) * BREATH.open[kind];
-      }
+      // On its home turn the show sets how far the parts open.
+      const breath = pose?.reveal ?? 0;
       const target = reduce
         ? 0
         : inspection

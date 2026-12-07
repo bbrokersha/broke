@@ -44,8 +44,9 @@ export function PersistentDevices({
   current: DeviceKind;
   onSelect: (kind: DeviceKind) => void;
 }) {
-  // Desktop home is one scene with all three devices; the current one takes
-  // its turn to open into its parts (DeviceViewer `featured`).
+  // Desktop home is one stage: the current device stands in the middle,
+  // assembles itself, opens into its parts (DeviceViewer `featured`) and
+  // hands over to the next; the others wait out of sight.
   const [hero, setHero] = useState(() => window.matchMedia(HERO_QUERY).matches);
   // The technical panel names the part it is working on; the opened model's
   // callouts emphasise it (see callouts.ts).
@@ -61,40 +62,6 @@ export function PersistentDevices({
     };
     window.addEventListener("broke-focus", focus);
     return () => window.removeEventListener("broke-focus", focus);
-  }, []);
-  // A soft light follows the cursor across the page background (see
-  // `html:has(.chooser)` in globals.css). Eased; skipped for touch/reduced motion.
-  useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const root = document.documentElement;
-    let tx = window.innerWidth / 2,
-      ty = window.innerHeight * 0.46,
-      x = tx,
-      y = ty,
-      frame = 0;
-    const tick = () => {
-      x += (tx - x) * 0.08;
-      y += (ty - y) * 0.08;
-      root.style.setProperty("--sx", `${x.toFixed(1)}px`);
-      root.style.setProperty("--sy", `${y.toFixed(1)}px`);
-      frame =
-        Math.abs(tx - x) + Math.abs(ty - y) > 0.5
-          ? requestAnimationFrame(tick)
-          : 0;
-    };
-    const move = (e: PointerEvent) => {
-      if (e.pointerType === "touch") return;
-      tx = e.clientX;
-      ty = e.clientY;
-      if (!frame) frame = requestAnimationFrame(tick);
-    };
-    window.addEventListener("pointermove", move);
-    return () => {
-      window.removeEventListener("pointermove", move);
-      cancelAnimationFrame(frame);
-      root.style.removeProperty("--sx");
-      root.style.removeProperty("--sy");
-    };
   }, []);
   useEffect(() => {
     const query = window.matchMedia(HERO_QUERY);
@@ -217,8 +184,17 @@ export function PersistentDevices({
         const stage = stages[kind] ?? null;
         const active = selected === kind,
           hidden = !!selected && !active && !stage;
-        const dormant = false;
+        const dormant = hero && !selected && !stage && kind !== current;
         const featured = hero && !selected && !stage && kind === current;
+        // Which way it moves: the one that just left exits to the left, the
+        // next one waits on the right.
+        const turn =
+          kind === current
+            ? "on"
+            : kinds.indexOf(kind) ===
+                (kinds.indexOf(current) + kinds.length - 1) % kinds.length
+              ? "past"
+              : "next";
         const { fixed, ...box } = rect;
         const number = choices.find((c) => c.kind === kind)?.number;
         // A split stage covers the viewport; the zoom happens inside WebGL.
@@ -232,7 +208,8 @@ export function PersistentDevices({
               dormant ? "is-dormant" : ""
             } ${stage ? "is-split" : ""} ${stage?.open ? "is-open" : ""}`}
             data-persistent-device={kind}
-            aria-hidden={hidden}
+            data-turn={turn}
+            aria-hidden={hidden || dormant}
             initial={false}
             animate={{ ...target, opacity: hidden || dormant ? 0 : 1 }}
             transition={{

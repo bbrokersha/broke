@@ -115,14 +115,15 @@ export function SinoConsole({ device }: { device: Device }) {
           </p>
           <h2>{s?.model.name ?? device.name}</h2>
         </div>
-        <button
-          type="button"
-          className="console-read"
-          disabled={busy}
-          onClick={read}
-        >
-          {busy ? "Working…" : "Read all"}
-        </button>
+        {error && !busy && (
+          <button
+            type="button"
+            className="console-read"
+            onClick={read}
+          >
+            Try again
+          </button>
+        )}
       </header>
       <p className="console-note">
         Read from the mouse&rsquo;s settings block; each change rewrites the

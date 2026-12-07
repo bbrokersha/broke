@@ -193,6 +193,32 @@ test("a device shared before is named on arrival, without a prompt", async ({
   expect(await page.evaluate(() => (window as any).hidLog.requests)).toBe(0);
 });
 
+test("an opened device stays on this browser's list after a reload", async ({
+  page,
+}) => {
+  await fakeHid(page, { pick: [keyboard] });
+  await page.goto("/");
+  await connectButton(page).click();
+  await expect(page).toHaveURL(/#keyboard$/);
+  await page.keyboard.press("Escape");
+  // Next visit: the browser no longer shares it, BROKE still names it.
+  await page.reload();
+  const list = page.getByRole("region", { name: "Your devices" });
+  const entry = list.getByRole("button", { name: /^Open / });
+  await expect(entry).toHaveCount(1);
+  await expect(list).toContainText("Not connected");
+  // Only the model and its name are kept, nothing about the unit.
+  const stored = await page.evaluate(() =>
+    JSON.parse(localStorage.getItem("broke.saved-devices.v1") ?? "[]"),
+  );
+  expect(Object.keys(stored[0]).sort()).toEqual(
+    ["key", "kind", "lastUsed", "name", "productId", "vendorId"].sort(),
+  );
+  expect(stored[0].kind).toBe("keyboard");
+  await list.getByRole("button", { name: /^Forget / }).click();
+  await expect(list).toHaveCount(0);
+});
+
 test("an unknown device or a cancelled chooser keeps the visitor home", async ({
   page,
 }) => {

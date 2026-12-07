@@ -100,14 +100,15 @@ export function AsusConsole({ device }: { device: Device }) {
           </p>
           <h2>{s?.model.name ?? device.name}</h2>
         </div>
-        <button
-          type="button"
-          className="console-read"
-          disabled={busy}
-          onClick={read}
-        >
-          {busy ? "Working…" : "Read all"}
-        </button>
+        {error && !busy && (
+          <button
+            type="button"
+            className="console-read"
+            onClick={read}
+          >
+            Try again
+          </button>
+        )}
       </header>
       <p className="console-note">
         Every value is read from the mouse. Each change is sent, saved to the

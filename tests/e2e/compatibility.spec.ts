@@ -150,6 +150,8 @@ test("without WebGL each stage keeps a device illustration", async ({
   });
   await page.goto("/");
   for (const kind of ["headphones", "mouse", "keyboard"]) {
+    // The desktop stage shows one device at a time: bring each one on.
+    await page.locator(`.choice-${kind} h2`).hover();
     const art = page.locator(
       `[data-persistent-device="${kind}"] [data-fallback="${kind}"] .sculpture`,
     );

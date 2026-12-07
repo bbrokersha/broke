@@ -87,14 +87,15 @@ export function MchoseConsole({ device }: { device: Device }) {
               "MCHOSE mouse"}
           </h2>
         </div>
-        <button
-          type="button"
-          className="console-read"
-          disabled={busy}
-          onClick={read}
-        >
-          {busy ? "Working…" : "Read all"}
-        </button>
+        {error && !busy && (
+          <button
+            type="button"
+            className="console-read"
+            onClick={read}
+          >
+            Try again
+          </button>
+        )}
       </header>
       <p className="console-note">
         Each change is confirmed by reading the mouse again. Built from MCHOSE’s

@@ -92,14 +92,15 @@ export function RapooConsole({ device }: { device: Device }) {
           </p>
           <h2>{model ? rapooName(model) : device.name}</h2>
         </div>
-        <button
-          type="button"
-          className="console-read"
-          disabled={busy}
-          onClick={read}
-        >
-          {busy ? "Working…" : "Read all"}
-        </button>
+        {error && !busy && (
+          <button
+            type="button"
+            className="console-read"
+            onClick={read}
+          >
+            Try again
+          </button>
+        )}
       </header>
       <p className="console-note">
         Each change is written to the mouse and read back. Built from notes on

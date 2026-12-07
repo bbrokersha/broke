@@ -4674,181 +4674,230 @@ body {
   box-shadow: inset 0 0 0 1px #ffffff40;
 }
 
-/* ───────────── Home, floating scene (desktop) ─────────────
-   All three devices share one scene and drift on their own; in turn each
-   opens into its parts and closes (DeviceViewer `featured`). One button below
-   adds a device; BROKE works out which kind it is. */
+/* ───────────── Home: one stage (desktop) ─────────────
+   One device at a time stands in the middle of a quiet graphite room. It
+   arrives from the right assembling itself, opens into its parts, closes and
+   leaves to the left for the next one (PersistentDevices `data-turn`,
+   DeviceViewer `featured`). Behind it a field of dots breathes slowly; under
+   it, the three names, the one way in and the devices this browser keeps. */
+.chooser,
+.selection-view {
+  --ivory: #ededee;
+  --dim: #8b8b90;
+  --faint: #55555a;
+  --sheet: #131315;
+  --edge: #ffffff12;
+}
+html:has(.chooser),
+html:has(.chooser) body,
+html:has(.selection-view),
+html:has(.selection-view) body {
+  background: #0c0c0d;
+}
 @media (min-width: 901px) {
-  html:has(.chooser),
-  html:has(.chooser) body {
-    background:
-      radial-gradient(
-          circle 380px at var(--sx, 50%) var(--sy, 46%),
-          #9db4ff2b,
-          #9db4ff00
-        )
-        fixed,
-      radial-gradient(ellipse 80% 64% at 50% 38%, #18233a 0%, #090d17 74%)
-        #090d17;
-  }
   .main-stage:has(.chooser) {
     max-width: none;
     min-height: 0;
   }
   .chooser {
-    --ivory: #e9edf6;
-    --dim: #7886a1;
-    --tint: #9db4ff;
+    --stage-h: min(49vh, 600px);
+    position: relative;
     color: var(--ivory);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto auto;
-    grid-template-areas:
-      "scene"
-      "action"
-      "intro";
-    justify-items: center;
-    row-gap: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
     min-height: calc(100svh - 110px - 48px);
-    padding: 0;
+    padding: var(--stage-h) 0 40px;
+    column-gap: 0;
   }
-
-  /* Each device has its own place in the scene. */
-  .chooser .device-choices {
-    grid-area: scene;
-    display: block;
-    width: 100%;
-    margin: 0;
+  /* The breathing dot field and a soft floor under the device. */
+  .chooser::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: -60px;
+    width: min(1500px, 100vw);
+    height: calc(var(--stage-h) + 120px);
+    translate: -50% 0;
+    background-image: radial-gradient(circle, #ffffff47 1px, transparent 1.7px);
+    background-size: 22px 22px;
+    -webkit-mask-image: radial-gradient(
+      ellipse 46% 48% at 50% 52%,
+      #000 0%,
+      #0000 100%
+    );
+    mask-image: radial-gradient(ellipse 46% 48% at 50% 52%, #000 0%, #0000 100%);
+    animation: field-breathe 9s ease-in-out infinite;
+    pointer-events: none;
+    z-index: 0;
   }
-  .chooser .device-choices .device-choice {
-    display: contents;
+  .chooser::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: calc(var(--stage-h) * 0.86);
+    width: min(560px, 44vw);
+    height: 48px;
+    translate: -50% 0;
+    background: radial-gradient(ellipse at center, #000000b3 0%, #0000 70%);
+    filter: blur(6px);
+    pointer-events: none;
+    z-index: 0;
   }
-  .chooser .device-choice .model-stage {
-    width: auto;
-    height: auto;
-    min-height: 0;
+  .chooser .intro {
+    order: 3;
+    text-align: center;
+    padding: 18px 0 0;
   }
-  .chooser .choice-headphones .model-stage {
-    left: 1%;
-    width: 30%;
-    top: 3%;
-    height: 56%;
+  .chooser .intro h1 {
+    max-width: none;
+    font-size: clamp(22px, 1.9vw, 30px);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    font-weight: 400;
+    color: var(--ivory);
   }
-  .chooser .choice-keyboard .model-stage {
-    left: 27%;
-    width: 46%;
-    top: 12%;
-    height: 50%;
-  }
-  .chooser .choice-mouse .model-stage {
-    left: 69%;
-    width: 30%;
-    top: 3%;
-    height: 56%;
-  }
+  .chooser .intro-subtitle,
+  .chooser .stage-specs,
   .chooser .choice-number,
   .chooser .choice-frame,
   .chooser .choice-orbit,
   .chooser .choice-light,
   .chooser .choice-arrow,
+  .chooser .choice-caption p,
   .chooser .choice-caption::before,
-  .chooser .stage-specs,
-  .chooser .intro-subtitle {
-    display: none;
+  .hero-word {
+    display: none !important;
   }
 
-  /* Quiet name labels under each device. */
-  /* Placed against the whole scene, not a grid column of it. */
+  /* Every slot is the same stage in the middle. */
+  .chooser .device-choices {
+    order: 1;
+    display: flex;
+    flex-direction: row;
+    gap: 6px;
+    margin: 0;
+    padding: 4px;
+    border-radius: 999px;
+    background: #ffffff08;
+    box-shadow: inset 0 0 0 1px var(--edge);
+    position: static;
+    z-index: 5;
+  }
+  .chooser .device-choice,
+  .chooser .device-choice:last-child {
+    position: static;
+    display: block;
+    border: 0;
+    padding: 0;
+  }
+  .chooser .device-choice .model-stage {
+    position: absolute;
+    top: 0;
+    left: calc(50% - min(34vw, 560px));
+    right: auto;
+    bottom: auto;
+    width: min(68vw, 1120px);
+    height: var(--stage-h);
+    min-height: 0;
+    pointer-events: none;
+  }
+
+  /* The three names: a small switch that follows the stage. */
   .chooser .device-choice .choice-caption {
     grid-column: auto;
     grid-row: auto;
-    position: absolute;
-    z-index: 5;
+    position: relative;
+    margin: 0;
     padding: 0;
-    text-align: center;
-  }
-  .chooser .device-choices .choice-headphones .choice-caption {
-    right: auto;
-    left: 1%;
-    width: 30%;
-    top: 58%;
-  }
-  .chooser .device-choices .choice-keyboard .choice-caption {
-    right: auto;
-    left: 27%;
-    width: 46%;
-    top: 61%;
-  }
-  .chooser .device-choices .choice-mouse .choice-caption {
-    right: auto;
-    left: 69%;
-    width: 30%;
-    top: 58%;
-  }
-  .chooser .device-choice .choice-caption > div {
-    display: grid;
-    justify-items: center;
-    width: 100%;
-  }
-  .chooser .device-choice .choice-caption :is(h2, p) {
-    text-align: center;
+    border: 0;
+    transform: none;
+    cursor: pointer;
   }
   .chooser .device-choice .choice-caption h2 {
+    display: block;
+    padding: 8px 18px;
+    border-radius: 999px;
     font-size: 13px;
     font-weight: 400;
+    line-height: 1.2;
     letter-spacing: 0;
     text-transform: none;
-    color: var(--ivory);
-    opacity: 0.55;
-    translate: 0 0;
-    transition: opacity 0.5s;
-  }
-  .chooser .device-choice .choice-caption p {
-    display: block;
-    margin-top: 4px;
-    font-size: 11px;
     color: var(--dim);
-    opacity: 0;
-    translate: 0 4px;
+    translate: 0 0;
     transition:
-      opacity 0.5s,
-      translate 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+      color 0.35s,
+      background 0.5s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .chooser .device-choice:is(.is-current, .is-active) .choice-caption h2 {
-    opacity: 1;
+  .chooser .device-choice.is-active .choice-caption h2 {
+    color: var(--ivory);
   }
-  .chooser .device-choice:is(.is-current, .is-active) .choice-caption p {
-    opacity: 1;
+  .chooser .device-choice.is-current .choice-caption h2 {
+    color: #0c0c0d;
+    background: var(--ivory);
     translate: 0 0;
   }
 
-  /* The drift: each device floats on its own slow path. */
-  html:has(.chooser)
-    .persistent-device:not(.is-configuring):not(.is-split)
-    .persistent-hit {
-    animation: drift-a 11s ease-in-out infinite;
+  /* Turns: arrive from the right, leave to the left. */
+  html:has(.chooser) .persistent-device {
+    transition:
+      filter 0.7s,
+      translate 0.9s cubic-bezier(0.22, 1, 0.36, 1),
+      scale 0.9s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  html:has(.chooser)
-    [data-persistent-device="keyboard"]:not(.is-configuring):not(.is-split)
-    .persistent-hit {
-    animation: drift-b 14s ease-in-out -4s infinite;
+  html:has(.chooser) .persistent-device.is-dormant[data-turn="past"] {
+    translate: -16% 0;
+    scale: 0.8;
+    filter: blur(12px);
   }
+  html:has(.chooser) .persistent-device.is-dormant[data-turn="next"] {
+    translate: 16% 0;
+    scale: 0.8;
+    filter: blur(12px);
+    transition: none;
+  }
+  /* Opening a device from the names: it leaves the queue at once, so the
+     flight to its page starts sharp. */
+  html:has(.selection-view) .persistent-device {
+    transition: none;
+  }
+  /* A slow float while it is on stage. The model inside floats, not its
+     button, so the button stays put under the cursor. */
   html:has(.chooser)
-    [data-persistent-device="mouse"]:not(.is-configuring):not(.is-split)
-    .persistent-hit {
-    animation: drift-c 9s ease-in-out -2s infinite;
+    .persistent-device[data-turn="on"]:not(.is-configuring):not(.is-split)
+    .persistent-hit
+    > * {
+    animation: stage-float 7s ease-in-out infinite;
   }
 
-  /* Add device: the one way in, centred under the scene. */
+  /* Add device: the one way in, centred under the stage. */
+  /* Its parts join the page column so the headline can sit between the
+     button and the note, as one short sentence under the way in. */
   .chooser .connect-bar {
-    grid-area: action;
+    display: contents;
+  }
+  .chooser .connect-bar > * {
     position: relative;
     z-index: 6;
-    margin: 0;
-    width: auto;
-    display: grid;
-    justify-items: center;
-    gap: 12px;
+  }
+  .chooser .connect-hero {
+    order: 2;
+    margin-top: 24px;
+  }
+  .chooser .connect-note {
+    order: 4;
+    margin-top: 10px;
+  }
+  .chooser .connect-links {
+    order: 5;
+    margin-top: 8px;
+  }
+  .chooser .connect-error {
+    order: 6;
+    margin-top: 12px;
+  }
+  .chooser .saved-devices {
+    order: 7;
   }
   .chooser .connect-hero {
     width: auto;
@@ -4858,13 +4907,11 @@ body {
     border-radius: 999px;
     border: 0;
     background: var(--ivory);
-    color: #0a1020;
+    color: #0c0c0d;
     font-size: 14px;
     letter-spacing: 0;
-    box-shadow: 0 0 0 0 #9db4ff55;
-    animation: add-breathe 3.6s ease-in-out infinite;
     transition:
-      background 0.4s,
+      background 0.3s,
       transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
   }
   .chooser .connect-hero:hover:not(:disabled) {
@@ -4877,12 +4924,8 @@ body {
   .chooser .connect-hero:hover:not(:disabled) .connect-plus {
     transform: rotate(90deg);
   }
-  .chooser .connect-another {
-    min-height: 40px;
-    border-radius: 999px;
-  }
   .chooser .connect-note {
-    max-width: 46ch;
+    max-width: 52ch;
     text-align: center;
     font-size: 12px;
     color: var(--dim);
@@ -4892,81 +4935,148 @@ body {
     font-size: 11px;
     color: var(--dim);
   }
+}
 
-  .chooser .intro {
-    grid-area: intro;
-    text-align: center;
-    padding: 22px 0 28px;
-  }
-  .chooser .intro h1 {
-    max-width: none;
-    font-size: clamp(22px, 2vw, 30px);
-    line-height: 1.1;
-    letter-spacing: -0.02em;
-    font-weight: 300;
-    color: var(--ivory);
+/* Devices kept in this browser (stores/saved.ts). All widths. */
+.saved-devices {
+  width: min(720px, 100%);
+  margin-top: 20px;
+  display: grid;
+  gap: 10px;
+}
+.saved-devices h2 {
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--faint, #55555a);
+  text-align: center;
+}
+.saved-devices ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.saved-device {
+  position: relative;
+  display: flex;
+}
+.saved-open {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 18px 8px 8px;
+  border-radius: 16px;
+  background: #ffffff08;
+  box-shadow: inset 0 0 0 1px var(--edge, #ffffff12);
+  color: var(--ivory, #ededee);
+  text-align: left;
+  transition:
+    background 0.3s,
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.saved-open:hover:not(:disabled) {
+  background: #ffffff12;
+  transform: translateY(-2px);
+}
+.saved-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #ffffff0d;
+}
+.saved-text {
+  display: grid;
+  gap: 2px;
+}
+.saved-text strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.saved-text small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--dim, #8b8b90);
+}
+.saved-text small i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--faint, #55555a);
+}
+.saved-open[data-live] .saved-text small i {
+  background: #ededee;
+  box-shadow: 0 0 0 3px #ffffff1a;
+}
+.saved-open > svg {
+  color: var(--dim, #8b8b90);
+  margin-left: 6px;
+}
+.saved-forget {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #1c1c1f;
+  box-shadow: inset 0 0 0 1px var(--edge, #ffffff12);
+  color: var(--dim, #8b8b90);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.saved-device:hover .saved-forget,
+.saved-forget:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .saved-forget {
+    opacity: 1;
   }
 }
-@keyframes drift-a {
+@keyframes stage-float {
   0%,
   100% {
-    transform: translate(0, 0) rotate(0deg);
+    transform: translateY(0);
   }
   50% {
-    transform: translate(6px, -16px) rotate(-1.5deg);
+    transform: translateY(-12px);
   }
 }
-@keyframes drift-b {
+@keyframes field-breathe {
   0%,
   100% {
-    transform: translate(0, 0) rotate(0deg);
+    opacity: 0.55;
+    background-position: 0 0;
   }
   50% {
-    transform: translate(-8px, -10px) rotate(0.8deg);
-  }
-}
-@keyframes drift-c {
-  0%,
-  100% {
-    transform: translate(0, 0) rotate(0deg);
-  }
-  50% {
-    transform: translate(-5px, -18px) rotate(2deg);
-  }
-}
-@keyframes add-breathe {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 #9db4ff40;
-  }
-  50% {
-    box-shadow: 0 0 0 10px #9db4ff00;
+    opacity: 1;
+    background-position: 11px 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  html:has(.chooser) .persistent-device .persistent-hit,
-  .chooser .connect-hero {
+  html:has(.chooser) .persistent-device .persistent-hit > *,
+  .chooser::before {
     animation: none !important;
   }
 }
 
 /* ───────────── Device page, new look ─────────────
-   Same midnight room as the home scene. The model floats in the left half
+   Same graphite room as the home stage. The model floats in the left half
    with a soft light behind it; labels on its parts are small rounded tags;
    the panel on the right reads like a calm sheet, not a terminal. */
-html:has(.selection-view),
-html:has(.selection-view) body {
-  background: radial-gradient(
-      ellipse 60% 70% at 25% 50%,
-      #18233a 0%,
-      #090d17 72%
-    )
-    #090d17;
-}
 .selection-view {
-  --ivory: #e9edf6;
-  --dim: #7886a1;
-  --tint: #9db4ff;
   color: var(--ivory);
 }
 .selection-view .selection-eyebrow {
@@ -4996,7 +5106,7 @@ html:has(.selection-view) body {
   border: 0;
   border-radius: 999px;
   background: var(--ivory);
-  color: #0a1020;
+  color: #0c0c0d;
   transition:
     background 0.3s,
     transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
@@ -5021,16 +5131,16 @@ html:has(.selection-view) body {
     position: fixed;
     inset: 0 0 0 50%;
     z-index: -1;
-    background: linear-gradient(90deg, #0b111ecc, #0b111e 40%);
+    background: var(--sheet);
     box-shadow: -1px 0 0 #ffffff0d;
     pointer-events: none;
   }
   /* Vignette where the model meets the panel, in the new colours. */
   .persistent-device.is-split::after {
     background:
-      linear-gradient(to left, #0b111e 0, transparent 18%),
-      linear-gradient(to bottom, #090d17 0, #090d1700 140px),
-      linear-gradient(to top, #090d17 0, #090d1700 120px);
+      linear-gradient(to left, #131315 0, transparent 18%),
+      linear-gradient(to bottom, #0c0c0d 0, #0c0c0d00 140px),
+      linear-gradient(to top, #0c0c0d 0, #0c0c0d00 120px);
   }
   /* No blueprint grid, corners, scan line or outlined name. */
   .split-grid,
@@ -5041,7 +5151,10 @@ html:has(.selection-view) body {
   }
   /* Soft light behind the opened model. */
   .split-backdrop {
-    background: radial-gradient(circle at 42% 50%, #9db4ff1f 0%, #9db4ff00 45%);
+    background:
+      radial-gradient(circle, #ffffff24 1px, transparent 1.6px) 0 0 / 22px 22px;
+    -webkit-mask-image: radial-gradient(circle at 25% 50%, #000 0%, #0000 42%);
+    mask-image: radial-gradient(circle at 25% 50%, #000 0%, #0000 42%);
     opacity: var(--stage, 0);
   }
   /* The readout keeps only the part count, as a small rounded note. */
@@ -5053,7 +5166,7 @@ html:has(.selection-view) body {
     font-size: 11px;
     letter-spacing: 0;
     text-transform: none;
-    color: var(--dim, #7886a1);
+    color: var(--dim, #8b8b90);
   }
   .split-readout p > span:first-child,
   .split-readout p > span:last-child,
@@ -5061,28 +5174,36 @@ html:has(.selection-view) body {
     display: none;
   }
   .split-readout b {
-    color: #e9edf6;
+    color: #ededee;
   }
   /* Part labels: rounded tags, an accent dot on the part. */
   .callout-lines polyline {
-    stroke: #9db4ff73;
+    stroke: #ffffff4d;
   }
   .callout-lines circle {
-    fill: #9db4ff;
-    stroke: #090d17;
+    fill: #ededee;
+    stroke: #0c0c0d;
   }
   .callout-tag {
     padding: 4px 10px;
     border: 0;
     border-radius: 999px;
-    background: #0f1628e6;
+    background: #18181be6;
     box-shadow: inset 0 0 0 1px #ffffff12;
     font-size: 11px;
     letter-spacing: 0;
     text-transform: none;
-    color: #c4cde0;
+    color: #cfcfd2;
   }
   .callout-tag b {
-    color: var(--tint, #9db4ff);
+    color: #ffffff;
+  }
+}
+
+/* Narrow screens: the bar sticks to the bottom only while it is just the
+   button; with the saved list it would cover the page, so it stays in flow. */
+@media (max-width: 900px) {
+  .connect-bar:has(.saved-devices) {
+    position: static;
   }
 }

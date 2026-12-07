@@ -23,7 +23,7 @@ export const connectButton = (page: Page) =>
 
 /**
  * Keep the home stage on the device under test: the idle showcase moves on
- * after 6 s without pointer activity, which slow software-WebGL steps exceed.
+ * after 9 s without pointer activity, which slow software-WebGL steps exceed.
  */
 export const holdStage = (page: Page) =>
   page.addInitScript(() => {

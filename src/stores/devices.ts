@@ -5,6 +5,7 @@ import {
   requestHidAccess,
 } from "@/services/browser";
 import type { Device, Snapshot } from "@/types/device";
+import { useSaved } from "./saved";
 interface DeviceState extends Snapshot {
   busy: boolean;
   error: string | null;
@@ -26,7 +27,11 @@ export const useDevices = create<DeviceState>((set, get) => ({
   error: null,
   selectedId: null,
   select: (id) => {
-    if (get().devices.some((d) => d.id === id)) set({ selectedId: id });
+    const device = get().devices.find((d) => d.id === id);
+    if (!device) return;
+    set({ selectedId: id });
+    // Opening a device keeps it on this browser's list (stores/saved.ts).
+    useSaved.getState().remember(device);
   },
   refresh: async () => {
     if (get().busy) return;
@@ -80,6 +85,7 @@ export const useDevices = create<DeviceState>((set, get) => ({
             ? get().selectedId
             : null,
       });
+      if (chosen) useSaved.getState().remember(chosen);
       return chosen;
     } catch (error) {
       set({ error: message(error) });
