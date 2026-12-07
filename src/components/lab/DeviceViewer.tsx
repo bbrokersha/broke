@@ -61,6 +61,13 @@ export type ViewerProps = {
   dormant?: boolean;
   /** The home stage's turn: cable, light, X-ray, fly-by (see stageShow.ts). */
   featured?: boolean;
+  /**
+   * Desktop home: the canvas is larger than the stage so a device swinging
+   * close passes under the text instead of being cut at the canvas edge.
+   * `frame` is the stage inside the canvas (canvas pixels); the device is
+   * framed for it, and only it reacts to the pointer.
+   */
+  frame?: ViewRect | null;
   onClosed?: () => void;
   onParts?: (parts: { id: string; label: string }[]) => void;
   onReady?: () => void;
@@ -112,7 +119,14 @@ function Model(props: ViewerProps) {
     onClosed,
     dormant = false,
     featured = false,
+    frame = null,
   } = props;
+  const fx = frame?.x ?? 0,
+    fy = frame?.y ?? 0,
+    fw = frame?.w ?? 0,
+    fh = frame?.h ?? 0;
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
   // Asset paths are site-root based; prefix the base so the site also works
   // from a subfolder (GitHub Pages: /<repository>/).
   const gltf = useGLTF(import.meta.env.BASE_URL + modelAssets[kind].slice(1));
@@ -144,6 +158,57 @@ function Model(props: ViewerProps) {
     },
     [data],
   );
+  // Desktop home: prepare the show (surface sampling, shaders) while the
+  // browser is idle, so a device's first turn starts without a stall.
+  const onHomeStage = fw > 0;
+  const still = useReducedMotion();
+  const building = useRef<Promise<void> | null>(null);
+  const ensureShow = () => {
+    if (show.current || building.current) return;
+    const forData = data;
+    building.current = buildShow(data, kind).then((built) => {
+      if (forData !== dataRef.current) {
+        built.dispose();
+        return;
+      }
+      show.current = built;
+      // Compile every program the show will use, off the main thread where
+      // the browser can: the light, the X-ray and the see-through variant
+      // of each material, so the fade-in does not stop to compile either.
+      built.overlays.forEach((o) => (o.visible = true));
+      built.points.visible = true;
+      const opaque = built.materials.filter((m) => !m.transparent);
+      opaque.forEach((m) => {
+        m.transparent = true;
+        m.needsUpdate = true;
+      });
+      void gl.compileAsync(scene, camera).catch(() => {});
+      opaque.forEach((m) => {
+        m.transparent = false;
+        m.needsUpdate = true;
+      });
+      built.overlays.forEach((o) => (o.visible = false));
+      built.points.visible = false;
+      invalidate();
+    });
+  };
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  useEffect(
+    () => () => {
+      building.current = null;
+    },
+    [data],
+  );
+  useEffect(() => {
+    if (!onHomeStage || still) return;
+    const idle =
+      window.requestIdleCallback ??
+      ((cb: () => void) => window.setTimeout(cb, 400));
+    const cancel = window.cancelIdleCallback ?? window.clearTimeout;
+    const id = idle(ensureShow, { timeout: 4000 });
+    return () => cancel(id);
+  }, [data, kind, onHomeStage, still]);
   const reveal = useRef(0),
     revealTarget = useRef(0);
   // Split stage timeline (0 = card framing, 1 = opened on the left half).
@@ -316,6 +381,14 @@ function Model(props: ViewerProps) {
     const cam = camera as PerspectiveCamera;
     if (stageRef.current) {
       applyStage(easeInOutCubic(stageProgress.current));
+    } else if (fw > 0 && fh > 0) {
+      // Frame the stage; the rest of the canvas is margin around it.
+      cam.aspect = fw / fh;
+      cam.setViewOffset(fw, fh, -fx, -fy, size.width, size.height);
+      cam.updateProjectionMatrix();
+      const container =
+        gl.domElement.closest<HTMLElement>(".persistent-device");
+      container?.style.removeProperty("clip-path");
     } else {
       cam.clearViewOffset();
       cam.aspect = size.width / size.height;
@@ -325,12 +398,12 @@ function Model(props: ViewerProps) {
       container?.style.removeProperty("clip-path");
     }
     gl.render(scene, camera);
-  }, [size.width, size.height, !!stage]);
+  }, [size.width, size.height, !!stage, fx, fy, fw, fh]);
 
   useEffect(() => {
     if (stage) return;
     if (size.width <= 0 || size.height <= 0) return;
-    const aspect = size.width / size.height;
+    const aspect = fw > 0 && fh > 0 ? fw / fh : size.width / size.height;
     const fov = ((camera as PerspectiveCamera).fov * Math.PI) / 180;
     const distance = inspection
       ? // Frame the opened (not assembled) device in the single column.
@@ -358,6 +431,8 @@ function Model(props: ViewerProps) {
     reduce,
     size,
     !!stage,
+    fw,
+    fh,
   ]);
 
   useEffect(() => {
@@ -377,10 +452,18 @@ function Model(props: ViewerProps) {
   useEffect(() => {
     if (reduce) return;
     const canvas = gl.domElement;
-    let rect = canvas.getBoundingClientRect();
+    // The part of the canvas the device is framed for (the stage).
+    const stageRect = () => {
+      const r = canvas.getBoundingClientRect();
+      const f = frameRef.current;
+      return f
+        ? { left: r.left + f.x, top: r.top + f.y, width: f.w, height: f.h }
+        : r;
+    };
+    let rect = stageRect();
     let lastPointer: PointerEvent | null = null;
     const measure = () => {
-      rect = canvas.getBoundingClientRect();
+      rect = stageRect();
       if (lastPointer) move(lastPointer);
       invalidate();
     };
@@ -396,7 +479,11 @@ function Model(props: ViewerProps) {
       revealTarget.current =
         Math.pow(strength, 2.2) *
         (kind === "headphones" ? 0.55 : kind === "mouse" ? 0.7 : 0.45);
-      const card = document.querySelector<HTMLElement>(`.choice-${kind}`);
+      // Cards (narrow layout) lift as the cursor nears. The desktop stage
+      // does not: its button would slide out from under the cursor.
+      const card = frameRef.current
+        ? null
+        : document.querySelector<HTMLElement>(`.choice-${kind}`);
       if (card) {
         const presence = String(Math.round(strength * 1000) / 1000);
         card.style.setProperty("--presence", presence);
@@ -447,7 +534,7 @@ function Model(props: ViewerProps) {
       window.removeEventListener("scroll", measure);
       document.documentElement.removeEventListener("pointerleave", clear);
     };
-  }, [gl, inspection, reduce, invalidate, kind]);
+  }, [gl, inspection, reduce, invalidate, kind, fx, fy, fw, fh]);
 
   // Stepping onto the home stage: the device assembles itself from an
   // exploded state, swings into place and catches a passing highlight.
@@ -488,10 +575,20 @@ function Model(props: ViewerProps) {
     const s = stageRef.current;
     // The home stage's turn (stageShow.ts): cable, light, X-ray, fly-by.
     let pose: ReturnType<typeof applyShow> = null;
-    if (featured && !inspection && !reduce && !s && presentation.current) {
-      if (!show.current) {
-        show.current = buildShow(data, kind);
-      }
+    const waiting = featured && !inspection && !reduce && !s && !show.current;
+    if (waiting) ensureShow();
+    // A turn that starts before its show is ready waits, unseen, for it:
+    // the device appears with its light, never as a plain model first.
+    if (presentation.current) presentation.current.visible = !waiting;
+    if (waiting) featuredTime.current = 0;
+    else if (
+      featured &&
+      !inspection &&
+      !reduce &&
+      !s &&
+      presentation.current &&
+      show.current
+    ) {
       if (featuredTime.current < SHOW_SECONDS) {
         // Wall-clock time, so a slow frame rate cannot stretch the turn.
         featuredTime.current = Math.min(

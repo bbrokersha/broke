@@ -91,9 +91,20 @@ const pointFragment = /* glsl */ `
   }
 `;
 
-export type Show = ReturnType<typeof buildShow>;
+export type Show = Awaited<ReturnType<typeof buildShow>>;
 
-export function buildShow(data: Prepared, kind: DeviceKind) {
+/**
+ * Build a device's show. Sampling the surface of a few hundred parts takes a
+ * while, so the work is cut into slices of a few milliseconds with the
+ * browser free to draw frames in between: the stage never stalls for it.
+ */
+export async function buildShow(data: Prepared, kind: DeviceKind) {
+  let mark = performance.now();
+  const breathe = async () => {
+    if (performance.now() - mark < 6) return;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    mark = performance.now();
+  };
   const root = data.scene;
   root.updateMatrixWorld(true);
   const toRoot = new Matrix4().copy(root.matrixWorld).invert();
@@ -101,19 +112,36 @@ export function buildShow(data: Prepared, kind: DeviceKind) {
   root.traverse((n) => {
     if (n instanceof Mesh && !n.userData.showOverlay) meshes.push(n);
   });
+  // Where each part is now, before any slice lets the device move on.
+  const partToRoot = meshes.map((m) =>
+    new Matrix4().multiplyMatrices(toRoot, m.matrixWorld),
+  );
 
-  // X-ray: a glowing rim on every surface, inside parts included.
-  const xray = new ShaderMaterial({
-    uniforms: { uGlow: { value: 0 }, uColor: { value: new Color("#f2f4f8") } },
-    vertexShader: xrayVertex,
-    fragmentShader: xrayFragment,
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    side: DoubleSide,
-  });
+  // X-ray: a glowing rim on every surface, inside parts included. One
+  // material per part, sharing one set of uniforms: a single material shared
+  // by parts whose geometry differs (vertex colours, tangents) makes three.js
+  // look up a different program for every part on every frame, which is what
+  // made the keyboard's turn crawl.
+  const xray = {
+    uGlow: { value: 0 },
+    uColor: { value: new Color("#f2f4f8") },
+  };
+  const xrayMaterials: ShaderMaterial[] = [];
   const overlays = meshes.map((m) => {
-    const o = new Mesh(m.geometry, xray);
+    const material = new ShaderMaterial({
+      uniforms: xray,
+      vertexShader: xrayVertex,
+      fragmentShader: xrayFragment,
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      side: DoubleSide,
+      // Additive light needs no back-to-front second pass; three.js would
+      // otherwise draw every part twice and rebuild its program each time.
+      forceSinglePass: true,
+    });
+    xrayMaterials.push(material);
+    const o = new Mesh(m.geometry, material);
     o.userData.showOverlay = true;
     o.visible = false;
     o.renderOrder = 2;
@@ -147,21 +175,23 @@ export function buildShow(data: Prepared, kind: DeviceKind) {
   const sample = new Vector3(),
     toLocal = new Matrix4();
   const landed: Vector3[] = [];
-  meshes.forEach((m, i) => {
+  for (const [i, m] of meshes.entries()) {
     const n = Math.round((areas[i] / total) * COUNT);
-    if (!n || !(m.geometry as BufferGeometry).attributes.position) return;
+    if (!n || !(m.geometry as BufferGeometry).attributes.position) continue;
+    await breathe();
     let sampler: MeshSurfaceSampler;
     try {
       sampler = new MeshSurfaceSampler(m).build();
     } catch {
-      return;
+      continue;
     }
-    toLocal.multiplyMatrices(toRoot, m.matrixWorld);
+    toLocal.copy(partToRoot[i]);
     for (let k = 0; k < n; k++) {
       sampler.sample(sample);
       landed.push(sample.clone().applyMatrix4(toLocal));
     }
-  });
+  }
+  await breathe();
   // The side facing the stream lands first.
   const along = landed.map((v) => v.clone().sub(origin).dot(towards));
   const near = Math.max(...along),
@@ -216,12 +246,14 @@ export function buildShow(data: Prepared, kind: DeviceKind) {
       transparent: m.transparent,
       opacity: m.opacity,
       depthWrite: m.depthWrite,
+      forceSinglePass: m.forceSinglePass,
+      visible: m.visible,
     };
 
   const dispose = () => {
     overlays.forEach((o) => o.removeFromParent());
     points.removeFromParent();
-    xray.dispose();
+    xrayMaterials.forEach((m) => m.dispose());
     pointsGeometry.dispose();
     pointsMaterial.dispose();
   };
@@ -259,6 +291,8 @@ export function applyShow(show: Show, t: number | null): ShowPose | null {
       m.transparent = base.transparent;
       m.opacity = base.opacity;
       m.depthWrite = base.depthWrite;
+      m.forceSinglePass = base.forceSinglePass;
+      m.visible = base.visible;
       if (flip) m.needsUpdate = true;
     }
     return null;
@@ -272,7 +306,7 @@ export function applyShow(show: Show, t: number | null): ShowPose | null {
 
   // X-ray glow, then the solid device develops out of it.
   const glow = smooth(1.0, 2.2, t) * (1 - smooth(3.9, 5.1, t));
-  show.xray.uniforms.uGlow.value = glow;
+  show.xray.uGlow.value = glow;
   show.overlays.forEach((o) => (o.visible = glow > 0.001));
   const solid = smooth(3.8, 5.2, t);
   for (const m of show.materials) {
@@ -285,6 +319,10 @@ export function applyShow(show: Show, t: number | null): ShowPose | null {
     }
     m.opacity = base.opacity * solid;
     m.depthWrite = solid > 0.5 ? base.depthWrite : false;
+    // While it fades in, one pass per part (see the X-ray above); while it
+    // is not there at all, it is not drawn.
+    m.forceSinglePass = fading || base.forceSinglePass;
+    m.visible = solid > 0.001 && base.visible;
   }
 
   // Choreography: swing in close, open up, close, face the visitor.

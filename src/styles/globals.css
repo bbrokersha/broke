@@ -4732,6 +4732,7 @@ html:has(.selection-view) body {
       #0000 100%
     );
     animation: field-breathe 9s ease-in-out infinite;
+    will-change: opacity;
     pointer-events: none;
     z-index: 0;
   }
@@ -4843,21 +4844,20 @@ html:has(.selection-view) body {
   }
 
   /* Turns: arrive from the right, leave to the left. */
+  /* No blur here: blurring a WebGL layer every frame is what made the
+     hand-over stutter. Movement and fade are enough. */
   html:has(.chooser) .persistent-device {
     transition:
-      filter 0.7s,
       translate 0.9s cubic-bezier(0.22, 1, 0.36, 1),
       scale 0.9s cubic-bezier(0.22, 1, 0.36, 1);
   }
   html:has(.chooser) .persistent-device.is-dormant[data-turn="past"] {
-    translate: -16% 0;
-    scale: 0.8;
-    filter: blur(12px);
+    translate: -12% 0;
+    scale: 0.86;
   }
   html:has(.chooser) .persistent-device.is-dormant[data-turn="next"] {
-    translate: 16% 0;
-    scale: 0.8;
-    filter: blur(12px);
+    translate: 12% 0;
+    scale: 0.86;
     transition: none;
   }
   /* Opening a device from the names: it leaves the queue at once, so the
@@ -4870,7 +4870,7 @@ html:has(.selection-view) body {
   html:has(.chooser)
     .persistent-device[data-turn="on"]:not(.is-configuring):not(.is-split)
     .persistent-hit
-    > * {
+    > :not(.persistent-frame) {
     animation: stage-float 7s ease-in-out infinite;
   }
 
@@ -5062,11 +5062,9 @@ html:has(.selection-view) body {
   0%,
   100% {
     opacity: 0.55;
-    background-position: 0 0;
   }
   50% {
     opacity: 1;
-    background-position: 11px 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -5216,7 +5214,7 @@ html:has(.selection-view) body {
    The stage changes device on its own (App TURN_MS). Three thin bars say
    where it is; the current one fills over its turn and waits, full, while
    the pointer rests on the device. */
-.stage-progress {
+.stage-nav {
   display: none;
 }
 @media (min-width: 901px) {
@@ -5228,12 +5226,54 @@ html:has(.selection-view) body {
     background: none;
     box-shadow: none;
   }
-  .stage-progress {
+  .stage-nav {
     order: 1;
     position: relative;
-    z-index: 5;
+    z-index: 6;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .stage-progress {
     display: flex;
     gap: 6px;
+  }
+  .stage-arrow {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: #161618;
+    box-shadow: inset 0 0 0 1px #ffffff0d;
+    color: var(--dim);
+    cursor: pointer;
+    transition:
+      background 0.25s,
+      color 0.25s,
+      scale 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .stage-arrow:hover {
+    background: #222225;
+    color: var(--ivory);
+  }
+  .stage-arrow:active {
+    scale: 0.92;
+  }
+  .stage-arrow:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--ivory);
+  }
+  .stage-arrow svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .stage-progress i {
     display: block;
@@ -5253,9 +5293,9 @@ html:has(.selection-view) body {
   .stage-progress .is-current b {
     animation: turn-fill var(--turn, 9s) linear forwards;
   }
+  /* Held: the bar stops where it is and goes on from there. */
   .stage-progress[data-held] .is-current b {
-    animation: none;
-    transform: scaleX(1);
+    animation-play-state: paused;
   }
 }
 @keyframes turn-fill {
@@ -5406,5 +5446,37 @@ html:has(.selection-view) body {
   /* A plain sheet: no rule on its left edge. */
   .selection-view::before {
     box-shadow: none;
+  }
+}
+
+/* ───────────── Home stage: the device passes under the text ─────────────
+   The stage's canvas reaches past the stage on every side (PersistentDevices
+   BLEED_X/Y), under the text, so a device swinging in close is never cut by
+   an edge. Only the stage itself (.persistent-frame) takes the pointer. */
+.persistent-hit[data-bleed] {
+  position: relative;
+  pointer-events: none;
+  translate: none !important;
+  cursor: default;
+}
+.persistent-frame {
+  position: absolute;
+  z-index: 2;
+  border-radius: 28px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.persistent-hit[data-bleed]:focus-visible {
+  outline: none;
+}
+.persistent-hit[data-bleed]:focus-visible .persistent-frame {
+  outline: 1px solid #ddd;
+  outline-offset: -4px;
+}
+@media (min-width: 901px) {
+  .chooser .intro,
+  .site-header {
+    position: relative;
+    z-index: 6;
   }
 }

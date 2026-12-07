@@ -614,19 +614,50 @@ export function App() {
   // reduced motion the devices still take turns, only without the show, so
   // every page stays reachable.
   const [held, setHeld] = useState(false);
+  // A pause keeps what is left of the turn (the bar stops where it is).
+  const turnLeft = useRef(TURN_MS),
+    turnOf = useRef(current);
+  const step = (by: number) =>
+    setCurrent(
+      (c) => order[(order.indexOf(c) + by + order.length) % order.length],
+    );
   useEffect(() => {
+    if (turnOf.current !== current || kind) {
+      turnOf.current = current;
+      turnLeft.current = TURN_MS;
+    }
     if (kind || held) return;
+    const started = performance.now();
     let timer = 0;
     const arm = (wait: number) => {
       timer = window.setTimeout(() => {
         // A device still flying back from its page finishes first.
         if (document.querySelector(".persistent-device.is-split")) arm(1000);
-        else setCurrent((c) => order[(order.indexOf(c) + 1) % order.length]);
+        else step(1);
       }, wait);
     };
-    arm(TURN_MS);
-    return () => window.clearTimeout(timer);
+    arm(turnLeft.current);
+    return () => {
+      window.clearTimeout(timer);
+      turnLeft.current = Math.max(
+        300,
+        turnLeft.current - (performance.now() - started),
+      );
+    };
   }, [kind, held, current]);
+  // The arrows (and ←/→ on the home page) move the showreel by hand.
+  useEffect(() => {
+    if (kind) return;
+    const keys = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.metaKey) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable]")) return;
+      if (event.key === "ArrowRight") step(1);
+      else if (event.key === "ArrowLeft") step(-1);
+    };
+    window.addEventListener("keydown", keys);
+    return () => window.removeEventListener("keydown", keys);
+  }, [kind]);
   useEffect(() => {
     if (kind) setHeld(false);
   }, [kind]);
@@ -757,21 +788,43 @@ export function App() {
                   ))}
                 </div>
                 {/* Where the showreel is: one bar per device, the current one
-                    fills over its turn. Not a menu; nothing here is pressed. */}
-                <div
-                  className="stage-progress"
-                  aria-hidden="true"
-                  data-held={held ? "" : undefined}
-                >
-                  {order.map((k) => (
-                    <i
-                      key={k}
-                      className={k === current ? "is-current" : ""}
-                      style={{ ["--turn" as string]: `${TURN_MS}ms` }}
-                    >
-                      <b key={k === current ? current : undefined} />
-                    </i>
-                  ))}
+                    fills over its turn; arrows on either side move it. */}
+                <div className="stage-nav">
+                  <button
+                    type="button"
+                    className="stage-arrow"
+                    aria-label="Previous device"
+                    onClick={() => step(-1)}
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="M10 3 5 8l5 5" />
+                    </svg>
+                  </button>
+                  <div
+                    className="stage-progress"
+                    aria-hidden="true"
+                    data-held={held ? "" : undefined}
+                  >
+                    {order.map((k) => (
+                      <i
+                        key={k}
+                        className={k === current ? "is-current" : ""}
+                        style={{ ["--turn" as string]: `${TURN_MS}ms` }}
+                      >
+                        <b key={k === current ? current : undefined} />
+                      </i>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="stage-arrow"
+                    aria-label="Next device"
+                    onClick={() => step(1)}
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true">
+                      <path d="m6 3 5 5-5 5" />
+                    </svg>
+                  </button>
                 </div>
                 <ConnectBar
                   onOpen={setKind}

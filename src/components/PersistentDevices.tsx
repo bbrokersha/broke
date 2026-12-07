@@ -35,6 +35,9 @@ const centred = (panel: ViewRect): ViewRect => ({
   h: panel.h * 0.28,
 });
 const HERO_QUERY = "(min-width: 901px)";
+// Margin of the home stage's canvas around the stage, as a share of it.
+const BLEED_X = 0.12,
+  BLEED_Y = 0.32;
 export function PersistentDevices({
   selected,
   current,
@@ -200,10 +203,24 @@ export function PersistentDevices({
               : "next";
         const { fixed, ...box } = rect;
         const number = choices.find((c) => c.kind === kind)?.number;
+        // Desktop home: the canvas reaches past the stage on every side, so a
+        // device that swings in close passes under the text, not into an
+        // edge. `frame` is where the stage sits inside it.
+        const bleed = hero && !selected && !stage;
+        const bx = bleed ? Math.round(box.width * BLEED_X) : 0,
+          by = bleed ? Math.round(box.height * BLEED_Y) : 0;
+        const frame = bleed
+          ? { x: bx, y: by, w: box.width, h: box.height }
+          : null;
         // A split stage covers the viewport; the zoom happens inside WebGL.
         const target = stage
           ? { left: 0, top: 0, width: viewport.width, height: viewport.height }
-          : box;
+          : {
+              left: box.left - bx,
+              top: box.top - by,
+              width: box.width + 2 * bx,
+              height: box.height + 2 * by,
+            };
         return (
           <motion.div
             key={kind}
@@ -224,7 +241,8 @@ export function PersistentDevices({
               opacity: { duration: reduce ? 0 : hero ? 0.45 : 0.18 },
             }}
             style={{
-              pointerEvents: hidden || dormant || stage ? "none" : "auto",
+              pointerEvents:
+                hidden || dormant || stage || frame ? "none" : "auto",
               position: stage ? "fixed" : undefined,
             }}
           >
@@ -248,6 +266,7 @@ export function PersistentDevices({
                 if (!active && !dormant) onHold?.(true);
               }}
               onBlur={() => onHold?.(false)}
+              data-bleed={frame ? "" : undefined}
               onClick={() => {
                 if (!active) onSelect(kind);
               }}
@@ -258,6 +277,19 @@ export function PersistentDevices({
                 }
               }}
             >
+              {frame && !dormant && (
+                // Only the stage itself takes the pointer; the margin around
+                // it leaves the text and buttons underneath clickable.
+                <span
+                  className="persistent-frame"
+                  style={{
+                    left: frame.x,
+                    top: frame.y,
+                    width: frame.w,
+                    height: frame.h,
+                  }}
+                />
+              )}
               <ViewerBoundary kind={kind}>
                 <Suspense
                   fallback={<p className="viewer-message">Loading geometry…</p>}
@@ -267,6 +299,7 @@ export function PersistentDevices({
                     stage={stage}
                     dormant={dormant}
                     featured={featured}
+                    frame={frame}
                     onClosed={() => {
                       instant.current[kind] = true;
                       setStages((old) => ({ ...old, [kind]: undefined }));
