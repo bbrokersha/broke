@@ -12,12 +12,14 @@ import { CorsairConsole } from "@/components/controls/CorsairConsole";
 import { GloriousConsole } from "@/components/controls/GloriousConsole";
 import { GearhubConsole } from "@/components/controls/GearhubConsole";
 import { EightBitDoConsole } from "@/components/controls/EightBitDoConsole";
+import { DareuConsole } from "@/components/controls/DareuConsole";
 import { ZaunkoenigConsole } from "@/components/controls/ZaunkoenigConsole";
 import { isVaxee } from "@/services/hardware/vaxee";
 import { isCorsairBragi } from "@/services/hardware/corsair";
 import { isGloriousModelI } from "@/services/hardware/gloriousModelI";
 import { isGearhub } from "@/services/hardware/gearhub";
 import { isEightBitDo } from "@/services/hardware/eightBitDo";
+import { isDareu } from "@/services/hardware/dareu";
 import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
@@ -252,7 +254,8 @@ function DeviceSelection({
                 (kind === "mouse" && isCorsairBragi(selected)) ||
                 (kind === "mouse" && isGloriousModelI(selected)) ||
                 (kind === "mouse" && isGearhub(selected)) ||
-                (kind === "mouse" && isEightBitDo(selected))
+                (kind === "mouse" && isEightBitDo(selected)) ||
+                (kind === "mouse" && isDareu(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -335,6 +338,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isEightBitDo(selected) && (
             <EightBitDoConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isDareu(selected) && (
+            <DareuConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -359,7 +365,8 @@ function DeviceSelection({
                 isCorsairBragi(selected) ||
                 isGloriousModelI(selected) ||
                 isGearhub(selected) ||
-                isEightBitDo(selected))
+                isEightBitDo(selected) ||
+                isDareu(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

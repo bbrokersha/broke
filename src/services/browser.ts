@@ -15,6 +15,7 @@ import { isCorsairBragi } from "./hardware/corsair";
 import { isGloriousModelI } from "./hardware/gloriousModelI";
 import { isGearhub } from "./hardware/gearhub";
 import { isEightBitDo } from "./hardware/eightBitDo";
+import { isDareu } from "./hardware/dareu";
 import { isZaunkoenig } from "./hardware/zaunkoenig";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
@@ -92,6 +93,7 @@ export const chooserFilters: {
     { vendorId: 0x3151, productId: 0x5007 }, // GearHub-V5 8K receiver
     { vendorId: 0x3151, productId: 0x4026 }, // GearHub-V5 mouse on its cable
     { vendorId: 0x2dc8, productId: 0x5206 }, // 8BitDo Retro R8 receiver
+    { vendorId: 0x260d, productId: 0x1114 }, // Dareu A950 PRO Mg receiver
     { usagePage: 0x01, usage: 0x02 }, // any mouse
     { usagePage: 0x01, usage: 0x06 }, // any keyboard
   ],
@@ -215,6 +217,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isGloriousModelI(device) ||
             isGearhub(device) ||
             isEightBitDo(device) ||
+            isDareu(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

@@ -958,3 +958,12 @@
 - Исправлено: панель Pulsar для Zaopin называла бренд «Pulsar» и ссылалась на конфигуратор Pulsar; теперь бренд берётся по устройству (Scyrox, Zaopin, Lamzu), источник — заметки OpenMouse.
 - Тесты: `tests/eightbitdo.test.ts` (5), дополнен `tests/pulsar.test.ts` (Lamzu по кабелю и через приёмник).
 - Ничего из этого BROKE не проверял на настоящей мыши: только эмуляция в тестах.
+
+## 2026-12-07 / ещё мыши: Dareu A950 PRO Mg (ветка more-mice-4)
+
+- Запрос: «делай дальше».
+- Dareu A950 PRO Mg через приёмник TM265: `src/services/hardware/dareu.ts`, `src/components/controls/DareuConsole.tsx`, фильтр в `browser.ts`, маршрут в `App.tsx`. Пишется только то, что у OpenMouse записано и прочитано обратно на серийной мыши: частота, ступени DPI, активная ступень, сон, индикатор DPI и его таймер.
+- Разобраны и не взяты: A4Tech R36 Ultra, Instant A825, Thermaltake Iris, Delux M600 Pro / Attack Shark X11; LunaFury отложена. Причины в `docs/HARDWARE_SUPPORT.md`.
+- Тесты: `tests/dareu.test.ts` (8): контрольные суммы каждого кадра, кодировка DPI выше 12800, порядок записи индикатора, отказ без подтверждения.
+- Ничего из этого BROKE не проверял на настоящей мыши: только эмуляция в тестах.
+
