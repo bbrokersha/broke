@@ -8,8 +8,12 @@ import { RapooConsole } from "@/components/controls/RapooConsole";
 import { rapooModelFor } from "@/services/hardware/rapoo";
 import { FinalmouseConsole } from "@/components/controls/FinalmouseConsole";
 import { VaxeeConsole } from "@/components/controls/VaxeeConsole";
+import { CorsairConsole } from "@/components/controls/CorsairConsole";
+import { GloriousConsole } from "@/components/controls/GloriousConsole";
 import { ZaunkoenigConsole } from "@/components/controls/ZaunkoenigConsole";
 import { isVaxee } from "@/services/hardware/vaxee";
+import { isCorsairBragi } from "@/services/hardware/corsair";
+import { isGloriousModelI } from "@/services/hardware/gloriousModelI";
 import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
@@ -240,7 +244,9 @@ function DeviceSelection({
                 (kind === "mouse" && isEgg(selected)) ||
                 (kind === "mouse" && keychronModelFor(selected)) ||
                 (kind === "mouse" && isVaxee(selected)) ||
-                (kind === "mouse" && zaunkoenigModelFor(selected))
+                (kind === "mouse" && zaunkoenigModelFor(selected)) ||
+                (kind === "mouse" && isCorsairBragi(selected)) ||
+                (kind === "mouse" && isGloriousModelI(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -311,6 +317,12 @@ function DeviceSelection({
           {kind === "mouse" && selected && zaunkoenigModelFor(selected) && (
             <ZaunkoenigConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isCorsairBragi(selected) && (
+            <CorsairConsole key={selected.id} device={selected} />
+          )}
+          {kind === "mouse" && selected && isGloriousModelI(selected) && (
+            <GloriousConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -331,7 +343,9 @@ function DeviceSelection({
                 isEgg(selected) ||
                 keychronModelFor(selected) ||
                 isVaxee(selected) ||
-                zaunkoenigModelFor(selected))
+                zaunkoenigModelFor(selected) ||
+                isCorsairBragi(selected) ||
+                isGloriousModelI(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

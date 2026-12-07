@@ -1,19 +1,33 @@
 import { useEffect, useRef, useState } from "react";
 import { ApplyRow, ConsoleModule, Segmented } from "./console";
+import { MacroEditor } from "./MacroEditor";
 import { findGrantedHid, getHid } from "@/services/browser";
 import {
   applyAtk,
+  ATK_ACTIONS,
+  ATK_BUTTONS,
+  ATK_MACRO_MAX,
+  ATK_MACRO_MODES,
+  ATK_MACRO_SLOTS,
+  atkActionLabel,
   atkInterface,
   atkModelName,
   debounceSteps,
   pollingCodes,
   readAtk,
+  readAtkExtras,
+  readAtkMacro,
   sensorModes,
+  setAtkButton,
+  setAtkMacro,
+  setAtkProfile,
   sleepSteps,
   validAtkDpi,
   type AtkChange,
+  type AtkExtras,
   type AtkHid,
   type AtkReading,
+  type MacroStep,
 } from "@/services/hardware/atk";
 import type { Device } from "@/types/device";
 
@@ -51,6 +65,14 @@ export function AtkConsole({ device }: { device: Device }) {
   });
   const [sleep, setSleep] = useState(6);
   const [sensor, setSensor] = useState(0);
+  const [extras, setExtras] = useState<AtkExtras | null>(null);
+  const [profile, setProfile] = useState(1);
+  const [button, setButton] = useState(0);
+  const [action, setAction] = useState("left");
+  const [macroButton, setMacroButton] = useState(3);
+  const [slot, setSlot] = useState(0);
+  const [mode, setMode] = useState<number>(0);
+  const [steps, setSteps] = useState<MacroStep[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
@@ -101,11 +123,32 @@ export function AtkConsole({ device }: { device: Device }) {
       }
     }
   };
-  const read = () =>
-    void run(async (hid, signal) => {
-      const x = await readAtk(hid, signal);
-      if (!signal.aborted) adopt(x);
-    });
+  // Buttons and profiles are read apart from the main settings: a model
+  // whose tables do not check out keeps every other control.
+  const readAll = async (hid: AtkHid, signal: AbortSignal) => {
+    const x = await readAtk(hid, signal);
+    if (signal.aborted) return;
+    adopt(x);
+    const e = await readAtkExtras(hid, signal).catch((): AtkExtras => ({
+      buttons: null,
+      profile: null,
+    }));
+    if (signal.aborted) return;
+    setExtras(e);
+    if (e.profile) setProfile(e.profile);
+    if (e.buttons) pickButton(button, e.buttons);
+  };
+  const read = () => void run(readAll);
+  const pickButton = (i: number, list = extras?.buttons) => {
+    setButton(i);
+    const cur = list?.[i];
+    const match = cur
+      ? ATK_ACTIONS.find(
+          (a) => a.action.klass === cur.klass && a.action.v1 === cur.v1,
+        )
+      : undefined;
+    if (match) setAction(match.id);
+  };
   const apply = (change: AtkChange, label: string) =>
     void run(async (hid, signal) => {
       if (!r) return;
@@ -119,12 +162,60 @@ export function AtkConsole({ device }: { device: Device }) {
         throw e;
       }
     });
+  const chosen = ATK_ACTIONS.find((a) => a.id === action)!;
+  const current = extras?.buttons?.[button];
+  const applyButton = () =>
+    void run(async (hid, signal) => {
+      const list = await setAtkButton(hid, button, chosen.action, signal);
+      if (signal.aborted) return;
+      setExtras((e) => (e ? { ...e, buttons: list } : e));
+      setDone(
+        `${ATK_BUTTONS[button]} button set to ${chosen.label} and read back.`,
+      );
+    });
+  const applyProfile = () =>
+    void run(async (hid, signal) => {
+      await setAtkProfile(hid, profile, signal);
+      if (signal.aborted) return;
+      // Every setting belongs to the profile, so all of it is read again.
+      await readAll(hid, signal);
+      if (!signal.aborted)
+        setDone(`Profile ${profile} is active; its settings were read.`);
+    });
+  const loadMacro = () =>
+    void run(async (hid, signal) => {
+      const list = await readAtkMacro(hid, slot, signal);
+      if (signal.aborted) return;
+      setSteps(list);
+      setDone(
+        list.length
+          ? `Macro slot ${slot + 1} loaded from the mouse.`
+          : `Macro slot ${slot + 1} is empty.`,
+      );
+    });
+  const saveMacro = () =>
+    void run(async (hid, signal) => {
+      const list = await setAtkMacro(
+        hid,
+        macroButton,
+        slot,
+        mode,
+        steps,
+        signal,
+      );
+      if (signal.aborted) return;
+      setExtras((e) => (e ? { ...e, buttons: list } : e));
+      setDone(
+        `Macro saved to slot ${slot + 1}, bound to ${ATK_BUTTONS[macroButton]} and read back.`,
+      );
+    });
   useEffect(() => {
     const disconnect = (event: Event) => {
       if ((event as Event & { device: unknown }).device !== raw.current) return;
       task.current?.abort();
       task.current = null;
       setR(null);
+      setExtras(null);
       setBusy(false);
       setError("Mouse disconnected. Reconnect and read again.");
     };
@@ -498,6 +589,176 @@ export function AtkConsole({ device }: { device: Device }) {
           </>
         )}
       </ConsoleModule>
+
+      {extras?.profile && (
+        <ConsoleModule
+          index="10"
+          title="Onboard profile"
+          part={PART}
+          value={`${extras.profile}`}
+        >
+          <Segmented
+            label="Onboard profile"
+            columns={4}
+            value={profile}
+            disabled={busy}
+            onChange={setProfile}
+            options={[1, 2, 3, 4].map((p) => ({
+              value: p,
+              label: String(p),
+              name: `Profile ${p}`,
+              live: p === extras.profile,
+            }))}
+          />
+          <p className="module-caption">
+            Each profile keeps its own DPI, rate and buttons; the panel reads
+            them again after the switch.
+          </p>
+          <ApplyRow
+            from={`Profile ${extras.profile}`}
+            to={`profile ${profile}`}
+            label="Apply profile"
+            changed={profile !== extras.profile}
+            busy={busy}
+            onApply={applyProfile}
+          />
+        </ConsoleModule>
+      )}
+
+      {extras && (
+        <ConsoleModule
+          index="11"
+          title="Buttons"
+          part="B02_GROUP_LeftButton"
+          value={current ? atkActionLabel(current) : "—"}
+        >
+          {extras.buttons ? (
+            <>
+              <Segmented
+                label="Button"
+                columns={3}
+                value={button}
+                disabled={busy}
+                onChange={(i) => pickButton(i)}
+                options={ATK_BUTTONS.map((name, i) => ({
+                  value: i,
+                  label: name,
+                  name: `${name}: ${atkActionLabel(extras.buttons![i])}`,
+                }))}
+              />
+              <label className="setting-field">
+                Action
+                <select
+                  value={action}
+                  disabled={busy}
+                  aria-label={`Action for ${ATK_BUTTONS[button]}`}
+                  onChange={(e) => setAction(e.target.value)}
+                >
+                  {ATK_ACTIONS.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <ApplyRow
+                from={current ? atkActionLabel(current) : ""}
+                to={chosen.label}
+                label="Apply button"
+                changed={
+                  !!current &&
+                  (current.klass !== chosen.action.klass ||
+                    current.v1 !== chosen.action.v1 ||
+                    current.v2 !== 0)
+                }
+                busy={busy}
+                onApply={applyButton}
+              />
+            </>
+          ) : (
+            <p className="module-caption">
+              This model&rsquo;s button table did not check out, so BROKE does
+              not change buttons or macros on it.
+            </p>
+          )}
+        </ConsoleModule>
+      )}
+
+      {extras?.buttons && (
+        <ConsoleModule
+          index="12"
+          title="Macros"
+          part={PART}
+          value={atkActionLabel(extras.buttons[macroButton])}
+        >
+          <p className="module-caption">
+            A macro is stored in one of {ATK_MACRO_SLOTS} slots on the mouse and
+            played by the button it is bound to. Keys are captured only while
+            the record box has focus and live only in this macro.
+          </p>
+          <Segmented
+            label="Macro button"
+            columns={3}
+            value={macroButton}
+            disabled={busy}
+            onChange={setMacroButton}
+            options={ATK_BUTTONS.map((name, i) => ({
+              value: i,
+              label: name,
+              name: `Bind macro to ${name}`,
+            }))}
+          />
+          <label className="setting-field">
+            Slot
+            <select
+              value={slot}
+              disabled={busy}
+              aria-label="Macro slot"
+              onChange={(e) => setSlot(Number(e.target.value))}
+            >
+              {Array.from({ length: ATK_MACRO_SLOTS }, (_, i) => (
+                <option key={i} value={i}>
+                  Slot {i + 1}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="console-read"
+            disabled={busy}
+            onClick={loadMacro}
+          >
+            Load slot {slot + 1}
+          </button>
+          <Segmented
+            label="Play mode"
+            columns={2}
+            value={mode}
+            disabled={busy}
+            onChange={setMode}
+            options={ATK_MACRO_MODES.map((m) => ({
+              value: m.value,
+              label: m.label,
+              name: `Play ${m.label.toLowerCase()}`,
+            }))}
+          />
+          <MacroEditor
+            steps={steps}
+            onChange={setSteps}
+            max={ATK_MACRO_MAX}
+            disabled={busy}
+          />
+          <ApplyRow
+            from={atkActionLabel(extras.buttons[macroButton])}
+            to={`macro in slot ${slot + 1}`}
+            label="Save macro to button"
+            changed={steps.length > 0}
+            busy={busy}
+            onApply={saveMacro}
+          />
+        </ConsoleModule>
+      )}
 
       <div
         className="console-status"

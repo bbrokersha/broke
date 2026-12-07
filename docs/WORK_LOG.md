@@ -920,3 +920,21 @@
 - Ничего из этого BROKE не проверял на настоящей мыши: только эмуляция в тестах.
 - Проверки: `tsc`, 235 юнит-тестов, сборка, Prettier; браузерные тесты в режиме CI: 42 прошли, 6 пропущено без GPU.
 - После публикации: проверка качества на GitHub падала (и на прошлом коммите `2463280`) в одном тесте, `site.spec.ts` «the stage presents each device in turn…». На медленном раннере без GPU `locator.hover()` ждал, пока рамка сцены перестанет двигаться, и не дожидался за 3 минуты. Тест теперь ставит курсор в центр рамки напрямую, как рука; сайт не менялся. Локально в режиме CI тест прошёл 3 раза из 3.
+
+## 2026-12-07 / кнопки и макросы, ATK, популярные семейства (ветка mice/buttons-macros)
+
+- Запрос: «добавляй самые только популярные, сделай поддержку кнопок и макросов и атк».
+- Источник: OpenMouse mouse-protocol (AGPL-3.0, коммит `7b3b657`), прочитан как текст через `gh api`; взяты только факты протокола, код не копировался и не запускался.
+- ATK ff04 (`src/services/hardware/atk.ts`, `src/components/controls/AtkConsole.tsx`):
+  - переназначение шести кнопок (кнопки мыши, DPI, прокрутка, колесо, выкл.);
+  - макросы в 12 слотах: редактор `src/components/controls/MacroEditor.tsx` пишет клавиши с паузами, пока фокус в поле записи, добавляет клики и колесо, задержки правятся; слот читается обратно, при расхождении возвращается прежнее содержимое;
+  - выбор профиля 1–4 с повторным чтением всех настроек;
+  - таблица клавиш HID: `src/services/hardware/hidKeys.ts`.
+- Hitscan (`xvi.ts`, `XviConsole.tsx`): переназначение кнопок, включая клавишу с модификаторами и медиа. Left click всегда остаётся хотя бы на одной кнопке.
+- Новые семейства:
+  - Corsair Bragi: SCIMITAR RGB ELITE (чтение и запись DPI, lift-off, angle snapping, яркости при закрытом iCUE), IRONCLAW RGB WIRELESS и приёмники (только чтение). `src/services/hardware/corsair.ts`, `src/components/controls/CorsairConsole.tsx`.
+  - Glorious Model I: профиль, частота, debounce, lift-off, ступени DPI, активная ступень. `src/services/hardware/gloriousModelI.ts`, `src/components/controls/GloriousConsole.tsx`.
+- Не взято: Glorious Model O 2 PRO 4K/8K (нет чтения и подтверждения записи), макросы Hitscan, lift-off ATK. Подробно в `docs/HARDWARE_SUPPORT.md`.
+- Тесты: новые `tests/atk-buttons.test.ts`, `tests/corsair.test.ts`, `tests/glorious-model-i.test.ts`; дополнены `tests/xvi.test.ts` и браузерный `tests/e2e/atk.spec.ts` (кнопка, записанный с клавиатуры макрос, профиль через панель).
+- Исправлено: `tests/e2e/site.spec.ts` падал на GitHub, потому что на раннере без GPU у сцены нет `.persistent-frame` (`boundingBox()` вернул null). Тест берёт рамку, если она есть, иначе саму зону наведения.
+- Ничего из этого BROKE не проверял на настоящей мыши: только эмуляция в тестах.

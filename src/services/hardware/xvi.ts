@@ -22,8 +22,10 @@ import catalog from "./xviMice.json";
  * OpenMouse (github.com/OpenMouse-Project/mouse-protocol, 7b3b657, AGPL-3.0,
  * docs/hitscan-web-protocol.md, read as text; taken from the
  * control.hitscan.com 1.0.15 bundle, not checked on hardware there).
- * Profile names, buttons, macros, lighting, factory reset and bootloader
- * commands are never sent.
+ * Hitscan button bindings (class 3, read 0x80 / write 0x00, function id plus
+ * data) come from the same document and its input codec
+ * (src/hitscan/xvi-inputs.ts). Profile names, macros, lighting, factory
+ * reset and bootloader commands are never sent.
  */
 export type XviModel = {
   brand: "WLmouse" | "LAMZU" | "Hitscan" | "RAWM";
@@ -44,7 +46,8 @@ type Feature =
   | "ripple"
   | "debounce"
   | "sleep"
-  | "profiles";
+  | "profiles"
+  | "buttons";
 const FEATURES: Record<XviModel["brand"], Feature[]> = {
   WLmouse: [
     "battery",
@@ -70,6 +73,7 @@ const FEATURES: Record<XviModel["brand"], Feature[]> = {
     "ripple",
     "sleep",
     "profiles",
+    "buttons",
   ],
   // RAWM HUB notes (docs/rawm-protocol.md) list no debounce command.
   RAWM: [
@@ -128,6 +132,63 @@ const lodMm = (n: number) =>
       ? n
       : ((n >> 4) * 10 + (n & 15)) / 10;
 
+/** Physical buttons and their record ids (Hitscan web app order). */
+export const XVI_BUTTONS = [
+  { id: 1, name: "Left" },
+  { id: 2, name: "Right" },
+  { id: 3, name: "Middle" },
+  { id: 5, name: "Forward" },
+  { id: 4, name: "Back" },
+  { id: 0x14, name: "DPI" },
+] as const;
+export type XviBinding = { fn: number; data: number[] };
+/** The bindings the Hitscan web app names, as function id plus data. */
+export const XVI_ACTIONS: { id: string; label: string; binding: XviBinding }[] =
+  (
+    [
+      ["left", "Left click", 1, [1]],
+      ["right", "Right click", 1, [2]],
+      ["middle", "Middle click", 1, [3]],
+      ["back", "Back", 1, [4]],
+      ["forward", "Forward", 1, [5]],
+      ["scroll-up", "Scroll up", 1, [16]],
+      ["scroll-down", "Scroll down", 1, [17]],
+      ["dpi-loop", "DPI cycle", 7, [6]],
+      ["dpi-up", "DPI up", 7, [1]],
+      ["dpi-down", "DPI down", 7, [2]],
+      ["profile", "Profile switch", 8, [3]],
+      ["polling", "Polling rate switch", 13, [3]],
+      ["play", "Play / pause", 5, [0x00, 0xcd]],
+      ["next", "Next track", 5, [0x00, 0xb5]],
+      ["previous", "Previous track", 5, [0x00, 0xb6]],
+      ["volume-up", "Volume up", 5, [0x00, 0xe9]],
+      ["volume-down", "Volume down", 5, [0x00, 0xea]],
+      ["mute", "Mute", 5, [0x00, 0xe2]],
+      ["disabled", "Disabled", 0, []],
+    ] as [string, string, number, number[]][]
+  ).map(([id, label, fn, data]) => ({ id, label, binding: { fn, data } }));
+/** Key bindings: function 4, [modifier bits, HID usage]. */
+export const XVI_KEY_FN = 4;
+export const XVI_MODIFIERS = [
+  { bit: 1, label: "Ctrl" },
+  { bit: 2, label: "Shift" },
+  { bit: 4, label: "Alt" },
+  { bit: 8, label: "Win/Cmd" },
+] as const;
+const sameBinding = (a: XviBinding, b: XviBinding) =>
+  a.fn === b.fn &&
+  a.data.length === b.data.length &&
+  a.data.every((v, i) => v === b.data[i]);
+/** The listed action a binding is, a key binding, or null (kept as is). */
+export const xviActionFor = (b: XviBinding) =>
+  XVI_ACTIONS.find((a) => sameBinding(a.binding, b)) ?? null;
+export const validXviKey = (b: XviBinding) =>
+  b.fn === XVI_KEY_FN &&
+  b.data.length === 2 &&
+  b.data[0] <= 0xff &&
+  b.data[1] >= 4 &&
+  b.data[1] <= 0xe7;
+
 export type XviState = {
   model: XviModel;
   profile: number;
@@ -146,6 +207,8 @@ export type XviState = {
   ripple: boolean | null;
   debounce: number | null;
   sleep: number | null;
+  /** The six bindings in XVI_BUTTONS order; null when not read. */
+  buttons: XviBinding[] | null;
 };
 export type XviChange =
   | { kind: "hertz"; value: number }
@@ -155,7 +218,8 @@ export type XviChange =
   | { kind: "motionSync" | "angleSnap" | "ripple"; value: boolean }
   | { kind: "debounce"; value: number }
   | { kind: "sleep"; value: number }
-  | { kind: "profile"; value: number };
+  | { kind: "profile"; value: number }
+  | { kind: "button"; index: number; binding: XviBinding };
 
 const TOGGLE = { angleSnap: 0x04, motionSync: 0x09, ripple: 0x0a } as const;
 
@@ -270,10 +334,24 @@ async function readState(send: Send, model: XviModel): Promise<XviState> {
     if (n < 1 || n > 10 || profile > n) throw bad();
     return n;
   });
+  const buttons = await when("buttons", async () => {
+    const list: XviBinding[] = [];
+    for (const { id } of XVI_BUTTONS) {
+      // Ask for ten data bytes, then again for the full length if longer.
+      let r = await send(3, 0x80, 15, [profile, id, 0, 0xff, 10]);
+      if (r[7] !== id) throw bad();
+      if (r[10] > 10 && r[10] <= 53)
+        r = await send(3, 0x80, 5 + r[10], [profile, id, 0, 0xff, r[10]]);
+      if (r[7] !== id || r[10] > 53) throw bad();
+      list.push({ fn: r[9], data: r.slice(11, 11 + r[10]) });
+    }
+    return list;
+  });
   return {
     model,
     profile,
     profiles,
+    buttons,
     firmware,
     battery,
     hertz: rate ? Number(rate[0]) : null,
@@ -312,6 +390,20 @@ function check(change: XviChange, s: XviState) {
       refuse(`The mouse has ${s.profiles} profiles.`);
     return;
   }
+  if (change.kind === "button") {
+    if (s.buttons === null) refuse("The mouse does not support this setting.");
+    if (!XVI_BUTTONS[change.index]) refuse("Choose one of the six buttons.");
+    if (!xviActionFor(change.binding) && !validXviKey(change.binding))
+      refuse("Choose a listed action or a key.");
+    // Left click is kept on some button, or the mouse could not be used.
+    const left = XVI_ACTIONS[0].binding;
+    if (
+      !sameBinding(change.binding, left) &&
+      s.buttons!.every((b, i) => i === change.index || !sameBinding(b, left))
+    )
+      refuse("Keep Left click on at least one button.");
+    return;
+  }
   if (change.kind === "active" && s.active === null)
     refuse("The mouse does not support this setting.");
   if (change.kind === "active" || change.kind === "dpi") {
@@ -347,7 +439,10 @@ const holds = (change: XviChange, s: XviState) =>
       ? s.lod?.mm === change.value
       : change.kind === "profile"
         ? s.profile === change.value
-        : s[change.kind] === change.value;
+        : change.kind === "button"
+          ? !!s.buttons?.[change.index] &&
+            sameBinding(s.buttons[change.index], change.binding)
+          : s[change.kind] === change.value;
 
 /** Fresh read, one command, full read back. */
 export const applyXvi = (
@@ -383,7 +478,17 @@ export const applyXvi = (
         await send(0, 0x08, 2, [p, change.value]);
       else if (change.kind === "profile")
         await send(0, 0x05, 1, [change.value]);
-      else if (change.kind === "sleep")
+      else if (change.kind === "button") {
+        const { fn, data } = change.binding;
+        await send(3, 0x00, 5 + data.length, [
+          p,
+          XVI_BUTTONS[change.index].id,
+          0,
+          fn,
+          data.length,
+          ...data,
+        ]);
+      } else if (change.kind === "sleep")
         await send(0, 0x07, 3, [p, change.value >> 8, change.value & 255]);
       else await send(1, TOGGLE[change.kind], 2, [p, change.value ? 1 : 0]);
       const after = await readState(send, model);

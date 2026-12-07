@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { ApplyRow, Choice, ConsoleModule, Segmented } from "./console";
 import { findGrantedHid } from "@/services/browser";
 import type { BatteryHid } from "@/services/hardware/maya";
+import { hidKeyName, hidUsage } from "@/services/hardware/hidKeys";
 import {
+  XVI_ACTIONS,
+  XVI_BUTTONS,
+  XVI_KEY_FN,
+  XVI_MODIFIERS,
   XVI_DEBOUNCE,
   XVI_SLEEP,
   applyXvi,
@@ -10,7 +15,9 @@ import {
   validXviDpi,
   xviInterface,
   xviModelFor,
+  xviActionFor,
   xviName,
+  type XviBinding,
   type XviChange,
   type XviState,
 } from "@/services/hardware/xvi";
@@ -19,6 +26,120 @@ import type { Device } from "@/types/device";
 const SENSOR = "B02_GROUP_Sensor";
 const BATTERY = "B02_GROUP_Battery";
 const onOff = (v: number) => (v ? "On" : "Off");
+
+const bindingLabel = (b: XviBinding) => {
+  const a = xviActionFor(b);
+  if (a) return a.label;
+  if (b.fn === XVI_KEY_FN && b.data.length === 2)
+    return [
+      ...XVI_MODIFIERS.filter((m) => b.data[0] & m.bit).map((m) => m.label),
+      ...(b.data[1] ? [hidKeyName(b.data[1])] : []),
+    ].join(" + ");
+  return `Other (function ${b.fn})`;
+};
+
+/** One button at a time: a listed action, or a key with modifiers. */
+function XviButtons({
+  buttons,
+  busy,
+  onApply,
+}: {
+  buttons: XviBinding[];
+  busy: boolean;
+  onApply: (index: number, binding: XviBinding, label: string) => void;
+}) {
+  const [index, setIndex] = useState(0);
+  const [action, setAction] = useState("left");
+  const [key, setKey] = useState<XviBinding | null>(null);
+  const current = buttons[index];
+  const pick = (i: number) => {
+    setIndex(i);
+    const b = buttons[i];
+    const a = xviActionFor(b);
+    setAction(a ? a.id : b.fn === XVI_KEY_FN ? "key" : "left");
+    setKey(b.fn === XVI_KEY_FN ? b : null);
+  };
+  useEffect(() => pick(index), [buttons]); // eslint-disable-line react-hooks/exhaustive-deps
+  const next =
+    action === "key" ? key : XVI_ACTIONS.find((a) => a.id === action)!.binding;
+  const changed =
+    !!next &&
+    (next.fn !== current.fn ||
+      next.data.length !== current.data.length ||
+      next.data.some((v, i) => v !== current.data[i]));
+  return (
+    <ConsoleModule
+      index="11"
+      title="Buttons"
+      part="B02_GROUP_LeftButton"
+      value={bindingLabel(current)}
+    >
+      <Segmented
+        label="Button"
+        columns={3}
+        value={index}
+        disabled={busy}
+        onChange={pick}
+        options={XVI_BUTTONS.map((b, i) => ({
+          value: i,
+          label: b.name,
+          name: `${b.name}: ${bindingLabel(buttons[i])}`,
+        }))}
+      />
+      <label className="setting-field">
+        Action
+        <select
+          value={action}
+          disabled={busy}
+          aria-label={`Action for ${XVI_BUTTONS[index].name}`}
+          onChange={(e) => setAction(e.target.value)}
+        >
+          {XVI_ACTIONS.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.label}
+            </option>
+          ))}
+          <option value="key">Keyboard key…</option>
+        </select>
+      </label>
+      {action === "key" && (
+        <label className="setting-field">
+          Key (press it here, with Ctrl, Shift, Alt or Win if needed)
+          <input
+            readOnly
+            className="macro-capture"
+            disabled={busy}
+            value={key ? bindingLabel(key) : ""}
+            placeholder="Press a key"
+            aria-label="Key for the button"
+            onKeyDown={(e) => {
+              e.preventDefault();
+              const usage = hidUsage(e.code);
+              // A modifier on its own waits for the key it goes with.
+              if (usage === null || usage >= 0xe0) return;
+              const mods =
+                (e.ctrlKey ? 1 : 0) |
+                (e.shiftKey ? 2 : 0) |
+                (e.altKey ? 4 : 0) |
+                (e.metaKey ? 8 : 0);
+              setKey({ fn: XVI_KEY_FN, data: [mods, usage] });
+            }}
+          />
+        </label>
+      )}
+      <ApplyRow
+        from={bindingLabel(current)}
+        to={next ? bindingLabel(next) : "a key"}
+        label="Apply button"
+        changed={changed}
+        busy={busy}
+        onApply={() =>
+          next && onApply(index, next, `${XVI_BUTTONS[index].name} button`)
+        }
+      />
+    </ConsoleModule>
+  );
+}
 
 /**
  * WLmouse, LAMZU and Hitscan mice (xvi.ts). Each change is one command
@@ -103,8 +224,10 @@ export function XviConsole({ device }: { device: Device }) {
       <p className="console-note">
         Each change is one command, confirmed by reading the mouse again. Built
         from notes on the maker&rsquo;s web configurator; not yet checked on
-        this mouse by BROKE. Buttons, macros and lighting stay in the
-        maker&rsquo;s software.
+        this mouse by BROKE.{" "}
+        {s?.buttons
+          ? "Macros and lighting stay in the maker’s software."
+          : "Buttons, macros and lighting stay in the maker’s software."}
         {model &&
           model.models.length > 1 &&
           ` This receiver is shared by: ${model.models.join(", ")}.`}
@@ -275,6 +398,15 @@ export function XviConsole({ device }: { device: Device }) {
           label="Apply profile"
           busy={busy}
           onApply={(v) => apply({ kind: "profile", value: v }, "Profile")}
+        />
+      )}
+      {s?.buttons && (
+        <XviButtons
+          buttons={s.buttons}
+          busy={busy}
+          onApply={(index, binding, label) =>
+            apply({ kind: "button", index, binding }, label)
+          }
         />
       )}
 

@@ -24,12 +24,22 @@ class XviMouse {
   flags: Record<number, number> = { 0x04: 0, 0x09: 1, 0x0a: 0 };
   debounce = 4;
   sleep = 300;
+  /** Hitscan button records by id: function, data (web app defaults). */
+  buttons: Record<number, number[]> = {
+    1: [1, 1],
+    2: [1, 2],
+    3: [1, 3],
+    5: [1, 5],
+    4: [1, 4],
+    0x14: [7, 6],
+  };
   unsupported = new Set<string>();
   relaySilence = 0;
   leadingZero = false;
   ignoreWrites = false;
   writes: number[][] = [];
   private reply = new Uint8Array(64);
+  private asked = 0;
   productName = "mouse";
   collections = [
     {
@@ -57,6 +67,7 @@ class XviMouse {
     const [, , target, length, category, opcode] = p;
     expect(target).toBe(2);
     const read = (opcode & 0x80) !== 0;
+    this.asked = p[7];
     if (!read) {
       this.writes.push([category, opcode, length, ...p.slice(6, 6 + length)]);
       if (!this.ignoreWrites) this.write(category, opcode, p);
@@ -79,6 +90,10 @@ class XviMouse {
   }
   private value(category: number, opcode: number): number[] {
     const p = this.profile;
+    if (category === 3) {
+      const [fn, ...data] = this.buttons[this.asked];
+      return [p, this.asked, 0, fn, data.length, ...data];
+    }
     if (category === 0) {
       if (opcode === 0x85) return [p];
       if (opcode === 0x81) return [1, 0, 2, 7];
@@ -105,6 +120,10 @@ class XviMouse {
     }
     expect(p[6]).toBe(this.profile);
     const v = p[7];
+    if (category === 3) {
+      this.buttons[v] = [p[9], ...p.slice(11, 11 + p[10])];
+      return;
+    }
     if (category === 0 && opcode === 0x08) this.debounce = v;
     else if (category === 0) this.sleep = (p[7] << 8) | p[8];
     else if (opcode === 0x00) this.rate = v;
@@ -228,6 +247,39 @@ it("sends LAMZU and Hitscan only what their sources document", async () => {
     [1, 0x08, 2, 2, 0x87],
     [0, 0x05, 1, 1],
   ]);
+});
+
+it("reads Hitscan buttons and rebinds one, keeping Left click somewhere", async () => {
+  const m = new XviMouse(0x3770, 0x0194);
+  const s = await readXvi(hid(m), 0);
+  expect(s.buttons?.[5]).toEqual({ fn: 7, data: [6] });
+  expect(m.writes).toEqual([]);
+  // Forward (record id 5) becomes Ctrl + C.
+  const after = await applyXvi(
+    hid(m),
+    { kind: "button", index: 3, binding: { fn: 4, data: [1, 0x06] } },
+    0,
+  );
+  expect(after.buttons?.[3]).toEqual({ fn: 4, data: [1, 0x06] });
+  expect(m.writes).toEqual([[3, 0x00, 7, 2, 5, 0, 4, 2, 1, 0x06]]);
+  m.writes = [];
+  await expect(
+    applyXvi(
+      hid(m),
+      { kind: "button", index: 0, binding: { fn: 7, data: [1] } },
+      0,
+    ),
+  ).rejects.toThrow("Left click");
+  await expect(
+    applyXvi(
+      hid(m),
+      { kind: "button", index: 1, binding: { fn: 9, data: [1] } },
+      0,
+    ),
+  ).rejects.toThrow("listed action");
+  expect(m.writes).toEqual([]);
+  // WLmouse has no documented button table: nothing is read or offered.
+  expect((await readXvi(hid(new XviMouse()), 0)).buttons).toBeNull();
 });
 
 it("writes RAWM lift-off without a mode byte and offers no debounce", async () => {

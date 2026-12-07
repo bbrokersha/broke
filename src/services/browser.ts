@@ -11,6 +11,8 @@ import { isMchose } from "./hardware/mchose";
 import { isEgg } from "./hardware/endgame";
 import { keychronModelFor } from "./hardware/keychronMouse";
 import { isVaxee } from "./hardware/vaxee";
+import { isCorsairBragi } from "./hardware/corsair";
+import { isGloriousModelI } from "./hardware/gloriousModelI";
 import { isZaunkoenig } from "./hardware/zaunkoenig";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
@@ -83,6 +85,7 @@ export const chooserFilters: {
     { vendorId: 0x0b05 }, // ASUS ROG / TUF mice
     { vendorId: 0x258a }, // SinoWealth (Glorious, Machenike, Marvo…)
     { vendorId: 0x3794 }, // Glorious (Model O Eternal)
+    { vendorId: 0x22d4, productId: 0x1503 }, // Glorious Model I
     { usagePage: 0x01, usage: 0x02 }, // any mouse
     { usagePage: 0x01, usage: 0x06 }, // any keyboard
   ],
@@ -202,6 +205,8 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             keychronModelFor(device) ||
             isVaxee(device) ||
             isZaunkoenig(device) ||
+            isCorsairBragi(device) ||
+            isGloriousModelI(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

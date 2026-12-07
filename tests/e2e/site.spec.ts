@@ -88,7 +88,11 @@ test("the stage presents each device in turn and holds under the pointer", async
   // Resting the pointer on the device holds it. The pointer goes straight to
   // the stage's centre, as a hand would: hover() waits for the element to
   // stop moving, which a slow software renderer can take past the turn.
-  const stage = await turn("mouse").locator(".persistent-frame").boundingBox();
+  // Without a measured frame the whole hit area takes the pointer.
+  const frame = turn("mouse").locator(".persistent-frame");
+  const stage = await (
+    (await frame.count()) ? frame : turn("mouse").locator(".persistent-hit")
+  ).boundingBox();
   await page.mouse.move(
     stage!.x + stage!.width / 2,
     stage!.y + stage!.height / 2,

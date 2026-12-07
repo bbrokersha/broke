@@ -20,6 +20,12 @@ async function fakeAtk(page: Page) {
     put(0x14, [...dpi(1600), ...dpi(3200)]);
     put(0xa9, [...pair(8), ...pair(1), ...pair(6), ...pair(0), ...pair(0)]);
     put(0xb5, [...pair(1), ...pair(6), ...pair(1)]);
+    // Button records [class, v1, v2, check] (OpenMouse src/atk).
+    const rec = (k: number, v: number) => [k, v, 0, (0x55 - k - v) & 0xff];
+    [rec(1, 1), rec(1, 2), rec(1, 4), rec(1, 8), rec(1, 16), rec(2, 1)].forEach(
+      (r, i) => put(0x60 + i * 4, r),
+    );
+    let bank = 0;
     const log = { out: [] as number[][], feature: [] as number[][] };
     const mouse: any = Object.assign(new EventTarget(), {
       vendorId: 0x373b,
@@ -59,6 +65,7 @@ async function fakeAtk(page: Page) {
       async sendReport(_id: number, p: Uint8Array) {
         log.out.push([...p]);
         if (p[0] === 0x04) this.reply([0x04, 0, 0, 0, 3, 64, 0]);
+        if (p[0] === 0x0e) this.reply([0x0e, 0, 0, 0, 1, bank]);
         if (p[0] === 0x08) {
           const a = (p[2] << 8) | p[3];
           const data = Array.from(
@@ -74,6 +81,7 @@ async function fakeAtk(page: Page) {
           const a = (p[2] << 8) | p[3];
           for (let i = 0; i < p[4]; i++) memory.set(a + i, p[5 + i]);
         }
+        if (p[0] === 0x0f) bank = p[5];
       },
     });
     (window as any).atk = { log, memory };
@@ -126,5 +134,70 @@ test("an ATK mouse is recognised, read on opening and changed with readback", as
   await page.screenshot({
     path: "outputs/broke-atk-panel.png",
     fullPage: true,
+  });
+});
+
+test("ATK buttons, a recorded macro and the profile are written and read back", async ({
+  page,
+}) => {
+  await fakeAtk(page);
+  await page.goto("/");
+  await connectButton(page).click();
+  const panel = page.getByRole("region", { name: "ATK controls" });
+  const buttons = panel.getByRole("region", { name: "Buttons" });
+  await expect(buttons.getByRole("radio", { name: /^Back: Back/ })).toBeVisible(
+    { timeout: 10000 },
+  );
+  await buttons.getByRole("radio", { name: /^Back:/ }).click();
+  await buttons.getByLabel("Action for Back").selectOption("dpi-up");
+  await buttons.getByRole("button", { name: "Apply button" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Back button set to DPI up and read back",
+    { timeout: 10000 },
+  );
+  // Back is record 3: block 0x68, second record.
+  expect(
+    await page.evaluate(() =>
+      [0x6c, 0x6d, 0x6e, 0x6f].map((a) => (window as any).atk.memory.get(a)),
+    ),
+  ).toEqual([2, 2, 0, 0x51]);
+
+  const macros = panel.getByRole("region", { name: "Macros" });
+  await macros.getByRole("radio", { name: "Bind macro to Forward" }).click();
+  await macros.getByRole("button", { name: "Record keys" }).click();
+  const box = macros.getByRole("textbox", { name: "Macro key capture" });
+  await expect(box).toBeFocused();
+  await page.keyboard.down("KeyA");
+  await page.keyboard.up("KeyA");
+  await macros.getByRole("button", { name: "Stop recording" }).click();
+  await macros.getByRole("button", { name: "+ Left click" }).click();
+  await expect(macros.getByRole("list", { name: "Macro steps" })).toContainText(
+    "A ↓",
+  );
+  await macros.screenshot({ path: "outputs/broke-atk-macros.png" });
+  await macros.getByRole("button", { name: "Save macro to button" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Macro saved to slot 1, bound to Forward and read back",
+    { timeout: 15000 },
+  );
+  const stored = await page.evaluate(() => {
+    const m = (window as any).atk.memory;
+    return {
+      count: m.get(0x300 + 31),
+      first: [0, 1, 2].map((i) => m.get(0x300 + 32 + i)),
+      forward: [0x70, 0x71, 0x72].map((a) => m.get(a)),
+    };
+  });
+  expect(stored).toEqual({
+    count: 4,
+    first: [0x81, 0x04, 0],
+    forward: [6, 0, 0],
+  });
+
+  const profile = panel.getByRole("region", { name: "Onboard profile" });
+  await profile.getByRole("radio", { name: "Profile 3" }).click();
+  await profile.getByRole("button", { name: "Apply profile" }).click();
+  await expect(panel.getByRole("status")).toContainText("Profile 3 is active", {
+    timeout: 10000,
   });
 });

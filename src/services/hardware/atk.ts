@@ -137,6 +137,10 @@ type Session = {
   read: (address: number, length: number) => Promise<number[]>;
   write: (block: Block) => Promise<void>;
   battery: () => Promise<{ percent: number; charging: boolean } | null>;
+  /** A command and its whole reply, from the command byte. */
+  ask: (cmd: number, data?: number[]) => Promise<number[]>;
+  /** A command sent the way writes go, with no reply expected. */
+  send: (cmd: number, data: number[]) => Promise<void>;
 };
 
 async function withAtk<T>(
@@ -256,7 +260,16 @@ async function withAtk<T>(
       throw new Error(
         "The receiver has no mouse connected (asleep, off or not paired). Wake the mouse and read again.",
       );
-    return await run({ format, read, write, battery });
+    const askData = async (cmd: number, data: number[] = []) => {
+      const r = await ask(atkPacket(cmd, 0, data));
+      return Array.from(new Uint8Array(r.buffer, r.byteOffset, r.byteLength));
+    };
+    const send = async (cmd: number, data: number[]) => {
+      if (signal.aborted) throw new Error("Mouse operation cancelled.");
+      await command(atkPacket(cmd, 0, data));
+      await new Promise((r) => setTimeout(r, 100));
+    };
+    return await run({ format, read, write, battery, ask: askData, send });
   } finally {
     device.removeEventListener("inputreport", listen);
     await device.close().catch(() => {});
@@ -531,6 +544,385 @@ export function applyAtk(
           "The change could not be confirmed. The mouse may have changed; read again before retrying.",
         );
       }
+    },
+    2500,
+  );
+}
+
+/*
+ * Buttons, macros and onboard profiles.
+ *
+ * Source, read 2026-12-07 as text: the OpenMouse protocol library
+ * (github.com/OpenMouse-Project/mouse-protocol, 7b3b657, AGPL-3.0),
+ * src/atk/index.ts, src/drivers/atk/hid.ts and docs/atk-testing.md, which
+ * follow ATK HUB 3.2.29. OpenMouse wrote and read these back on a wired
+ * VXE R1 (all four banks, button records, a macro slot). BROKE was not
+ * checked on any ATK mouse, and other models may lay their memory out
+ * differently, so:
+ *  - the button editor opens only when all six records sum to 0x55 and
+ *    carry a known class; anything else stays untouched;
+ *  - profiles are offered only when the mouse answers GetCurrentConfig
+ *    (0x0E) with a bank 0–3;
+ *  - every write is read back; a macro slot that fails is put back.
+ *
+ * Button records at 0x60, 0x64 … 0x74: [class, value 1, value 2, check].
+ * Macro slots at 0x300 + 384 × slot (12 slots): a 31-byte header, the action
+ * count, five-byte actions [state | type, value, 0, delay BE16], a checksum.
+ * Shortcut slots, lighting, fire and report-rate classes are not written.
+ */
+export const ATK_BUTTONS = [
+  "Left",
+  "Right",
+  "Middle",
+  "Back",
+  "Forward",
+  "DPI / bottom",
+] as const;
+export type AtkAction = { klass: number; v1: number; v2: number };
+/** The standard actions ATK HUB offers, and how each is stored. */
+export const ATK_ACTIONS: { id: string; label: string; action: AtkAction }[] = [
+  ["disabled", "Disabled", 0x00, 0x00],
+  ["left", "Left click", 0x01, 0x01],
+  ["right", "Right click", 0x01, 0x02],
+  ["middle", "Middle click", 0x01, 0x04],
+  ["back", "Back", 0x01, 0x08],
+  ["forward", "Forward", 0x01, 0x10],
+  ["dpi-cycle", "DPI cycle", 0x02, 0x01],
+  ["dpi-up", "DPI up", 0x02, 0x02],
+  ["dpi-down", "DPI down", 0x02, 0x03],
+  ["scroll-left", "Scroll left", 0x03, 0x01],
+  ["scroll-right", "Scroll right", 0x03, 0x02],
+  ["wheel-up", "Wheel up", 0x0b, 0x01],
+  ["wheel-down", "Wheel down", 0x0b, 0x02],
+].map(([id, label, klass, v1]) => ({
+  id: id as string,
+  label: label as string,
+  action: { klass: klass as number, v1: v1 as number, v2: 0 },
+}));
+const MACRO_CLASS = 0x06;
+/** Classes BROKE can show; others (shortcut, fire, lighting…) are kept. */
+const KNOWN_CLASSES = [0x00, 0x01, 0x02, 0x03, 0x06, 0x0b];
+/** How a macro button plays, stored in the record's value 2. */
+export const ATK_MACRO_MODES = [
+  { value: 0, label: "Once" },
+  { value: 254, label: "While held" },
+  { value: 253, label: "Until pressed again" },
+  { value: 255, label: "Until any key" },
+] as const;
+export const ATK_MACRO_SLOTS = 12;
+export const ATK_MACRO_MAX = 70;
+
+export type MacroStep = {
+  kind:
+    | "key-down"
+    | "key-up"
+    | "mouse-down"
+    | "mouse-up"
+    | "wheel-up"
+    | "wheel-down";
+  /** HID keyboard usage, or the mouse button mask 1/2/4/8/16. */
+  code: number;
+  /** Delay after the step, ms. */
+  delay: number;
+};
+export const MACRO_MOUSE = [
+  { code: 1, label: "Left" },
+  { code: 2, label: "Right" },
+  { code: 4, label: "Middle" },
+  { code: 8, label: "Back" },
+  { code: 16, label: "Forward" },
+];
+
+export function atkActionLabel(a: AtkAction) {
+  if (a.klass === MACRO_CLASS)
+    return `Macro ${a.v1 + 1} (${
+      ATK_MACRO_MODES.find((m) => m.value === a.v2)?.label ?? `mode ${a.v2}`
+    })`;
+  return (
+    ATK_ACTIONS.find(
+      (x) =>
+        x.action.klass === a.klass &&
+        x.action.v1 === a.v1 &&
+        x.action.v2 === a.v2,
+    )?.label ?? `Other (class ${a.klass})`
+  );
+}
+
+const BUTTON_BASE = 0x60;
+const MACRO_BASE = 0x300;
+const MACRO_SLOT = 384;
+const MACRO_HEADER = [8, ...Array(8).fill(2), ...Array(22).fill(255)];
+
+/** Pack a macro into its slot bytes (header, count, actions, checksum). */
+export function packAtkMacro(steps: MacroStep[]): number[] {
+  const records: number[] = [];
+  const delay = (ms: number) => [(ms >> 8) & 255, ms & 255];
+  steps.forEach((step, i) => {
+    if (!Number.isInteger(step.delay) || step.delay < 0 || step.delay > 0xffff)
+      throw new Error("A macro delay is 0 to 65535 ms.");
+    // The firmware drops a step whose gap is under 20 ms (OpenMouse).
+    const d = delay(
+      i === steps.length - 1 ? step.delay : Math.max(20, step.delay),
+    );
+    if (step.kind === "wheel-up" || step.kind === "wheel-down")
+      records.push(
+        6,
+        step.kind === "wheel-down" ? 255 : 1,
+        0,
+        ...d,
+        6,
+        0,
+        0,
+        ...d,
+      );
+    else if (step.kind === "mouse-down" || step.kind === "mouse-up") {
+      if (!MACRO_MOUSE.some((m) => m.code === step.code))
+        throw new Error("A macro mouse step needs a listed button.");
+      records.push(
+        (step.kind === "mouse-up" ? 0x40 : 0x80) | 4,
+        step.code,
+        0,
+        ...d,
+      );
+    } else {
+      if (!Number.isInteger(step.code) || step.code < 1 || step.code > 255)
+        throw new Error("A macro key step needs a key.");
+      records.push(
+        (step.kind === "key-up" ? 0x40 : 0x80) | 1,
+        step.code,
+        0,
+        ...d,
+      );
+    }
+  });
+  const count = records.length / 5;
+  if (count > ATK_MACRO_MAX)
+    throw new Error(`A macro holds at most ${ATK_MACRO_MAX} actions.`);
+  const payload = [count, ...records];
+  payload.push((0x55 - payload.reduce((a, b) => a + b, 0)) & 0xff);
+  return [...MACRO_HEADER, ...payload];
+}
+
+/** Decode a slot's actions; anything BROKE cannot edit is refused. */
+export function unpackAtkMacro(count: number, records: number[]): MacroStep[] {
+  const steps: MacroStep[] = [];
+  for (let i = 0; i < count; i++) {
+    const [status, value, v2, hi, lo] = records.slice(i * 5, i * 5 + 5);
+    const type = status & 7,
+      down = (status & 0x80) !== 0,
+      up = (status & 0x40) !== 0,
+      delay = (hi << 8) | lo;
+    if (v2 !== 0) throw new Error("This macro has steps BROKE cannot edit.");
+    if ((type === 1 || type === 4) && down !== up) {
+      steps.push({
+        kind: `${type === 1 ? "key" : "mouse"}-${down ? "down" : "up"}`,
+        code: value,
+        delay,
+      });
+      continue;
+    }
+    if (type === 6 && !down && !up && (value === 1 || value === 255)) {
+      const [s2, v, , h2, l2] = records.slice(i * 5 + 5, i * 5 + 10);
+      if (s2 !== 6 || v !== 0 || ((h2 << 8) | l2) !== delay)
+        throw new Error("This macro has a wheel step without its release.");
+      steps.push({
+        kind: value === 1 ? "wheel-up" : "wheel-down",
+        code: 0,
+        delay,
+      });
+      i++;
+      continue;
+    }
+    throw new Error("This macro has steps BROKE cannot edit.");
+  }
+  return steps;
+}
+
+export type AtkExtras = {
+  /** The six button records, or null when they do not check out. */
+  buttons: AtkAction[] | null;
+  /** Active onboard profile 1–4, or null when the mouse does not say. */
+  profile: number | null;
+};
+
+async function readButtons(s: Session): Promise<AtkAction[] | null> {
+  const bytes: number[] = [];
+  for (let at = 0; at < 24; at += 8)
+    bytes.push(...(await s.read(BUTTON_BASE + at, 8)));
+  const records = Array.from({ length: 6 }, (_, i) =>
+    bytes.slice(i * 4, i * 4 + 4),
+  );
+  if (!records.every((r) => checks(r) && KNOWN_CLASSES.includes(r[0])))
+    return null;
+  return records.map(([klass, v1, v2]) => ({ klass, v1, v2 }));
+}
+async function readProfile(s: Session): Promise<number | null> {
+  try {
+    const d = await s.ask(0x0e);
+    return d[0] === 0x0e && d[1] === 0 && d[4] >= 1 && d[5] < 4
+      ? d[5] + 1
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Buttons and the active profile; nothing is written. */
+export const readAtkExtras = (device: AtkHid, signal: AbortSignal) =>
+  withAtk(device, signal, async (s): Promise<AtkExtras> => ({
+    profile: await readProfile(s),
+    buttons: await readButtons(s),
+  }));
+
+async function writeButton(s: Session, index: number, a: AtkAction) {
+  const at = BUTTON_BASE + Math.floor(index / 2) * 8;
+  const block = await s.read(at, 8);
+  const record = checksummed([a.klass, a.v1, a.v2]);
+  block.splice((index % 2) * 4, 4, ...record);
+  await s.write({ address: at, data: block });
+  const back = await readButtons(s);
+  const got = back?.[index];
+  if (!got || got.klass !== a.klass || got.v1 !== a.v1 || got.v2 !== a.v2)
+    throw new Error("The mouse did not confirm the new button.");
+  return back!;
+}
+
+/** Give one button a standard action; read back. */
+export function setAtkButton(
+  device: AtkHid,
+  index: number,
+  action: AtkAction,
+  signal: AbortSignal,
+) {
+  if (
+    !ATK_ACTIONS.some(
+      (x) => x.action.klass === action.klass && x.action.v1 === action.v1,
+    )
+  )
+    return Promise.reject(new Error("Choose a listed action."));
+  if (index < 0 || index >= ATK_BUTTONS.length)
+    return Promise.reject(new Error("Choose one of the six buttons."));
+  return withAtk(
+    device,
+    signal,
+    async (s) => {
+      if (!(await readButtons(s)))
+        throw new Error(
+          "The button table did not check out. Nothing was changed.",
+        );
+      return writeButton(s, index, action);
+    },
+    2500,
+  );
+}
+
+async function readSlot(s: Session, slot: number, length: number) {
+  const base = MACRO_BASE + slot * MACRO_SLOT;
+  const out: number[] = [];
+  for (let at = 0; at < length; at += 10)
+    out.push(...(await s.read(base + at, Math.min(10, length - at))));
+  return out;
+}
+async function writeSlot(s: Session, slot: number, bytes: number[]) {
+  const base = MACRO_BASE + slot * MACRO_SLOT;
+  for (let at = 0; at < bytes.length; at += 10)
+    await s.write({ address: base + at, data: bytes.slice(at, at + 10) });
+}
+
+/** One macro slot's steps (empty when the slot is empty). */
+export function readAtkMacro(
+  device: AtkHid,
+  slot: number,
+  signal: AbortSignal,
+) {
+  if (slot < 0 || slot >= ATK_MACRO_SLOTS)
+    return Promise.reject(new Error("Choose one of the 12 macro slots."));
+  return withAtk(device, signal, async (s) => {
+    const base = MACRO_BASE + slot * MACRO_SLOT;
+    const [count] = await s.read(base + 31, 1);
+    if (count === 0) return [] as MacroStep[];
+    if (count > ATK_MACRO_MAX)
+      throw new Error("This macro slot reads as damaged.");
+    const rest = await readSlot(s, slot, 32 + count * 5 + 1);
+    const body = rest.slice(31);
+    if ((body.reduce((a, b) => a + b, 0) & 0xff) !== 0x55)
+      throw new Error("This macro slot failed its checksum.");
+    return unpackAtkMacro(count, body.slice(1, 1 + count * 5));
+  });
+}
+
+/**
+ * Store a macro in a slot and bind it to a button: the slot is captured,
+ * written, read back (put back if it does not match), then the button
+ * record is written and read back.
+ */
+export function setAtkMacro(
+  device: AtkHid,
+  button: number,
+  slot: number,
+  mode: number,
+  steps: MacroStep[],
+  signal: AbortSignal,
+) {
+  let table: number[];
+  try {
+    if (!steps.length) throw new Error("Record at least one step.");
+    if (button < 0 || button >= ATK_BUTTONS.length)
+      throw new Error("Choose one of the six buttons.");
+    if (slot < 0 || slot >= ATK_MACRO_SLOTS)
+      throw new Error("Choose one of the 12 macro slots.");
+    if (!ATK_MACRO_MODES.some((m) => m.value === mode))
+      throw new Error("Choose a listed play mode.");
+    table = packAtkMacro(steps);
+  } catch (e) {
+    return Promise.reject(e);
+  }
+  return withAtk(
+    device,
+    signal,
+    async (s) => {
+      const buttons = await readButtons(s);
+      if (!buttons)
+        throw new Error(
+          "The button table did not check out. Nothing was changed.",
+        );
+      const before = await readSlot(s, slot, table.length);
+      try {
+        await writeSlot(s, slot, table);
+        // The vendor may rewrite the header; the actions must match.
+        const back = await readSlot(s, slot, table.length);
+        if (back.slice(31).some((b, i) => b !== table[31 + i]))
+          throw new Error("The macro did not read back.");
+      } catch {
+        await writeSlot(s, slot, before).catch(() => {});
+        throw new Error(
+          "The macro could not be confirmed; the slot was put back. Read again before retrying.",
+        );
+      }
+      return writeButton(s, button, { klass: MACRO_CLASS, v1: slot, v2: mode });
+    },
+    3000,
+  );
+}
+
+/** Switch the onboard profile (bank 1–4) and confirm it. */
+export function setAtkProfile(
+  device: AtkHid,
+  profile: number,
+  signal: AbortSignal,
+) {
+  if (!Number.isInteger(profile) || profile < 1 || profile > 4)
+    return Promise.reject(new Error("Choose profile 1 to 4."));
+  return withAtk(
+    device,
+    signal,
+    async (s) => {
+      if ((await readProfile(s)) === null)
+        throw new Error("The mouse does not report onboard profiles.");
+      await s.send(0x0f, [profile - 1]);
+      if ((await readProfile(s)) !== profile)
+        throw new Error("The mouse did not confirm the profile.");
+      return profile;
     },
     2500,
   );
