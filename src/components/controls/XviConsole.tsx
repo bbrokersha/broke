@@ -9,7 +9,8 @@ import {
   XVI_KEY_FN,
   XVI_MODIFIERS,
   XVI_DEBOUNCE,
-  XVI_SLEEP,
+  xviButtonRates,
+  xviSleepOptions,
   applyXvi,
   readXvi,
   validXviDpi,
@@ -325,6 +326,21 @@ export function XviConsole({ device }: { device: Device }) {
           onApply={(v) => apply({ kind: "hertz", value: v }, "Polling rate")}
         />
       )}
+      {s && s.buttonRate != null && (
+        <Choice
+          index={4}
+          title="Button scan rate"
+          part="B02_GROUP_LeftButton"
+          current={s.buttonRate}
+          options={xviButtonRates(s.model)}
+          show={(v) => `${v} Hz`}
+          label="Apply button scan rate"
+          busy={busy}
+          onApply={(v) =>
+            apply({ kind: "buttonRate", value: v }, "Button scan rate")
+          }
+        />
+      )}
       {s?.lod && s.model.lod.length > 0 && (
         <Choice
           index={4}
@@ -380,8 +396,8 @@ export function XviConsole({ device }: { device: Device }) {
           title="Sleep"
           part={BATTERY}
           current={s.sleep}
-          options={XVI_SLEEP}
-          show={(v) => (v === 0xffff ? "Never" : `${v / 60} min`)}
+          options={xviSleepOptions(s.model)}
+          show={(v) => (v === 0 || v === 0xffff ? "Never" : `${v / 60} min`)}
           label="Apply sleep time"
           busy={busy}
           onApply={(v) => apply({ kind: "sleep", value: v }, "Sleep time")}

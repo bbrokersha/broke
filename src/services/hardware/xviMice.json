@@ -738,5 +738,26 @@
     "maxDpi": 45000,
     "lod": [0.7, 1, 2],
     "stages": 6
+  },
+  "373e:0032": {
+    "brand": "LunaFury",
+    "models": ["LUNA33"],
+    "link": "wired",
+    "rates": [125, 250, 500, 1000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 6,
+    "target": 0,
+    "profiles": 3
+  },
+  "373e:0033": {
+    "brand": "LunaFury",
+    "models": ["LUNA33"],
+    "link": "receiver",
+    "rates": [125, 250, 500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [],
+    "stages": 6,
+    "profiles": 3
   }
 }

@@ -37,6 +37,11 @@ class XviMouse {
   relaySilence = 0;
   leadingZero = false;
   ignoreWrites = false;
+  /** Target byte the firmware answers to. */
+  target = 2;
+  buttonRate = 1;
+  /** Stored bytes after the enabled stages (LunaFury keeps them). */
+  dormant: number[] | null = null;
   writes: number[][] = [];
   private reply = new Uint8Array(64);
   private asked = 0;
@@ -65,7 +70,7 @@ class XviMouse {
     expect(id).toBe(0);
     expect(p).toHaveLength(64);
     const [, , target, length, category, opcode] = p;
-    expect(target).toBe(2);
+    expect(target).toBe(this.target);
     const read = (opcode & 0x80) !== 0;
     this.asked = p[7];
     if (!read) {
@@ -100,6 +105,7 @@ class XviMouse {
       if (opcode === 0x83) return [0, 81];
       if (opcode === 0x88) return [p, this.debounce];
       if (opcode === 0x86) return [this.profiles];
+      if (opcode === 0x9f) return [p, this.buttonRate];
       return [p, this.sleep >> 8, this.sleep & 255];
     }
     if (opcode === 0x80) return [p, this.rate];
@@ -108,6 +114,7 @@ class XviMouse {
         p,
         this.dpi.length,
         ...this.dpi.flatMap((d) => [d >> 8, d & 255, d >> 8, d & 255]),
+        ...(this.dormant ?? []),
       ];
     if (opcode === 0x82) return [p, this.active];
     if (opcode === 0x88) return [p, ...this.lod];
@@ -125,16 +132,18 @@ class XviMouse {
       return;
     }
     if (category === 0 && opcode === 0x08) this.debounce = v;
+    else if (category === 0 && opcode === 0x1f) this.buttonRate = v;
     else if (category === 0) this.sleep = (p[7] << 8) | p[8];
     else if (opcode === 0x00) this.rate = v;
     else if (opcode === 0x02) this.active = v;
     else if (opcode === 0x08) this.lod[0] = v;
-    else if (opcode === 0x01)
+    else if (opcode === 0x01) {
       this.dpi = Array.from(
         { length: v },
         (_, i) => (p[8 + i * 4] << 8) | p[9 + i * 4],
       );
-    else this.flags[opcode] = v;
+      if (this.dormant) this.dormant = [...p.slice(8 + v * 4, 6 + 26)];
+    } else this.flags[opcode] = v;
   }
 }
 const hid = (m: XviMouse) => m as unknown as BatteryHid;
@@ -142,7 +151,7 @@ const model = (vendorId: number, productId: number) =>
   xviModelFor({ vendorId, productId });
 
 it("knows WLmouse, LAMZU and Hitscan ids and leaves MAYA X to its driver", () => {
-  expect(Object.keys(catalog)).toHaveLength(81);
+  expect(Object.keys(catalog)).toHaveLength(83);
   expect(xviName(model(0x36a7, 0xa864)!)).toBe("WLmouse HUAN");
   expect(xviName(model(0x36a7, 0xa882)!)).toBe("WLmouse receiver");
   expect(model(0x37b0, 0x0011)?.brand).toBe("LAMZU");
@@ -333,4 +342,45 @@ it("asks again through a silent receiver, hides unsupported settings, reports an
   m.relaySilence = 1000;
   await expect(readXvi(hid(m), 0)).rejects.toThrow("did not answer");
   expect(m.opened).toBe(false);
+});
+
+it("drives a LunaFury LUNA33 with its own quirks", async () => {
+  expect(xviName(model(0x373e, 0x0032)!)).toBe("LunaFury LUNA33");
+  // The cable answers target 0, sleep 0xFFFF means never, three profiles
+  // without a count read, button scan rate on its own command.
+  const m = new XviMouse(0x373e, 0x0032);
+  m.target = 0;
+  m.sleep = 0xffff;
+  m.unsupported.add("0:134");
+  m.dormant = [0, 50, 0, 50, 0x75, 0x30, 0x75, 0x30, 0x12, 0x34];
+  const s = await readXvi(hid(m), 0);
+  expect(s).toMatchObject({ profiles: 3, sleep: 0, buttonRate: 1000 });
+  expect(s.debounce).toBeNull();
+  await applyXvi(hid(m), { kind: "dpi", stage: 2, value: 1200 }, 0);
+  expect(m.dpi).toEqual([400, 1200, 1600]);
+  // Dormant slots and trailing bytes went back unchanged.
+  expect(m.dormant).toEqual([
+    0, 50, 0, 50, 0x75, 0x30, 0x75, 0x30, 0x12, 0x34, 0, 0,
+  ]);
+  expect((await applyXvi(hid(m), { kind: "sleep", value: 600 }, 0)).sleep).toBe(
+    600,
+  );
+  m.writes = [];
+  expect((await applyXvi(hid(m), { kind: "sleep", value: 0 }, 0)).sleep).toBe(
+    0,
+  );
+  expect(m.writes).toEqual([[0, 0x07, 3, 2, 0xff, 0xff]]);
+  await expect(
+    applyXvi(hid(m), { kind: "buttonRate", value: 8000 }, 0),
+  ).rejects.toThrow("button rate");
+  await expect(
+    applyXvi(hid(m), { kind: "profile", value: 4 }, 0),
+  ).rejects.toThrow("3 profiles");
+
+  const r = new XviMouse(0x373e, 0x0033);
+  r.buttonRate = 32;
+  expect((await readXvi(hid(r), 0)).buttonRate).toBe(2000);
+  const after = await applyXvi(hid(r), { kind: "buttonRate", value: 8000 }, 0);
+  expect(after.buttonRate).toBe(8000);
+  expect(r.writes).toEqual([[0, 0x1f, 2, 2, 128]]);
 });

@@ -26,15 +26,28 @@ import catalog from "./xviMice.json";
  * data) come from the same document and its input codec
  * (src/hitscan/xvi-inputs.ts). Profile names, macros, lighting, factory
  * reset and bootloader commands are never sent.
+ *
+ * LunaFury LUNA33 (373E:0032 cable, 0033 8K receiver) added 2026-12-08 from
+ * OpenMouse (7b3b657, docs/lunafury-testing.md, src/lamzu/lunafury*.ts and
+ * src/drivers/lamzu/hid.ts, read as text). There the owner checked profiles,
+ * DPI stages, button polling and sleep/never on the mouse over cable and 8K.
+ * Its quirks: the cable answers target 0, not 2; sleep "never" is 0xFFFF;
+ * three profiles without a count read; the DPI write keeps the dormant slots
+ * and trailing bytes of the 26-byte table. TYPE33, buttons, lightning,
+ * angle and the receiver light are not sent.
  */
 export type XviModel = {
-  brand: "WLmouse" | "LAMZU" | "Hitscan" | "RAWM";
+  brand: "WLmouse" | "LAMZU" | "Hitscan" | "RAWM" | "LunaFury";
   models: string[];
   link: "wired" | "receiver";
   rates: number[];
   maxDpi: number;
   lod: number[];
   stages: number;
+  /** Target byte for the mouse; 2 unless the source says otherwise. */
+  target?: number;
+  /** A fixed profile count, for firmware that has no count read. */
+  profiles?: number;
 };
 const mice = catalog as unknown as Record<string, XviModel>;
 type Feature =
@@ -47,7 +60,8 @@ type Feature =
   | "debounce"
   | "sleep"
   | "profiles"
-  | "buttons";
+  | "buttons"
+  | "buttonRate";
 const FEATURES: Record<XviModel["brand"], Feature[]> = {
   WLmouse: [
     "battery",
@@ -85,6 +99,8 @@ const FEATURES: Record<XviModel["brand"], Feature[]> = {
     "ripple",
     "sleep",
   ],
+  // Owner-checked on LUNA33 (docs/lunafury-testing.md).
+  LunaFury: ["battery", "active", "sleep", "profiles", "buttonRate"],
 };
 type Ids = { vendorId: number | null; productId: number | null };
 const hex = (n: number) => n.toString(16).padStart(4, "0");
@@ -122,6 +138,19 @@ export const XVI_RATE_CODES: Record<number, number> = {
 export const XVI_DEBOUNCE = [0, 1, 2, 4, 8, 15];
 /** Seconds; the vendor range is 1–30 minutes. */
 export const XVI_SLEEP = [60, 120, 300, 600, 900, 1800];
+/** LunaFury also offers "never" (0, stored as 0xFFFF). */
+export const xviSleepOptions = (m: XviModel) =>
+  m.brand === "LunaFury" ? [0, ...XVI_SLEEP] : XVI_SLEEP;
+/** Button scan rate, separate from USB polling: [code, Hz]. */
+export const XVI_BUTTON_RATES: [number, number][] = [
+  [1, 1000],
+  [32, 2000],
+  [64, 4000],
+  [128, 8000],
+];
+/** The cable runs buttons at 1000 Hz only. */
+export const xviButtonRates = (m: XviModel) =>
+  m.link === "wired" ? [1000] : XVI_BUTTON_RATES.map(([, hz]) => hz);
 export const validXviDpi = (v: number, max: number) =>
   Number.isInteger(v) && v >= 50 && v <= max && v % 50 === 0;
 const lodByte = (mm: number) => (mm < 1 ? 128 + Math.round(mm * 10) : mm);
@@ -209,6 +238,8 @@ export type XviState = {
   sleep: number | null;
   /** The six bindings in XVI_BUTTONS order; null when not read. */
   buttons: XviBinding[] | null;
+  /** Button scan rate in Hz; only on brands that have it. */
+  buttonRate?: number | null;
 };
 export type XviChange =
   | { kind: "hertz"; value: number }
@@ -219,6 +250,7 @@ export type XviChange =
   | { kind: "debounce"; value: number }
   | { kind: "sleep"; value: number }
   | { kind: "profile"; value: number }
+  | { kind: "buttonRate"; value: number }
   | { kind: "button"; index: number; binding: XviBinding };
 
 const TOGGLE = { angleSnap: 0x04, motionSync: 0x09, ripple: 0x0a } as const;
@@ -248,7 +280,7 @@ async function withXvi<T>(
   const wait = () => new Promise((resolve) => setTimeout(resolve, delay));
   const send: Send = async (category, opcode, length, payload) => {
     const packet = new Uint8Array(64);
-    packet.set([0, 0, 2, length, category, opcode, ...payload]);
+    packet.set([0, 0, model.target ?? 2, length, category, opcode, ...payload]);
     const read = (opcode & 0x80) !== 0;
     // Reads may be asked again; a write goes out exactly once.
     for (let attempt = 0; attempt < (read ? 3 : 1); attempt++) {
@@ -330,6 +362,10 @@ async function readState(send: Send, model: XviModel): Promise<XviState> {
   });
   if (stages.some((s) => !s.x || !s.y)) throw bad();
   const profiles = await when("profiles", async () => {
+    if (model.profiles) {
+      if (profile > model.profiles) throw bad();
+      return model.profiles;
+    }
     const n = (await send(0, 0x86, 1, []))[6];
     if (n < 1 || n > 10 || profile > n) throw bad();
     return n;
@@ -367,8 +403,17 @@ async function readState(send: Send, model: XviModel): Promise<XviState> {
     debounce: await when("debounce", () => value(0, 0x88)),
     sleep: await when("sleep", async () => {
       const r = await send(0, 0x87, 3, [profile]);
-      return (r[7] << 8) | r[8];
+      const v = (r[7] << 8) | r[8];
+      return model.brand === "LunaFury" && v === 0xffff ? 0 : v;
     }),
+    ...(has("buttonRate")
+      ? {
+          buttonRate: await optional(async () => {
+            const code = (await send(0, 0x9f, 2, [profile]))[7];
+            return XVI_BUTTON_RATES.find(([c]) => c === code)?.[1] ?? null;
+          }),
+        }
+      : {}),
   };
 }
 
@@ -414,7 +459,7 @@ function check(change: XviChange, s: XviState) {
       refuse(`DPI is 50 to ${s.model.maxDpi} in steps of 50.`);
     return;
   }
-  if (s[change.kind] === null)
+  if (s[change.kind] === null || s[change.kind] === undefined)
     refuse("The mouse does not support this setting.");
   // The two modes the WLmouse hub writes back with the distance.
   if (
@@ -427,7 +472,15 @@ function check(change: XviChange, s: XviState) {
     refuse("That lift-off distance is not offered for this mouse.");
   if (change.kind === "debounce" && !XVI_DEBOUNCE.includes(change.value))
     refuse("Choose a listed debounce time.");
-  if (change.kind === "sleep" && !XVI_SLEEP.includes(change.value))
+  if (
+    change.kind === "buttonRate" &&
+    !xviButtonRates(s.model).includes(change.value)
+  )
+    refuse("This connection does not offer that button rate.");
+  if (
+    change.kind === "sleep" &&
+    !xviSleepOptions(s.model).includes(change.value)
+  )
     refuse("Choose a listed sleep time.");
 }
 
@@ -460,7 +513,16 @@ export const applyXvi = (
         await send(1, 0x00, 2, [p, XVI_RATE_CODES[change.value]]);
       else if (change.kind === "active")
         await send(1, 0x02, 2, [p, change.value]);
-      else if (change.kind === "dpi") {
+      else if (change.kind === "dpi" && model.brand === "LunaFury") {
+        // Keep dormant slots and trailing bytes exactly as stored.
+        const raw = (await send(1, 0x81, 10, [p, model.stages])).slice(6, 32);
+        if (raw[0] !== p || raw[1] !== before.stages.length)
+          throw new Error("The DPI table changed while reading. Read again.");
+        const at = 2 + (change.stage - 1) * 4;
+        const v = change.value;
+        raw.splice(at, 4, v >> 8, v & 255, v >> 8, v & 255);
+        await send(1, 0x01, 26, raw);
+      } else if (change.kind === "dpi") {
         const stages = before.stages.map((s, i) =>
           i === change.stage - 1 ? { x: change.value, y: change.value } : s,
         );
@@ -488,9 +550,13 @@ export const applyXvi = (
           data.length,
           ...data,
         ]);
-      } else if (change.kind === "sleep")
-        await send(0, 0x07, 3, [p, change.value >> 8, change.value & 255]);
-      else await send(1, TOGGLE[change.kind], 2, [p, change.value ? 1 : 0]);
+      } else if (change.kind === "buttonRate") {
+        const code = XVI_BUTTON_RATES.find(([, hz]) => hz === change.value)![0];
+        await send(0, 0x1f, 2, [p, code]);
+      } else if (change.kind === "sleep") {
+        const v = change.value === 0 ? 0xffff : change.value;
+        await send(0, 0x07, 3, [p, v >> 8, v & 255]);
+      } else await send(1, TOGGLE[change.kind], 2, [p, change.value ? 1 : 0]);
       const after = await readState(send, model);
       if (!holds(change, after))
         throw new Error("The mouse did not confirm the new value.");
