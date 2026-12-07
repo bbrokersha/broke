@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { connectButton, openDevice, holdStage, needsGpu } from "./open-device";
+import { connectButton, openDevice, needsGpu } from "./open-device";
 
 test.skip(!!process.env.CI, needsGpu);
 test("opening reveals compressed model smoothly; wheel and +/- cannot zoom", async ({
@@ -8,7 +8,6 @@ test("opening reveals compressed model smoothly; wheel and +/- cannot zoom", asy
   // Software WebGL in CI: loading plus the full opening and closing.
   test.setTimeout(150000 * (process.env.CI ? 3 : 1));
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await holdStage(page);
   await page.goto("/");
   await expect(page.locator(".device-viewer[data-ready=true]")).toHaveCount(3, {
     timeout: 30000,

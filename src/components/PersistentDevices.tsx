@@ -39,10 +39,13 @@ export function PersistentDevices({
   selected,
   current,
   onSelect,
+  onHold,
 }: {
   selected: DeviceKind | null;
   current: DeviceKind;
   onSelect: (kind: DeviceKind) => void;
+  /** The pointer rests on the device on stage (the showreel waits). */
+  onHold?: (held: boolean) => void;
 }) {
   // Desktop home is one stage: the current device stands in the middle,
   // assembles itself, opens into its parts (DeviceViewer `featured`) and
@@ -236,6 +239,15 @@ export function PersistentDevices({
               role={active ? undefined : "button"}
               tabIndex={active || hidden || dormant || stage ? -1 : 0}
               aria-label={active ? undefined : `Open ${kind} controls`}
+              onPointerEnter={(e) => {
+                if (e.pointerType !== "touch" && !active && !dormant)
+                  onHold?.(true);
+              }}
+              onPointerLeave={() => onHold?.(false)}
+              onFocus={() => {
+                if (!active && !dormant) onHold?.(true);
+              }}
+              onBlur={() => onHold?.(false)}
               onClick={() => {
                 if (!active) onSelect(kind);
               }}

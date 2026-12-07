@@ -16,8 +16,6 @@ test("home: one connect button, device pages, keyboard access and responsive lay
   await expect(page.locator(".device-viewer[data-ready=true]")).toHaveCount(3, {
     timeout: 45000,
   });
-  // The stage says what the current device can do.
-  await expect(page.locator(".stage-specs")).toContainText("Battery");
   await page.screenshot({
     path: "outputs/gearflow-minimal-desktop.png",
     fullPage: true,
@@ -55,9 +53,6 @@ test("home: one connect button, device pages, keyboard access and responsive lay
   }
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.reload();
-  await page.locator(".choice-mouse h2").hover();
-  await expect(page.locator(".choice-mouse")).toHaveClass(/is-active/);
-  await expect(page.locator(".stage-specs")).toContainText("Polling");
   await openDevice(page, "mouse");
   await expect(
     page.getByRole("region", { name: "Mouse selection" }),
@@ -75,31 +70,39 @@ test("home: one connect button, device pages, keyboard access and responsive lay
   expect(errors).toEqual([]);
 });
 
-test("the idle stage presents each device in turn and stops while in use", async ({
+test("the stage presents each device in turn and holds under the pointer", async ({
   page,
 }) => {
   test.setTimeout(60000 * (process.env.CI ? 3 : 1));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
-  await expect(page.locator(".choice-headphones")).toHaveClass(/is-current/);
-  // Left alone, the next device takes the stage after a few seconds.
-  await expect(page.locator(".choice-mouse")).toHaveClass(/is-current/, {
+  const turn = (kind: string) =>
+    page.locator(`[data-persistent-device="${kind}"]`);
+  await expect(turn("headphones")).toHaveAttribute("data-turn", "on");
+  // Pointer moves elsewhere do not stop it: the next device comes on.
+  await page.mouse.move(40, 40);
+  await page.mouse.move(60, 60);
+  await expect(turn("mouse")).toHaveAttribute("data-turn", "on", {
     timeout: process.env.CI ? 30000 : 13000,
   });
-  // While the pointer keeps moving, the stage holds still.
-  for (let i = 0; i < 8; i++) {
-    await page.mouse.move(40 + i * 3, 40);
-    await page.waitForTimeout(1000);
-  }
-  await expect(page.locator(".choice-mouse")).toHaveClass(/is-current/);
-  await expect(page.locator(".choice-keyboard")).toHaveClass(/is-current/, {
+  // Keyboard focus on the device holds it, like the pointer does.
+  await page
+    .getByRole("button", { name: "Open mouse controls", exact: true })
+    .focus();
+  await page.waitForTimeout(11000);
+  await expect(turn("mouse")).toHaveAttribute("data-turn", "on");
+  await page.getByRole("button", { name: "Add device" }).focus();
+  await expect(turn("keyboard")).toHaveAttribute("data-turn", "on", {
     timeout: process.env.CI ? 30000 : 13000,
   });
 });
 
-test("reduced motion keeps the stage still", async ({ page }) => {
+test("reduced motion still takes turns, without the show", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await page.waitForTimeout(7500);
-  await expect(page.locator(".choice-headphones")).toHaveClass(/is-current/);
+  await expect(
+    page.locator('[data-persistent-device="mouse"]'),
+  ).toHaveAttribute("data-turn", "on", {
+    timeout: process.env.CI ? 30000 : 13000,
+  });
 });

@@ -71,7 +71,9 @@ it("lists actual audio outputs without inventing headphones or microphones", asy
   );
   render(<App />);
   fireEvent.click(headphonesLink());
-  expect(await screen.findByText("USB audio output")).toBeInTheDocument();
+  expect(
+    await screen.findByRole("button", { name: /USB audio output/ }),
+  ).toBeInTheDocument();
   expect(screen.queryByText("Private microphone")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: /USB audio output/ }));
   expect(

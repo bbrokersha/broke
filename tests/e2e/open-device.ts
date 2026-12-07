@@ -1,9 +1,9 @@
-import type { Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
 /**
  * Open one device's page by hand, as a visitor without a connected device
  * would: headphones from the link under the connect button, the others by
- * bringing the device onto the stage and clicking its model.
+ * waiting for the device's turn on the stage and clicking its model.
  */
 export async function openDevice(page: Page, kind: string) {
   if (kind === "headphones") {
@@ -12,7 +12,7 @@ export async function openDevice(page: Page, kind: string) {
       .click();
     return;
   }
-  await page.locator(`.choice-${kind} h2`).hover();
+  await waitForTurn(page, kind);
   await page
     .getByRole("button", { name: `Open ${kind} controls`, exact: true })
     .click();
@@ -21,20 +21,13 @@ export async function openDevice(page: Page, kind: string) {
 export const connectButton = (page: Page) =>
   page.getByRole("button", { name: "Add device" });
 
-/**
- * Keep the home stage on the device under test: the idle showcase moves on
- * after 9 s without pointer activity, which slow software-WebGL steps exceed.
- */
-export const holdStage = (page: Page) =>
-  page.addInitScript(() => {
-    setInterval(
-      // A key, not a pointer move: the stage would read a synthetic pointer
-      // at (0, 0) as the cursor leaving the model.
-      () =>
-        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Shift" })),
-      1000,
-    );
-  });
+/** The stage changes device on its own; wait until `kind` is on it. */
+export const waitForTurn = (page: Page, kind: string) =>
+  expect(page.locator(`[data-persistent-device="${kind}"]`)).toHaveAttribute(
+    "data-turn",
+    "on",
+    { timeout: process.env.CI ? 90000 : 40000 },
+  );
 
 /**
  * GitHub runners have no GPU; software WebGL there starves the page and

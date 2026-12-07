@@ -154,17 +154,17 @@ function DeviceSelection({
             ease: [0.22, 1, 0.36, 1],
           }}
         >
-          <span className="selection-eyebrow">
-            BROKE / DEVICE CONTROL · B-{choice.number}
-          </span>
-          <h1>
-            <PixelText text={choice.label + "."} />
-          </h1>
-          <p className="selection-description">
-            {kind === "headphones"
-              ? "Choose an audio output available to this browser."
-              : "Choose your device. Keep everything else simple."}
-          </p>
+          {selected && (
+            <span className="selection-eyebrow">{choice.label}</span>
+          )}
+          <h1>{selected ? selected.name : choice.label}</h1>
+          {!selected && (
+            <p className="selection-description">
+              {kind === "headphones"
+                ? "Choose an audio output available to this browser."
+                : "Choose your device. Keep everything else simple."}
+            </p>
+          )}
           <div className="device-picker" aria-busy={busy}>
             <div className="picker-heading">
               <span>{busy ? "Looking for devices…" : "Available devices"}</span>
@@ -373,6 +373,9 @@ function DeviceSelection({
   );
 }
 const order: DeviceKind[] = ["headphones", "mouse", "keyboard"];
+/** One device's time on the home stage: its show (stageShow.ts, 7.4 s) and
+ *  a moment of the finished device. */
+const TURN_MS = 9000;
 /** One of these opens the home page; picked once per visit. */
 const headlines = [
   "Tune every device you own.",
@@ -605,30 +608,28 @@ export function App() {
     restoreFocus.current = kind;
     setKind(null);
   };
-  // Idle home: the stage presents each device in turn. Any pointer or key
-  // activity restarts the wait, so it never moves while someone is looking
-  // for something. Reduced motion keeps the stage still.
+  // Home: the stage changes device on its own, like a showreel; nobody
+  // picks what is shown. Resting the pointer on the device holds it (that is
+  // also where a click opens it), and so does keyboard focus on it. With
+  // reduced motion the devices still take turns, only without the show, so
+  // every page stays reachable.
+  const [held, setHeld] = useState(false);
   useEffect(() => {
-    if (kind || reduce) return;
+    if (kind || held) return;
     let timer = 0;
-    const arm = () => {
-      window.clearTimeout(timer);
+    const arm = (wait: number) => {
       timer = window.setTimeout(() => {
         // A device still flying back from its page finishes first.
-        if (document.querySelector(".persistent-device.is-split")) arm();
+        if (document.querySelector(".persistent-device.is-split")) arm(1000);
         else setCurrent((c) => order[(order.indexOf(c) + 1) % order.length]);
-        // A turn (stageShow.ts, 7.4 s) plus a moment of the finished device.
-      }, 9000);
+      }, wait);
     };
-    arm();
-    window.addEventListener("pointermove", arm);
-    window.addEventListener("keydown", arm);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("pointermove", arm);
-      window.removeEventListener("keydown", arm);
-    };
-  }, [kind, reduce, current]);
+    arm(TURN_MS);
+    return () => window.clearTimeout(timer);
+  }, [kind, held, current]);
+  useEffect(() => {
+    if (kind) setHeld(false);
+  }, [kind]);
   // Recognise devices shared on an earlier visit (no permission prompt).
   useEffect(() => {
     if (!kind) void refresh();
@@ -752,9 +753,24 @@ export function App() {
                       index={index}
                       key={choice.kind}
                       current={current === choice.kind}
-                      onPreview={() => setCurrent(choice.kind)}
-                      onOpen={() => setKind(choice.kind)}
                     />
+                  ))}
+                </div>
+                {/* Where the showreel is: one bar per device, the current one
+                    fills over its turn. Not a menu; nothing here is pressed. */}
+                <div
+                  className="stage-progress"
+                  aria-hidden="true"
+                  data-held={held ? "" : undefined}
+                >
+                  {order.map((k) => (
+                    <i
+                      key={k}
+                      className={k === current ? "is-current" : ""}
+                      style={{ ["--turn" as string]: `${TURN_MS}ms` }}
+                    >
+                      <b key={k === current ? current : undefined} />
+                    </i>
                   ))}
                 </div>
                 <ConnectBar
@@ -774,6 +790,7 @@ export function App() {
           selected={kind}
           current={current}
           onSelect={setKind}
+          onHold={setHeld}
         />
       </div>
     </MotionConfig>

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { connectButton, openDevice } from "./open-device";
+import { connectButton, openDevice, waitForTurn } from "./open-device";
 
 test("missing device APIs leave settings notes and navigation usable", async ({
   page,
@@ -150,8 +150,8 @@ test("without WebGL each stage keeps a device illustration", async ({
   });
   await page.goto("/");
   for (const kind of ["headphones", "mouse", "keyboard"]) {
-    // The desktop stage shows one device at a time: bring each one on.
-    await page.locator(`.choice-${kind} h2`).hover();
+    // The desktop stage shows one device at a time, each in its turn.
+    await waitForTurn(page, kind);
     const art = page.locator(
       `[data-persistent-device="${kind}"] [data-fallback="${kind}"] .sculpture`,
     );

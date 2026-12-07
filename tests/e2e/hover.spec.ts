@@ -1,32 +1,27 @@
 import { test, expect } from "@playwright/test";
-import { holdStage, needsGpu } from "./open-device";
+import { needsGpu, waitForTurn } from "./open-device";
 
 test.skip(!!process.env.CI, needsGpu);
 
-test("the home stage shows one device at a time and the names switch it", async ({
+test("the home stage shows one device at a time, changes on its own and holds under the pointer", async ({
   page,
 }) => {
-  test.setTimeout(60000 * (process.env.CI ? 3 : 1));
+  test.setTimeout(90000);
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await holdStage(page);
   await page.goto("/");
   await expect(page.locator(".device-viewer[data-ready=true]")).toHaveCount(3, {
     timeout: 45000,
   });
+  const device = (kind: string) =>
+    page.locator(`[data-persistent-device="${kind}"]`);
   const opacity = (kind: string) =>
-    page
-      .locator(`[data-persistent-device="${kind}"]`)
-      .evaluate((n) => Number(getComputedStyle(n).opacity));
+    device(kind).evaluate((n) => Number(getComputedStyle(n).opacity));
   // One device on stage; the other two wait out of sight, on either side.
-  await expect(page.locator(".choice-headphones")).toHaveClass(/is-current/);
+  await expect(device("headphones")).toHaveAttribute("data-turn", "on");
+  await expect(device("mouse")).toHaveAttribute("data-turn", "next");
+  await expect(device("keyboard")).toHaveAttribute("data-turn", "past");
   await expect.poll(() => opacity("headphones")).toBe(1);
   await expect.poll(() => opacity("mouse")).toBe(0);
-  await expect(
-    page.locator('[data-persistent-device="mouse"]'),
-  ).toHaveAttribute("data-turn", "next");
-  await expect(
-    page.locator('[data-persistent-device="keyboard"]'),
-  ).toHaveAttribute("data-turn", "past");
   // All three share the same stage.
   const places = await page.evaluate(() =>
     ["headphones", "mouse", "keyboard"].map((k) => {
@@ -37,12 +32,24 @@ test("the home stage shows one device at a time and the names switch it", async 
     }),
   );
   expect(new Set(places).size).toBe(1);
-  // Pointing at a name brings that device on stage.
-  await page.locator(".choice-mouse h2").hover();
-  await expect(page.locator(".choice-mouse")).toHaveClass(/is-current/);
+  // Nothing on the page picks the device: no names to point at.
+  await expect(page.locator(".choice-caption").first()).toBeHidden();
+  // Three bars show the turns; the current one fills.
+  await expect(page.locator(".stage-progress i")).toHaveCount(3);
+  await expect(page.locator(".stage-progress .is-current")).toHaveCount(1);
+  // The next device comes on by itself.
+  await waitForTurn(page, "mouse");
   await expect.poll(() => opacity("mouse")).toBe(1);
   await expect.poll(() => opacity("headphones")).toBe(0);
+  // Resting the pointer on it holds the stage past its turn.
+  await page.getByRole("button", { name: "Open mouse controls" }).hover();
+  await expect(page.locator(".stage-progress")).toHaveAttribute(
+    "data-held",
+    "",
+  );
+  await page.waitForTimeout(11000);
+  await expect(device("mouse")).toHaveAttribute("data-turn", "on");
   // Clicking it opens the device page.
-  await page.locator(".choice-mouse h2").click();
+  await page.getByRole("button", { name: "Open mouse controls" }).click();
   await expect(page).toHaveURL(/#mouse$/);
 });

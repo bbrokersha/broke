@@ -1,5 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { connectButton, openDevice, holdStage, needsGpu } from "./open-device";
+import {
+  connectButton,
+  openDevice,
+  needsGpu,
+  waitForTurn,
+} from "./open-device";
 
 test.skip(!!process.env.CI, needsGpu);
 test("continuous real model selection, automatic reveal and reverse navigation", async ({
@@ -9,7 +14,6 @@ test("continuous real model selection, automatic reveal and reverse navigation",
   test.setTimeout(300000 * (process.env.CI ? 3 : 1));
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await holdStage(page);
   await page.goto("/");
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect(page.locator('.device-viewer[data-ready="true"]')).toHaveCount(
@@ -25,9 +29,9 @@ test("continuous real model selection, automatic reveal and reverse navigation",
     await canvas.evaluate((n) => {
       (window as any).originalCanvas = n;
     });
-    // The home stage shows one device at a time: bring it on from the list.
-    await page.locator(`.choice-${kind} h2`).hover();
-    await expect(visual).not.toHaveClass(/is-dormant/);
+    // The home stage shows one device at a time and changes on its own:
+    // wait for this one, then rest the pointer on it, which holds it.
+    await waitForTurn(page, kind);
     await visual.hover();
     await expect
       .poll(async () => Number(await canvas.getAttribute("data-reveal")))

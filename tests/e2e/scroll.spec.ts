@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { openDevice, holdStage, needsGpu } from "./open-device";
+import { openDevice, needsGpu } from "./open-device";
 
 test.skip(!!process.env.CI, needsGpu);
 test("models stay attached to document slots during scrolling", async ({
@@ -8,7 +8,6 @@ test("models stay attached to document slots during scrolling", async ({
   test.setTimeout(90000 * (process.env.CI ? 3 : 1));
   await page.setViewportSize({ width: 390, height: 700 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await holdStage(page);
   await page.goto("/");
   // Models below the fold load as they come into view: pass over all three.
   for (const y of [400, 800, 1200, 1600]) {
