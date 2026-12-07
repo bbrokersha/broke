@@ -966,4 +966,3 @@
 - Разобраны и не взяты: A4Tech R36 Ultra, Instant A825, Thermaltake Iris, Delux M600 Pro / Attack Shark X11; LunaFury отложена. Причины в `docs/HARDWARE_SUPPORT.md`.
 - Тесты: `tests/dareu.test.ts` (8): контрольные суммы каждого кадра, кодировка DPI выше 12800, порядок записи индикатора, отказ без подтверждения.
 - Ничего из этого BROKE не проверял на настоящей мыши: только эмуляция в тестах.
-
