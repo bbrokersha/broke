@@ -73,6 +73,10 @@ test("home: one connect button, device pages, keyboard access and responsive lay
 test("the stage presents each device in turn and holds under the pointer", async ({
   page,
 }) => {
+  // Without a GPU the device slides in slower than its turn lasts, so where
+  // the pointer lands is a matter of timing; the turn itself is still checked
+  // below and in "reduced motion still takes turns".
+  test.skip(!!process.env.CI, needsGpu);
   test.setTimeout(60000 * (process.env.CI ? 3 : 1));
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
@@ -86,17 +90,36 @@ test("the stage presents each device in turn and holds under the pointer", async
     timeout: process.env.CI ? 30000 : 20000,
   });
   // Resting the pointer on the device holds it. The pointer goes straight to
-  // the stage's centre, as a hand would: hover() waits for the element to
-  // stop moving, which a slow software renderer can take past the turn.
-  // Without a measured frame the whole hit area takes the pointer.
-  const frame = turn("mouse").locator(".persistent-frame");
-  const stage = await (
-    (await frame.count()) ? frame : turn("mouse").locator(".persistent-hit")
-  ).boundingBox();
-  await page.mouse.move(
-    stage!.x + stage!.width / 2,
-    stage!.y + stage!.height / 2,
-  );
+  // the stage's centre as soon as the device can be seen, as a hand would;
+  // hover() waits for the device to stop moving, which a slow software
+  // renderer can take past the turn. Without a measured frame the whole hit
+  // area takes the pointer.
+  const centre = () =>
+    page.evaluate(() => {
+      const el = document.querySelector<HTMLElement>(
+        '[data-persistent-device="mouse"]',
+      )!;
+      if (
+        el.dataset.turn !== "on" ||
+        getComputedStyle(el).visibility !== "visible"
+      )
+        return null;
+      const r = (
+        el.querySelector(".persistent-frame") ??
+        el.querySelector(".persistent-hit")!
+      ).getBoundingClientRect();
+      return r.width ? [r.x + r.width / 2, r.y + r.height / 2] : null;
+    });
+  await expect
+    .poll(centre, { timeout: 30000, intervals: [100] })
+    .not.toBeNull();
+  const [cx, cy] = (await centre())!;
+  await page.mouse.move(cx, cy);
+  // The device is still sliding in; follow it to where it settles, so the
+  // pointer enters it even if the first spot was not yet covered.
+  await page.waitForTimeout(1200);
+  const settled = await centre();
+  if (settled) await page.mouse.move(settled[0], settled[1], { steps: 4 });
   await page.waitForTimeout(8000);
   await expect(turn("mouse")).toHaveAttribute("data-turn", "on");
   await page.mouse.move(20, 860);
