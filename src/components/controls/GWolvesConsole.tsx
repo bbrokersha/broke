@@ -84,11 +84,7 @@ export function GWolvesConsole({ device }: { device: Device }) {
           <h2>{s ? `G-Wolves ${s.model.name}` : gwolvesName(device)}</h2>
         </div>
         {error && !busy && (
-          <button
-            type="button"
-            className="console-read"
-            onClick={read}
-          >
+          <button type="button" className="console-read" onClick={read}>
             Try again
           </button>
         )}

@@ -502,9 +502,7 @@ function ConnectBar({
                     aria-label={`Open ${entry.name}`}
                     data-live={entry.live ? "" : undefined}
                     disabled={busy || (!entry.live && !supported)}
-                    onClick={() =>
-                      void (entry.live ? open(entry.live) : ask())
-                    }
+                    onClick={() => void (entry.live ? open(entry.live) : ask())}
                   >
                     <span className="saved-icon" aria-hidden="true">
                       <Icon size={18} strokeWidth={1.5} />

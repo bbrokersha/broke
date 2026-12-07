@@ -101,11 +101,7 @@ export function AsusConsole({ device }: { device: Device }) {
           <h2>{s?.model.name ?? device.name}</h2>
         </div>
         {error && !busy && (
-          <button
-            type="button"
-            className="console-read"
-            onClick={read}
-          >
+          <button type="button" className="console-read" onClick={read}>
             Try again
           </button>
         )}

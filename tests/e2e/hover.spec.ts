@@ -21,10 +21,9 @@ test("the home stage shows one device at a time and the names switch it", async 
   await expect(page.locator(".choice-headphones")).toHaveClass(/is-current/);
   await expect.poll(() => opacity("headphones")).toBe(1);
   await expect.poll(() => opacity("mouse")).toBe(0);
-  await expect(page.locator('[data-persistent-device="mouse"]')).toHaveAttribute(
-    "data-turn",
-    "next",
-  );
+  await expect(
+    page.locator('[data-persistent-device="mouse"]'),
+  ).toHaveAttribute("data-turn", "next");
   await expect(
     page.locator('[data-persistent-device="keyboard"]'),
   ).toHaveAttribute("data-turn", "past");

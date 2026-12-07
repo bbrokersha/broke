@@ -95,11 +95,7 @@ export function XviConsole({ device }: { device: Device }) {
           <h2>{model ? xviName(model) : device.name}</h2>
         </div>
         {error && !busy && (
-          <button
-            type="button"
-            className="console-read"
-            onClick={read}
-          >
+          <button type="button" className="console-read" onClick={read}>
             Try again
           </button>
         )}

@@ -4726,7 +4726,11 @@ html:has(.selection-view) body {
       #000 0%,
       #0000 100%
     );
-    mask-image: radial-gradient(ellipse 46% 48% at 50% 52%, #000 0%, #0000 100%);
+    mask-image: radial-gradient(
+      ellipse 46% 48% at 50% 52%,
+      #000 0%,
+      #0000 100%
+    );
     animation: field-breathe 9s ease-in-out infinite;
     pointer-events: none;
     z-index: 0;
@@ -5151,8 +5155,8 @@ html:has(.selection-view) body {
   }
   /* Soft light behind the opened model. */
   .split-backdrop {
-    background:
-      radial-gradient(circle, #ffffff24 1px, transparent 1.6px) 0 0 / 22px 22px;
+    background: radial-gradient(circle, #ffffff24 1px, transparent 1.6px) 0 0 /
+      22px 22px;
     -webkit-mask-image: radial-gradient(circle at 25% 50%, #000 0%, #0000 42%);
     mask-image: radial-gradient(circle at 25% 50%, #000 0%, #0000 42%);
     opacity: var(--stage, 0);

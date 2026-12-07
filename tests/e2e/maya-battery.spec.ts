@@ -445,7 +445,9 @@ test("opening reads every module by itself and the panel points at the matching 
   await page.goto("/#mouse");
   const panel = await openRead(page);
   // No manual "read everything" step: the opening read already filled it.
-  await expect(panel.getByRole("button", { name: /Read all|Try again/ })).toHaveCount(0);
+  await expect(
+    panel.getByRole("button", { name: /Read all|Try again/ }),
+  ).toHaveCount(0);
   await expect(panel.getByText("— not read")).toHaveCount(0);
   await expect(panel).toContainText("68% · Charging");
   await expect(
