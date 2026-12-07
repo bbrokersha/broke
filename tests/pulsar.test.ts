@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   applyPulsar,
   isPulsar,
+  isPulsarFamily,
   pulsarModel,
   pulsarRow,
   readPulsar,
@@ -247,4 +248,59 @@ it("drives Scyrox mice over the same protocol with their own limits", async () =
   // Another CompX mouse behind a claimed id is not touched.
   const other = scyrox(0xf5f6, "5", 99);
   await expect(readPulsar(hid(other), 5)).rejects.toThrow("does not know");
+});
+
+it("drives Zaopin mice with the bytes OpenMouse read from a Z1 PRO", async () => {
+  const zaopin = (productId: number, mid: number) => {
+    const m = new Pulsar("5");
+    Object.assign(m, { vendorId: 0x3554, productId, cid: 7, mid });
+    return m;
+  };
+  expect(isPulsarFamily({ vendorId: 0x3554, productId: 0xf524 })).toBe(true);
+  // The 8K receiver was never tested.
+  expect(isPulsarFamily({ vendorId: 0x3554, productId: 0xf527 })).toBe(false);
+  // Z1 PRO on its cable: 1000 Hz, 20 ms debounce, no sleep control.
+  const z1 = zaopin(0xf526, 1);
+  z1.type = 2;
+  z1.memory.set([20, 65], 169);
+  const s = await readPulsar(hid(z1), 5);
+  expect(s).toMatchObject({
+    model: { name: "Zaopin Z1 PRO", max: 26000 },
+    rates: [125, 250, 500, 1000],
+    lod: 1,
+    debounce: 20,
+    sleep: null,
+  });
+  // Stage 3 bytes from the hardware dump at memory 0x14.
+  for (const [dpi, row] of [
+    [12800, [0xff, 0xff, 0x00, 0x57]],
+    [12850, [0x00, 0x00, 0x44, 0x11]],
+    [26000, [0x07, 0x07, 0x88, 0xbf]],
+  ] as const) {
+    z1.writes = [];
+    z1.memory.set([3, 82], 2);
+    z1.memory.set(pulsarRow("5", 1600), 20);
+    await applyPulsar(hid(z1), { kind: "dpi", stage: 3, value: dpi }, 5);
+    expect(z1.writes).toEqual([[0x14, ...row]]);
+  }
+  z1.writes = [];
+  await applyPulsar(hid(z1), { kind: "lod", value: 2 }, 5);
+  expect(z1.writes).toEqual([[10, 2, 83]]);
+  z1.writes = [];
+  for (const [change, message] of [
+    [{ kind: "dpi", stage: 1, value: 26050 }, "range or step"],
+    [{ kind: "lod", value: 0.7 }, "not offered"],
+    [{ kind: "sleep", value: 60 }, "does not report"],
+    [{ kind: "debounce", value: 21 }, "0–20"],
+  ] as [PulsarChange, string][])
+    await expect(applyPulsar(hid(z1), change, 5)).rejects.toThrow(message);
+  expect(z1.writes).toEqual([]);
+  // The PAW3950 MAX goes to 30,000 with the 0.7 mm stop.
+  const max = zaopin(0xf524, 4);
+  expect((await readPulsar(hid(max), 5)).model.name).toBe("Zaopin Z1 PRO MAX");
+  await applyPulsar(hid(max), { kind: "lod", value: 0.7 }, 5);
+  // A receiver answering another maker's id is not touched.
+  await expect(readPulsar(hid(zaopin(0xf524, 9)), 5)).rejects.toThrow(
+    "does not know",
+  );
 });

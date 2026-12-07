@@ -13,6 +13,7 @@ import { keychronModelFor } from "./hardware/keychronMouse";
 import { isVaxee } from "./hardware/vaxee";
 import { isCorsairBragi } from "./hardware/corsair";
 import { isGloriousModelI } from "./hardware/gloriousModelI";
+import { isGearhub } from "./hardware/gearhub";
 import { isZaunkoenig } from "./hardware/zaunkoenig";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
@@ -86,6 +87,9 @@ export const chooserFilters: {
     { vendorId: 0x258a }, // SinoWealth (Glorious, Machenike, Marvo…)
     { vendorId: 0x3794 }, // Glorious (Model O Eternal)
     { vendorId: 0x22d4, productId: 0x1503 }, // Glorious Model I
+    { vendorId: 0x3151, productId: 0x402d }, // GearHub-V5 receiver (AJAZZ, Attack Shark, Lingbao)
+    { vendorId: 0x3151, productId: 0x5007 }, // GearHub-V5 8K receiver
+    { vendorId: 0x3151, productId: 0x4026 }, // GearHub-V5 mouse on its cable
     { usagePage: 0x01, usage: 0x02 }, // any mouse
     { usagePage: 0x01, usage: 0x06 }, // any keyboard
   ],
@@ -207,6 +211,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isZaunkoenig(device) ||
             isCorsairBragi(device) ||
             isGloriousModelI(device) ||
+            isGearhub(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

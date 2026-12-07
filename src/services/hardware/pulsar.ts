@@ -2,6 +2,7 @@ import type { BrowserHidDevice } from "../browser";
 import { atkPacket } from "./atk";
 import data from "./pulsarMice.json";
 import { isScyrox, scyroxModel } from "./scyrox";
+import { isZaopin, zaopinModel } from "./zaopin";
 
 /**
  * Pulsar mice of the main "Bibimbap" mouse configurator (bbb.pulsar.gg/cMouse).
@@ -34,6 +35,8 @@ export type PulsarModel = {
   /** Lift-off code on the wire → millimetres. */
   lod?: Record<number, number>;
   debounceMax?: number;
+  /** Sleep is stored elsewhere on this model: leave it alone. */
+  noSleep?: boolean;
 };
 const VENDOR = 0x3710;
 type Ids = { vendorId: number | null; productId: number | null };
@@ -41,8 +44,9 @@ export const isPulsar = (d: Ids) =>
   d.vendorId === VENDOR &&
   d.productId !== null &&
   data.pids.includes(d.productId);
-/** Every mouse this driver claims: Pulsar, and Scyrox (scyrox.ts). */
-export const isPulsarFamily = (d: Ids) => isPulsar(d) || isScyrox(d);
+/** Every mouse this driver claims: Pulsar, Scyrox (scyrox.ts) and Zaopin (zaopin.ts). */
+export const isPulsarFamily = (d: Ids) =>
+  isPulsar(d) || isScyrox(d) || isZaopin(d);
 export const pulsarInterface = (d: BrowserHidDevice) =>
   d.collections.some((c) => c.outputReports?.some((r) => r.reportId === 8));
 
@@ -303,9 +307,11 @@ async function readState(send: Send, device: PulsarHid): Promise<PulsarState> {
   const [cid, mid, type] = [id[9], id[10], id[11]];
   const model = isScyrox(device)
     ? scyroxModel(device.productId, cid, mid)
-    : cid === data.cid
-      ? pulsarModel(mid)
-      : null;
+    : isZaopin(device)
+      ? zaopinModel(cid, mid)
+      : cid === data.cid
+        ? pulsarModel(mid)
+        : null;
   if (!model)
     throw new Error(
       "The mouse reports a model BROKE does not know. Nothing was changed.",
@@ -335,7 +341,7 @@ async function readState(send: Send, device: PulsarHid): Promise<PulsarState> {
   const hertz = Object.entries(PULSAR_RATES).find(([, c]) => c === code);
   const lod = await readPair(send, A.lod);
   const debounce = await readPair(send, A.debounce);
-  const sleep = await readPair(send, A.sleep);
+  const sleep = model.noSleep ? null : await readPair(send, A.sleep);
   const flag = async (address: number) => {
     const v = await readPair(send, address);
     return v === 0 || v === 1 ? v === 1 : null;

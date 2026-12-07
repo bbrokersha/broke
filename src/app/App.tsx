@@ -10,10 +10,12 @@ import { FinalmouseConsole } from "@/components/controls/FinalmouseConsole";
 import { VaxeeConsole } from "@/components/controls/VaxeeConsole";
 import { CorsairConsole } from "@/components/controls/CorsairConsole";
 import { GloriousConsole } from "@/components/controls/GloriousConsole";
+import { GearhubConsole } from "@/components/controls/GearhubConsole";
 import { ZaunkoenigConsole } from "@/components/controls/ZaunkoenigConsole";
 import { isVaxee } from "@/services/hardware/vaxee";
 import { isCorsairBragi } from "@/services/hardware/corsair";
 import { isGloriousModelI } from "@/services/hardware/gloriousModelI";
+import { isGearhub } from "@/services/hardware/gearhub";
 import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
@@ -246,7 +248,8 @@ function DeviceSelection({
                 (kind === "mouse" && isVaxee(selected)) ||
                 (kind === "mouse" && zaunkoenigModelFor(selected)) ||
                 (kind === "mouse" && isCorsairBragi(selected)) ||
-                (kind === "mouse" && isGloriousModelI(selected))
+                (kind === "mouse" && isGloriousModelI(selected)) ||
+                (kind === "mouse" && isGearhub(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -323,6 +326,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isGloriousModelI(selected) && (
             <GloriousConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isGearhub(selected) && (
+            <GearhubConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -345,7 +351,8 @@ function DeviceSelection({
                 isVaxee(selected) ||
                 zaunkoenigModelFor(selected) ||
                 isCorsairBragi(selected) ||
-                isGloriousModelI(selected))
+                isGloriousModelI(selected) ||
+                isGearhub(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&
