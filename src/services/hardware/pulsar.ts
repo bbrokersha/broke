@@ -3,6 +3,7 @@ import { atkPacket } from "./atk";
 import data from "./pulsarMice.json";
 import { isScyrox, scyroxModel } from "./scyrox";
 import { isZaopin, zaopinModel } from "./zaopin";
+import { isLamzuAtlantis, lamzuModel } from "./lamzu";
 
 /**
  * Pulsar mice of the main "Bibimbap" mouse configurator (bbb.pulsar.gg/cMouse).
@@ -37,6 +38,16 @@ export type PulsarModel = {
   debounceMax?: number;
   /** Sleep is stored elsewhere on this model: leave it alone. */
   noSleep?: boolean;
+  /** Sleep goes to 173 only, with no second timer at 183. */
+  sleepOnly?: boolean;
+  /** On its cable with no handshake or online check (Lamzu). */
+  cable?: boolean;
+  /** Its own rate codes (Hz → code), instead of PULSAR_RATES and the cap. */
+  rates?: Record<number, number>;
+  /** Extra codes that read as a rate but are never written. */
+  rateAliases?: Record<number, number>;
+  /** The rate is shown, not changed. */
+  fixedRate?: boolean;
 };
 const VENDOR = 0x3710;
 type Ids = { vendorId: number | null; productId: number | null };
@@ -46,7 +57,7 @@ export const isPulsar = (d: Ids) =>
   data.pids.includes(d.productId);
 /** Every mouse this driver claims: Pulsar, Scyrox (scyrox.ts) and Zaopin (zaopin.ts). */
 export const isPulsarFamily = (d: Ids) =>
-  isPulsar(d) || isScyrox(d) || isZaopin(d);
+  isPulsar(d) || isScyrox(d) || isZaopin(d) || isLamzuAtlantis(d);
 export const pulsarInterface = (d: BrowserHidDevice) =>
   d.collections.some((c) => c.outputReports?.some((r) => r.reportId === 8));
 
@@ -303,7 +314,24 @@ async function readPair(send: Send, address: number) {
 async function readState(send: Send, device: PulsarHid): Promise<PulsarState> {
   // The identity request carries four random bytes, as the vendor page does.
   const random = Array.from(crypto.getRandomValues(new Uint8Array(4)));
-  const id = await send(CMD.id, 0, [...random, 0, 0, 0, 0]);
+  const identify = () => send(CMD.id, 0, [...random, 0, 0, 0, 0]);
+  if (isLamzuAtlantis(device)) {
+    // Lamzu: the cable is not asked; a receiver's mouse may not answer yet.
+    const id =
+      device.productId === 0xf510 ? await identify().catch(() => null) : null;
+    return readSettings(
+      send,
+      lamzuModel(
+        device.productId!,
+        device.productName ?? "",
+        id ? id[9] : null,
+        id ? id[10] : null,
+      ),
+      id ? id[10] : 0,
+      device.productId === 0xf510 ? 0 : 2,
+    );
+  }
+  const id = await identify();
   const [cid, mid, type] = [id[9], id[10], id[11]];
   const model = isScyrox(device)
     ? scyroxModel(device.productId, cid, mid)
@@ -320,6 +348,15 @@ async function readState(send: Send, device: PulsarHid): Promise<PulsarState> {
     throw new Error(
       "The receiver has no mouse connected (asleep, off or not paired). Wake the mouse and read again.",
     );
+  return readSettings(send, model, mid, type);
+}
+
+async function readSettings(
+  send: Send,
+  model: PulsarModel,
+  mid: number,
+  type: number,
+): Promise<PulsarState> {
   const firmware = await send(CMD.firmware);
   const battery = await send(CMD.battery);
   const count = await readPair(send, A.stages);
@@ -338,7 +375,12 @@ async function readState(send: Send, device: PulsarHid): Promise<PulsarState> {
     stages.push(stage);
   }
   const code = await readPair(send, A.rate);
-  const hertz = Object.entries(PULSAR_RATES).find(([, c]) => c === code);
+  const table = model.rates ?? PULSAR_RATES;
+  const hertz =
+    Object.entries(table).find(([, c]) => c === code) ??
+    Object.entries(model.rateAliases ?? {})
+      .filter(([c]) => Number(c) === code)
+      .map(([, hz]) => [String(hz), code] as const)[0];
   const lod = await readPair(send, A.lod);
   const debounce = await readPair(send, A.debounce);
   const sleep = model.noSleep ? null : await readPair(send, A.sleep);
@@ -356,9 +398,9 @@ async function readState(send: Send, device: PulsarHid): Promise<PulsarState> {
       battery[5] <= 100
         ? { percent: battery[5], charging: battery[6] === 1 }
         : null,
-    rates: Object.keys(PULSAR_RATES)
+    rates: Object.keys(table)
       .map(Number)
-      .filter((r) => r <= cap),
+      .filter((r) => model.rates || r <= cap),
     hertz: hertz ? Number(hertz[0]) : null,
     stages,
     active: active + 1,
@@ -391,6 +433,10 @@ function validate(change: PulsarChange, s: PulsarState) {
   }
   if (s[change.kind] === null)
     refuse("The mouse does not report this setting.");
+  if (change.kind === "hertz" && s.model.fixedRate)
+    refuse(
+      "Over this receiver the rate is not changed: the receiver may reconnect after it.",
+    );
   if (change.kind === "hertz" && !s.rates.includes(change.value))
     refuse("This connection does not offer that polling rate.");
   if (
@@ -435,7 +481,7 @@ export const applyPulsar = (
         );
       else if (change.kind === "active") await pair(A.active, change.value - 1);
       else if (change.kind === "hertz")
-        await pair(A.rate, PULSAR_RATES[change.value]);
+        await pair(A.rate, (before.model.rates ?? PULSAR_RATES)[change.value]);
       else if (change.kind === "lod")
         await pair(
           A.lod,
@@ -449,7 +495,8 @@ export const applyPulsar = (
       else if (change.kind === "sleep") {
         // The vendor page keeps the sensor's own timer in step.
         await pair(A.sleep, change.value / 10);
-        await pair(A.sensorSleep, change.value / 10);
+        if (!before.model.sleepOnly)
+          await pair(A.sensorSleep, change.value / 10);
       } else
         await pair(
           { motionSync: A.motion, angleSnap: A.snap, ripple: A.ripple }[

@@ -14,6 +14,8 @@ import {
   type PulsarState,
 } from "@/services/hardware/pulsar";
 import { isScyrox } from "@/services/hardware/scyrox";
+import { isZaopin } from "@/services/hardware/zaopin";
+import { isLamzuAtlantis } from "@/services/hardware/lamzu";
 import type { Device } from "@/types/device";
 
 const SENSOR = "B02_GROUP_Sensor";
@@ -22,8 +24,14 @@ const title = (name: string) =>
 
 /** Pulsar mice of the main configurator, and Scyrox (pulsar.ts). */
 export function PulsarConsole({ device }: { device: Device }) {
-  const scyrox = isScyrox(device);
-  const brand = scyrox ? "Scyrox" : "Pulsar";
+  const brand = isScyrox(device)
+    ? "Scyrox"
+    : isZaopin(device)
+      ? "Zaopin"
+      : isLamzuAtlantis(device)
+        ? "Lamzu"
+        : "Pulsar";
+  const scyrox = brand !== "Pulsar";
   const busyRef = useRef(false);
   const [s, setS] = useState<PulsarState | null>(null);
   const [stage, setStage] = useState(1);
@@ -102,6 +110,8 @@ export function PulsarConsole({ device }: { device: Device }) {
         sensor modes stay in {brand}’s own software.
         {s &&
           ` Firmware ${s.firmware}, ${s.wired ? "cable" : "wireless receiver"}.`}
+        {s?.model.fixedRate &&
+          " Over this receiver the polling rate is shown only: after a rate change the receiver can reconnect, so change it on the cable."}
       </p>
 
       {s?.battery && (
@@ -191,7 +201,7 @@ export function PulsarConsole({ device }: { device: Device }) {
           options={s.rates}
           show={(v) => `${v} Hz`}
           label="Apply polling rate"
-          busy={busy}
+          busy={busy || !!s.model.fixedRate}
           onApply={(v) => apply({ kind: "hertz", value: v }, "Polling rate")}
         />
       )}

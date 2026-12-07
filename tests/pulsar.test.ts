@@ -304,3 +304,58 @@ it("drives Zaopin mice with the bytes OpenMouse read from a Z1 PRO", async () =>
     "does not know",
   );
 });
+
+it("drives Lamzu's CompX mice with their own rates, lift-off and sleep", async () => {
+  const lamzu = (productId: number, productName = "LAMZU Atlantis Pro") => {
+    const m = new Pulsar("5");
+    // Neither path asks whether a mouse is online.
+    Object.assign(m, { vendorId: 0x3554, productId, productName, online: 0 });
+    return m;
+  };
+  expect(isPulsarFamily({ vendorId: 0x3554, productId: 0xf50f })).toBe(true);
+  // The 1K receiver was never tested.
+  expect(isPulsarFamily({ vendorId: 0x3554, productId: 0xf50d })).toBe(false);
+  // Cable: 1000 Hz may be stored as 0x10, as on the Atlantis Mini 4K.
+  const cable = lamzu(0xf50f);
+  cable.memory.set([0x10, 0x45], 0);
+  const s = await readPulsar(hid(cable), 5);
+  expect(s).toMatchObject({
+    model: { name: "Lamzu Atlantis family" },
+    rates: [125, 250, 500, 1000],
+    hertz: 1000,
+    lod: 1,
+    sleep: 60,
+  });
+  const cases: [PulsarChange, number[][]][] = [
+    [{ kind: "hertz", value: 500 }, [[0, 2, 83]]],
+    [{ kind: "lod", value: 2 }, [[10, 2, 83]]],
+    [{ kind: "debounce", value: 6 }, [[169, 6, 79]]],
+    // Lamzu keeps one timer: nothing goes to 183.
+    [{ kind: "sleep", value: 30 }, [[173, 3, 82]]],
+  ];
+  for (const [change, writes] of cases) {
+    cable.writes = [];
+    await applyPulsar(hid(cable), change, 5);
+    expect(cable.writes).toEqual(writes);
+  }
+  expect(
+    (await readPulsar(hid(lamzu(0xf50f, "LAMZU MAYA")), 5)).model.name,
+  ).toBe("Lamzu Maya");
+  // Receiver: the handshake names the Thorn; the rate is only shown.
+  const rx = lamzu(0xf510);
+  Object.assign(rx, { cid: 0x0b, mid: 3 });
+  rx.memory.set([0x20, 0x35], 0);
+  const r = await readPulsar(hid(rx), 5);
+  expect(r.model.name).toBe("Lamzu Thorn");
+  expect(r.hertz).toBe(4000);
+  rx.writes = [];
+  await expect(
+    applyPulsar(hid(rx), { kind: "hertz", value: 1000 }, 5),
+  ).rejects.toThrow("not changed");
+  await expect(
+    applyPulsar(hid(rx), { kind: "lod", value: 0.7 }, 5),
+  ).rejects.toThrow("not offered");
+  expect(rx.writes).toEqual([]);
+  await applyPulsar(hid(rx), { kind: "dpi", stage: 2, value: 2000 }, 5);
+  expect(rx.writes).toEqual([[16, ...pulsarRow("5", 2000)]]);
+});

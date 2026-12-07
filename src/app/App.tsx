@@ -11,11 +11,13 @@ import { VaxeeConsole } from "@/components/controls/VaxeeConsole";
 import { CorsairConsole } from "@/components/controls/CorsairConsole";
 import { GloriousConsole } from "@/components/controls/GloriousConsole";
 import { GearhubConsole } from "@/components/controls/GearhubConsole";
+import { EightBitDoConsole } from "@/components/controls/EightBitDoConsole";
 import { ZaunkoenigConsole } from "@/components/controls/ZaunkoenigConsole";
 import { isVaxee } from "@/services/hardware/vaxee";
 import { isCorsairBragi } from "@/services/hardware/corsair";
 import { isGloriousModelI } from "@/services/hardware/gloriousModelI";
 import { isGearhub } from "@/services/hardware/gearhub";
+import { isEightBitDo } from "@/services/hardware/eightBitDo";
 import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
@@ -249,7 +251,8 @@ function DeviceSelection({
                 (kind === "mouse" && zaunkoenigModelFor(selected)) ||
                 (kind === "mouse" && isCorsairBragi(selected)) ||
                 (kind === "mouse" && isGloriousModelI(selected)) ||
-                (kind === "mouse" && isGearhub(selected))
+                (kind === "mouse" && isGearhub(selected)) ||
+                (kind === "mouse" && isEightBitDo(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -329,6 +332,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isGearhub(selected) && (
             <GearhubConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isEightBitDo(selected) && (
+            <EightBitDoConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -352,7 +358,8 @@ function DeviceSelection({
                 zaunkoenigModelFor(selected) ||
                 isCorsairBragi(selected) ||
                 isGloriousModelI(selected) ||
-                isGearhub(selected))
+                isGearhub(selected) ||
+                isEightBitDo(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

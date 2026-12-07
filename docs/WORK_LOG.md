@@ -949,3 +949,12 @@
 - Тесты: `tests/gearhub.test.ts` (8), дополнен `tests/pulsar.test.ts` (байты DPI из дампа Z1 PRO), браузерный `tests/e2e/gearhub.spec.ts` (AJ179 PRO через приёмник: кнопка и DPI с чтением обратно), скриншот `outputs/broke-gearhub-panel.png`.
 - Проверки: `tsc`, сборка, 265 юнит-тестов, e2e GearHub и Pulsar.
 - Ничего из этого BROKE не проверял на настоящей мыши: только эмуляция в тестах.
+
+## 2026-12-07 / ещё мыши: Lamzu (CompX) и 8BitDo Retro R8 (ветка more-mice-3)
+
+- Запрос: «дальше добавляй».
+- Lamzu Atlantis / Mini / Thorn / Maya / Paro: `src/services/hardware/lamzu.ts`, подключено к `pulsar.ts`. В `PulsarModel` добавлены `cable` (без рукопожатия и проверки связи), `rates` и `rateAliases` (своя таблица частот), `fixedRate` (частота только показывается через приёмник `0xF510`, где он переподключался после смены частоты), `sleepOnly` (сон без второго таймера).
+- 8BitDo Retro R8: `src/services/hardware/eightBitDo.ts`, `src/components/controls/EightBitDoConsole.tsx`, фильтр в `browser.ts`, маршрут в `App.tsx`.
+- Исправлено: панель Pulsar для Zaopin называла бренд «Pulsar» и ссылалась на конфигуратор Pulsar; теперь бренд берётся по устройству (Scyrox, Zaopin, Lamzu), источник — заметки OpenMouse.
+- Тесты: `tests/eightbitdo.test.ts` (5), дополнен `tests/pulsar.test.ts` (Lamzu по кабелю и через приёмник).
+- Ничего из этого BROKE не проверял на настоящей мыши: только эмуляция в тестах.
