@@ -85,8 +85,14 @@ test("the stage presents each device in turn and holds under the pointer", async
   await expect(turn("mouse")).toHaveAttribute("data-turn", "on", {
     timeout: process.env.CI ? 30000 : 20000,
   });
-  // Resting the pointer on the device holds it.
-  await turn("mouse").locator(".persistent-frame").hover();
+  // Resting the pointer on the device holds it. The pointer goes straight to
+  // the stage's centre, as a hand would: hover() waits for the element to
+  // stop moving, which a slow software renderer can take past the turn.
+  const stage = await turn("mouse").locator(".persistent-frame").boundingBox();
+  await page.mouse.move(
+    stage!.x + stage!.width / 2,
+    stage!.y + stage!.height / 2,
+  );
   await page.waitForTimeout(8000);
   await expect(turn("mouse")).toHaveAttribute("data-turn", "on");
   await page.mouse.move(20, 860);
