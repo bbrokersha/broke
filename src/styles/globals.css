@@ -4674,9 +4674,10 @@ body {
   box-shadow: inset 0 0 0 1px #ffffff40;
 }
 
-/* ───────────── Home, quiet layout (desktop) ─────────────
-   One device in a warm dark room. A three-part index on top, the connect
-   button opposite, one line below. Nothing else. */
+/* ───────────── Home, floating scene (desktop) ─────────────
+   All three devices share one scene and drift on their own; in turn each
+   opens into its parts and closes (DeviceViewer `featured`). One button below
+   adds a device; BROKE works out which kind it is. */
 @media (min-width: 901px) {
   html:has(.chooser),
   html:has(.chooser) body {
@@ -4687,7 +4688,7 @@ body {
           #9db4ff00
         )
         fixed,
-      radial-gradient(ellipse 70% 60% at 50% 46%, #18233a 0%, #090d17 72%)
+      radial-gradient(ellipse 80% 64% at 50% 38%, #18233a 0%, #090d17 74%)
         #090d17;
   }
   .main-stage:has(.chooser) {
@@ -4695,172 +4696,393 @@ body {
     min-height: 0;
   }
   .chooser {
-    --rail-top: 96px;
-    --rail-bottom: 132px;
     --ivory: #e9edf6;
     --dim: #7886a1;
-    --brass: #9db4ff;
+    --tint: #9db4ff;
     color: var(--ivory);
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr) auto;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto auto;
     grid-template-areas:
-      "tabs action"
-      "stage stage"
-      "intro intro";
-    column-gap: 48px;
+      "scene"
+      "action"
+      "intro";
+    justify-items: center;
     row-gap: 0;
-    align-items: start;
     min-height: calc(100svh - 110px - 48px);
     padding: 0;
   }
 
-  /* Index: three words, the current one underlined in brass. */
+  /* Each device has its own place in the scene. */
   .chooser .device-choices {
-    grid-area: tabs;
-    display: flex;
-    flex-direction: row;
-    align-items: flex-start;
-    gap: 36px;
+    grid-area: scene;
+    display: block;
+    width: 100%;
     margin: 0;
-    width: auto;
   }
   .chooser .device-choices .device-choice {
-    display: block;
-    padding: 0;
-    border: 0;
-    border: 0;
+    display: contents;
   }
-  /* The line grows from the left under the current name, and a little under
-     the one the cursor is on. */
-  .chooser .device-choices .choice-caption::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 1px;
-    background: var(--brass);
-    transform: scaleX(0);
-    transform-origin: left;
-    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .chooser .device-choices .device-choice.is-current .choice-caption::after {
-    transform: scaleX(1);
-  }
-  .chooser
-    .device-choices
-    .device-choice:hover:not(.is-current)
-    .choice-caption::after {
-    transform: scaleX(0.3);
-  }
-  .chooser .device-choices .device-choice:hover .choice-caption h2 {
-    color: var(--ivory);
-    transform: translateY(-2px);
-  }
-  .chooser .device-choices .choice-number,
-  .chooser .device-choices .choice-arrow,
-  .chooser .device-choices .choice-caption::before,
-  .chooser .device-choices .choice-caption p {
-    display: none;
-  }
-  .chooser .device-choices .device-choice .choice-caption {
-    position: relative;
-    padding: 0 0 10px;
-  }
-  .chooser .device-choices .choice-caption h2 {
-    font-size: 17px;
-    font-weight: 400;
-    letter-spacing: -0.01em;
-    text-transform: none;
-    line-height: 1.2;
-    color: var(--dim);
-    translate: 0 0;
-    transition:
-      color 0.4s,
-      transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .chooser .device-choices .device-choice.is-current .choice-caption h2 {
-    color: var(--ivory);
-  }
-
-  /* Connect: one quiet outlined pill. */
-  .chooser .connect-bar {
-    grid-area: action;
-    margin: 0;
-    justify-self: end;
-    position: relative;
-    z-index: 6;
-    width: auto;
-    display: grid;
-    justify-items: end;
-  }
-  .chooser .connect-hero {
-    justify-self: end;
-    width: auto;
-    min-height: 42px;
-    padding: 0 22px;
-    gap: 14px;
-    border-radius: 999px;
-    border: 1px solid #9db4ff55;
-    background: transparent;
-    color: var(--ivory);
-    font-size: 14px;
-    letter-spacing: 0;
-    transition:
-      background 0.4s,
-      border-color 0.4s,
-      color 0.4s;
-  }
-  .chooser .connect-hero:hover:not(:disabled) {
-    background: var(--brass);
-    border-color: var(--brass);
-    color: #0a1020;
-  }
-  .chooser .connect-another {
-    min-height: 38px;
-    border-radius: 999px;
-  }
-  .chooser .connect-note {
-    text-align: right;
-    color: var(--dim);
-  }
-  .chooser .connect-links {
-    justify-content: flex-end;
-    margin-top: 10px;
-    font-size: 11px;
-    color: var(--dim);
-  }
-
-  /* The stage: the whole width, no frame. */
   .chooser .device-choice .model-stage {
-    top: var(--rail-top);
-    bottom: var(--rail-bottom);
-    left: 0;
-    right: 0;
     width: auto;
     height: auto;
     min-height: 0;
   }
-  .hero-word,
+  .chooser .choice-headphones .model-stage {
+    left: 1%;
+    width: 30%;
+    top: 3%;
+    height: 56%;
+  }
+  .chooser .choice-keyboard .model-stage {
+    left: 27%;
+    width: 46%;
+    top: 12%;
+    height: 50%;
+  }
+  .chooser .choice-mouse .model-stage {
+    left: 69%;
+    width: 30%;
+    top: 3%;
+    height: 56%;
+  }
+  .chooser .choice-number,
+  .chooser .choice-frame,
+  .chooser .choice-orbit,
+  .chooser .choice-light,
+  .chooser .choice-arrow,
+  .chooser .choice-caption::before,
   .chooser .stage-specs,
   .chooser .intro-subtitle {
     display: none;
   }
 
-  /* One line below, centred. */
+  /* Quiet name labels under each device. */
+  /* Placed against the whole scene, not a grid column of it. */
+  .chooser .device-choice .choice-caption {
+    grid-column: auto;
+    grid-row: auto;
+    position: absolute;
+    z-index: 5;
+    padding: 0;
+    text-align: center;
+  }
+  .chooser .device-choices .choice-headphones .choice-caption {
+    right: auto;
+    left: 1%;
+    width: 30%;
+    top: 58%;
+  }
+  .chooser .device-choices .choice-keyboard .choice-caption {
+    right: auto;
+    left: 27%;
+    width: 46%;
+    top: 61%;
+  }
+  .chooser .device-choices .choice-mouse .choice-caption {
+    right: auto;
+    left: 69%;
+    width: 30%;
+    top: 58%;
+  }
+  .chooser .device-choice .choice-caption > div {
+    display: grid;
+    justify-items: center;
+    width: 100%;
+  }
+  .chooser .device-choice .choice-caption :is(h2, p) {
+    text-align: center;
+  }
+  .chooser .device-choice .choice-caption h2 {
+    font-size: 13px;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--ivory);
+    opacity: 0.55;
+    translate: 0 0;
+    transition: opacity 0.5s;
+  }
+  .chooser .device-choice .choice-caption p {
+    display: block;
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--dim);
+    opacity: 0;
+    translate: 0 4px;
+    transition:
+      opacity 0.5s,
+      translate 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .chooser .device-choice:is(.is-current, .is-active) .choice-caption h2 {
+    opacity: 1;
+  }
+  .chooser .device-choice:is(.is-current, .is-active) .choice-caption p {
+    opacity: 1;
+    translate: 0 0;
+  }
+
+  /* The drift: each device floats on its own slow path. */
+  html:has(.chooser)
+    .persistent-device:not(.is-configuring):not(.is-split)
+    .persistent-hit {
+    animation: drift-a 11s ease-in-out infinite;
+  }
+  html:has(.chooser)
+    [data-persistent-device="keyboard"]:not(.is-configuring):not(.is-split)
+    .persistent-hit {
+    animation: drift-b 14s ease-in-out -4s infinite;
+  }
+  html:has(.chooser)
+    [data-persistent-device="mouse"]:not(.is-configuring):not(.is-split)
+    .persistent-hit {
+    animation: drift-c 9s ease-in-out -2s infinite;
+  }
+
+  /* Add device: the one way in, centred under the scene. */
+  .chooser .connect-bar {
+    grid-area: action;
+    position: relative;
+    z-index: 6;
+    margin: 0;
+    width: auto;
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+  }
+  .chooser .connect-hero {
+    width: auto;
+    min-height: 48px;
+    padding: 0 26px;
+    gap: 10px;
+    border-radius: 999px;
+    border: 0;
+    background: var(--ivory);
+    color: #0a1020;
+    font-size: 14px;
+    letter-spacing: 0;
+    box-shadow: 0 0 0 0 #9db4ff55;
+    animation: add-breathe 3.6s ease-in-out infinite;
+    transition:
+      background 0.4s,
+      transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .chooser .connect-hero:hover:not(:disabled) {
+    background: #ffffff;
+    transform: translateY(-2px);
+  }
+  .chooser .connect-hero .connect-plus {
+    transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .chooser .connect-hero:hover:not(:disabled) .connect-plus {
+    transform: rotate(90deg);
+  }
+  .chooser .connect-another {
+    min-height: 40px;
+    border-radius: 999px;
+  }
+  .chooser .connect-note {
+    max-width: 46ch;
+    text-align: center;
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .chooser .connect-links {
+    justify-content: center;
+    font-size: 11px;
+    color: var(--dim);
+  }
+
   .chooser .intro {
     grid-area: intro;
-    align-self: end;
-    justify-self: center;
     text-align: center;
-    padding-bottom: 36px;
+    padding: 22px 0 28px;
   }
   .chooser .intro h1 {
     max-width: none;
-    font-size: clamp(22px, 2.2vw, 32px);
+    font-size: clamp(22px, 2vw, 30px);
     line-height: 1.1;
     letter-spacing: -0.02em;
     font-weight: 300;
     color: var(--ivory);
+  }
+}
+@keyframes drift-a {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(6px, -16px) rotate(-1.5deg);
+  }
+}
+@keyframes drift-b {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(-8px, -10px) rotate(0.8deg);
+  }
+}
+@keyframes drift-c {
+  0%,
+  100% {
+    transform: translate(0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate(-5px, -18px) rotate(2deg);
+  }
+}
+@keyframes add-breathe {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 #9db4ff40;
+  }
+  50% {
+    box-shadow: 0 0 0 10px #9db4ff00;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:has(.chooser) .persistent-device .persistent-hit,
+  .chooser .connect-hero {
+    animation: none !important;
+  }
+}
+
+/* ───────────── Device page, new look ─────────────
+   Same midnight room as the home scene. The model floats in the left half
+   with a soft light behind it; labels on its parts are small rounded tags;
+   the panel on the right reads like a calm sheet, not a terminal. */
+html:has(.selection-view),
+html:has(.selection-view) body {
+  background: radial-gradient(
+      ellipse 60% 70% at 25% 50%,
+      #18233a 0%,
+      #090d17 72%
+    )
+    #090d17;
+}
+.selection-view {
+  --ivory: #e9edf6;
+  --dim: #7886a1;
+  --tint: #9db4ff;
+  color: var(--ivory);
+}
+.selection-view .selection-eyebrow {
+  display: none;
+}
+.selection-view .selection-content h1 {
+  font-weight: 300;
+  letter-spacing: -0.03em;
+  color: var(--ivory);
+}
+.selection-view .selection-description,
+.selection-view .permission-note,
+.selection-view .provider-note,
+.selection-view .picker-empty {
+  color: var(--dim);
+}
+.selection-view .back-button {
+  color: var(--dim);
+  transition: color 0.3s;
+}
+.selection-view .back-button:hover {
+  color: var(--ivory);
+}
+.selection-view .connect-button {
+  min-height: 46px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ivory);
+  color: #0a1020;
+  transition:
+    background 0.3s,
+    transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.selection-view .connect-button:hover:not(:disabled) {
+  background: #ffffff;
+  transform: translateY(-2px);
+}
+.selection-view .available-device {
+  border-radius: 14px;
+  border-color: #ffffff14;
+  background: #ffffff08;
+}
+.selection-view .refresh-button {
+  border-radius: 999px;
+}
+
+@media (min-width: 901px) {
+  /* The right half is a quiet sheet with one soft edge. */
+  .selection-view::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 0 50%;
+    z-index: -1;
+    background: linear-gradient(90deg, #0b111ecc, #0b111e 40%);
+    box-shadow: -1px 0 0 #ffffff0d;
+    pointer-events: none;
+  }
+  /* Vignette where the model meets the panel, in the new colours. */
+  .persistent-device.is-split::after {
+    background:
+      linear-gradient(to left, #0b111e 0, transparent 18%),
+      linear-gradient(to bottom, #090d17 0, #090d1700 140px),
+      linear-gradient(to top, #090d17 0, #090d1700 120px);
+  }
+  /* No blueprint grid, corners, scan line or outlined name. */
+  .split-grid,
+  .split-word,
+  .split-corner,
+  .split-scan {
+    display: none;
+  }
+  /* Soft light behind the opened model. */
+  .split-backdrop {
+    background: radial-gradient(circle at 42% 50%, #9db4ff1f 0%, #9db4ff00 45%);
+    opacity: var(--stage, 0);
+  }
+  /* The readout keeps only the part count, as a small rounded note. */
+  .split-readout p {
+    gap: 0;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: #ffffff0d;
+    font-size: 11px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--dim, #7886a1);
+  }
+  .split-readout p > span:first-child,
+  .split-readout p > span:last-child,
+  .split-readout .split-rule {
+    display: none;
+  }
+  .split-readout b {
+    color: #e9edf6;
+  }
+  /* Part labels: rounded tags, an accent dot on the part. */
+  .callout-lines polyline {
+    stroke: #9db4ff73;
+  }
+  .callout-lines circle {
+    fill: #9db4ff;
+    stroke: #090d17;
+  }
+  .callout-tag {
+    padding: 4px 10px;
+    border: 0;
+    border-radius: 999px;
+    background: #0f1628e6;
+    box-shadow: inset 0 0 0 1px #ffffff12;
+    font-size: 11px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: #c4cde0;
+  }
+  .callout-tag b {
+    color: var(--tint, #9db4ff);
   }
 }

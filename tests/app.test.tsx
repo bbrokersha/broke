@@ -39,7 +39,7 @@ it("offers one connect button, no type choice, dashboard or navigation", async (
   const request = vi.spyOn(browser, "requestHidAccess");
   render(<App />);
   expect(
-    screen.getByRole("button", { name: "Connect your device" }),
+    screen.getByRole("button", { name: "Add device" }),
   ).toBeInTheDocument();
   expect(headphonesLink()).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^Choose / })).toBeNull();
@@ -85,9 +85,7 @@ it("returns with Escape and puts focus back on the connect button", async () => 
   await screen.findByText("No available devices yet.");
   fireEvent.keyDown(window, { key: "Escape" });
   await waitFor(() =>
-    expect(
-      screen.getByRole("button", { name: "Connect your device" }),
-    ).toHaveFocus(),
+    expect(screen.getByRole("button", { name: "Add device" })).toHaveFocus(),
   );
 });
 it("shows errors and clears busy state when discovery fails", async () => {

@@ -54,6 +54,7 @@ import {
   Check,
   ChevronRight,
   LoaderCircle,
+  Plus,
   RotateCcw,
 } from "lucide-react";
 import { DeviceChoice, choices } from "@/components/DeviceChoice";
@@ -434,23 +435,27 @@ function ConnectBar({
         aria-describedby={!supported || !known ? "connect-note" : undefined}
         onClick={() => void (known ? open(known) : ask())}
       >
-        <span className="connect-pulse" aria-hidden="true" />
+        {known ? (
+          <span className="connect-pulse" aria-hidden="true" />
+        ) : (
+          <Plus size={16} aria-hidden="true" className="connect-plus" />
+        )}
         <span className="connect-label">
           {busy ? (
             <LoaderCircle size={16} className="spin" />
           ) : known ? (
             <>Open {known.name}</>
           ) : (
-            "Connect your device"
+            "Add device"
           )}
         </span>
-        <ArrowRight size={18} />
+        {known && <ArrowRight size={18} />}
       </button>
       {(!supported || !known) && (
         <p id="connect-note" className="connect-note">
           {!supported
             ? "Device access needs desktop Chrome or Edge. Everything else works here."
-            : "Your browser asks which device to share. BROKE recognises it and opens the right controls."}
+            : "Mouse, keyboard or headset. BROKE tells which it is and opens its controls."}
         </p>
       )}
       {known && supported && (
@@ -679,14 +684,6 @@ export function App() {
                   >
                     Plug it in. BROKE works out the rest.
                   </motion.p>
-                </div>
-                <div className="hero-word" aria-hidden="true">
-                  <span
-                    key={current}
-                    style={{ ["--chars" as string]: current.length }}
-                  >
-                    {current}
-                  </span>
                 </div>
                 <DeviceSpecs
                   key={current}

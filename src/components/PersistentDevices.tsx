@@ -44,7 +44,8 @@ export function PersistentDevices({
   current: DeviceKind;
   onSelect: (kind: DeviceKind) => void;
 }) {
-  // Desktop home is one large stage: only the current device is shown there.
+  // Desktop home is one scene with all three devices; the current one takes
+  // its turn to open into its parts (DeviceViewer `featured`).
   const [hero, setHero] = useState(() => window.matchMedia(HERO_QUERY).matches);
   // The technical panel names the part it is working on; the opened model's
   // callouts emphasise it (see callouts.ts).
@@ -216,7 +217,8 @@ export function PersistentDevices({
         const stage = stages[kind] ?? null;
         const active = selected === kind,
           hidden = !!selected && !active && !stage;
-        const dormant = hero && !selected && !stage && kind !== current;
+        const dormant = false;
+        const featured = hero && !selected && !stage && kind === current;
         const { fixed, ...box } = rect;
         const number = choices.find((c) => c.kind === kind)?.number;
         // A split stage covers the viewport; the zoom happens inside WebGL.
@@ -275,6 +277,7 @@ export function PersistentDevices({
                     kind={kind}
                     stage={stage}
                     dormant={dormant}
+                    featured={featured}
                     onClosed={() => {
                       instant.current[kind] = true;
                       setStages((old) => ({ ...old, [kind]: undefined }));

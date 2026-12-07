@@ -3,7 +3,7 @@ import { holdStage, needsGpu } from "./open-device";
 
 test.skip(!!process.env.CI, needsGpu);
 
-test("the home stage switches devices from the name list and reacts to the cursor", async ({
+test("all three devices share the home scene and react to the cursor", async ({
   page,
 }) => {
   test.setTimeout(60000 * (process.env.CI ? 3 : 1));
@@ -17,19 +17,12 @@ test("the home stage switches devices from the name list and reacts to the curso
     page
       .locator(`[data-persistent-device="${kind}"]`)
       .evaluate((n) => Number(getComputedStyle(n).opacity));
-  // Headphones own the stage first; the others are hidden on it.
+  // All three devices share the scene; none is hidden behind another.
   await expect(page.locator(".choice-headphones")).toHaveClass(/is-current/);
-  await expect.poll(() => opacity("mouse")).toBe(0);
-  // Hovering a name puts that device on the same stage.
-  await page.locator(".choice-mouse h2").hover();
-  const mouse = page.locator(".choice-mouse");
-  await expect(mouse).toHaveClass(/is-current/);
-  await expect.poll(() => opacity("mouse")).toBe(1);
-  await expect.poll(() => opacity("headphones")).toBe(0);
-  await expect(
-    page.locator('[data-persistent-device="headphones"]'),
-  ).toHaveClass(/is-dormant/);
-  const shared = await page.evaluate(() =>
+  for (const kind of ["headphones", "mouse", "keyboard"])
+    await expect.poll(() => opacity(kind)).toBe(1);
+  await expect(page.locator(".persistent-device.is-dormant")).toHaveCount(0);
+  const places = await page.evaluate(() =>
     ["headphones", "mouse", "keyboard"].map((k) => {
       const r = document
         .querySelector(`[data-model-slot="${k}"]`)!
@@ -37,8 +30,9 @@ test("the home stage switches devices from the name list and reacts to the curso
       return `${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)}`;
     }),
   );
-  expect(new Set(shared).size).toBe(1);
-  // Approaching the model: proximity state, lift and stage frame.
+  expect(new Set(places).size).toBe(3);
+  const mouse = page.locator(".choice-mouse");
+  // Approaching a model: proximity state, its name lights up, the model lifts.
   const slot = (await page.locator('[data-model-slot="mouse"]').boundingBox())!;
   await page.mouse.move(slot.x + slot.width / 2, slot.y + slot.height / 2, {
     steps: 10,
@@ -49,41 +43,17 @@ test("the home stage switches devices from the name list and reacts to the curso
   ).toBeVisible();
   await expect
     .poll(() =>
-      page.evaluate(() => {
-        const hit = document.querySelector<HTMLElement>(
-          '[data-persistent-device="mouse"] .persistent-hit',
-        )!;
-        return {
-          lift: parseFloat(
-            getComputedStyle(hit).translate.split(" ")[1] ?? "0",
-          ),
-          frame: Number(
-            getComputedStyle(
-              document.querySelector(".choice-mouse .choice-frame i")!,
-            ).opacity,
-          ),
-          title: document.querySelector(".choice-mouse h2 [aria-hidden]")!
-            .textContent,
-        };
-      }),
-    )
-    .toMatchObject({ title: "Mouse" });
-  const settled = await page.evaluate(() => {
-    const hit = document.querySelector<HTMLElement>(
-      '[data-persistent-device="mouse"] .persistent-hit',
-    )!;
-    return {
-      lift: parseFloat(getComputedStyle(hit).translate.split(" ")[1] ?? "0"),
-      frame: Number(
-        getComputedStyle(
-          document.querySelector(".choice-mouse .choice-frame i")!,
-        ).opacity,
+      page.evaluate(() =>
+        parseFloat(
+          getComputedStyle(
+            document.querySelector<HTMLElement>(
+              '[data-persistent-device="mouse"] .persistent-hit',
+            )!,
+          ).translate.split(" ")[1] ?? "0",
+        ),
       ),
-    };
-  });
-  expect(settled.lift).toBeLessThan(-6);
-  expect(settled.frame).toBeGreaterThan(0.3);
+    )
+    .toBeLessThan(-6);
   await page.mouse.move(5, 5, { steps: 6 });
   await expect(mouse).not.toHaveClass(/is-active/);
-  await expect(mouse).toHaveClass(/is-current/);
 });

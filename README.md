@@ -9,7 +9,7 @@ See [release status and hardware blockers](docs/RELEASE_STATUS.md). This is not 
 From this checkout, using Node.js 22.14 or newer:
 
 ```sh
-cd /Users/admin/Documents/ChatGPT/Gearflow
+cd "/Users/admin/Library/Mobile Documents/com~apple~CloudDocs/code/BROKE-device"
 npm ci
 npm run dev
 ```

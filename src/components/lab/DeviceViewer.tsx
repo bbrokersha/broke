@@ -49,6 +49,11 @@ const CLOSE_SECONDS = 1.0;
 const MOBILE_OPEN = { headphones: 0.6, mouse: 0.8, keyboard: 0.55 } as const;
 const SWAY = 0.32; // rad, idle sway of the models on the device cards
 const SPIN_SPEED = 0.2; // rad/s, slow turntable while inspected
+// Home scene: on its turn a device opens into its parts and closes again.
+const BREATH = {
+  seconds: 5.2,
+  open: { headphones: 0.5, mouse: 0.65, keyboard: 0.42 },
+} as const;
 
 export type ViewerProps = {
   kind: DeviceKind;
@@ -58,6 +63,8 @@ export type ViewerProps = {
   stage?: SplitStage | null;
   /** Hidden behind another device on the desktop home stage. */
   dormant?: boolean;
+  /** The home scene's turn: the device opens into its parts once and closes. */
+  featured?: boolean;
   onClosed?: () => void;
   onParts?: (parts: { id: string; label: string }[]) => void;
   onReady?: () => void;
@@ -108,6 +115,7 @@ function Model(props: ViewerProps) {
     stage = null,
     onClosed,
     dormant = false,
+    featured = false,
   } = props;
   // Asset paths are site-root based; prefix the base so the site also works
   // from a subfolder (GitHub Pages: /<repository>/).
@@ -127,6 +135,8 @@ function Model(props: ViewerProps) {
     glintTime = useRef(1);
   const dormantRef = useRef(dormant);
   dormantRef.current = dormant;
+  // Seconds since this device's turn on the home scene began (see BREATH).
+  const featuredTime = useRef<number>(BREATH.seconds);
   const reveal = useRef(0),
     revealTarget = useRef(0);
   // Split stage timeline (0 = card framing, 1 = opened on the left half).
@@ -443,6 +453,12 @@ function Model(props: ViewerProps) {
     invalidate();
   }, [dormant]);
 
+  useEffect(() => {
+    if (!featured || reduce) return;
+    featuredTime.current = 0;
+    invalidate();
+  }, [featured, reduce, invalidate]);
+
   const placeParts = (amount: number, staggered: boolean) => {
     for (const part of data.parts) {
       let k = amount;
@@ -609,11 +625,27 @@ function Model(props: ViewerProps) {
           (kind === "keyboard" ? 0.3 : kind === "mouse" ? 0.2 : 0.42);
         moving = true;
       }
+      let breath = 0;
+      if (featured && !inspection && !reduce) {
+        if (featuredTime.current < BREATH.seconds) {
+          featuredTime.current = Math.min(
+            BREATH.seconds,
+            // Wall-clock time, so a slow frame rate cannot stretch the turn.
+            featuredTime.current + Math.min(rawDt, 0.25),
+          );
+          moving = true;
+        }
+        breath =
+          Math.pow(
+            Math.sin((Math.PI * featuredTime.current) / BREATH.seconds),
+            2,
+          ) * BREATH.open[kind];
+      }
       const target = reduce
         ? 0
         : inspection
           ? opening + pulse
-          : revealTarget.current;
+          : Math.max(revealTarget.current, breath);
       const next =
         Math.abs(target - reveal.current) < 0.00005
           ? target

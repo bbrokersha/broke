@@ -19,7 +19,7 @@ export async function openDevice(page: Page, kind: string) {
 }
 
 export const connectButton = (page: Page) =>
-  page.getByRole("button", { name: "Connect your device" });
+  page.getByRole("button", { name: "Add device" });
 
 /**
  * Keep the home stage on the device under test: the idle showcase moves on
