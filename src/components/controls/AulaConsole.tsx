@@ -26,6 +26,9 @@ import {
 } from "@/services/hardware/aulaHe";
 import {
   AULA_HERO84_BRIGHTNESS,
+  AULA_HERO84_DEAD_TOP_MIN,
+  AULA_HERO84_KEYS,
+  AULA_HERO84_SWITCHES,
   AULA_HERO84_EFFECTS,
   AULA_HERO84_NO_COLOR,
   AULA_HERO84_NO_SPEED,
@@ -38,6 +41,7 @@ import {
   aulaHero84Interface,
   type AulaHero84Light,
   readAulaHero84,
+  summarizeHero84,
   type AulaHero84Change,
   type AulaHero84Hid,
   type AulaHero84State,
@@ -535,7 +539,7 @@ export function AulaHeConsole({ device }: { device: Device }) {
   );
 }
 
-const HERO84_SWITCHES: {
+const HERO84_TOGGLES: {
   kind: AulaHero84Toggle;
   title: string;
   off: string;
@@ -543,12 +547,9 @@ const HERO84_SWITCHES: {
 }[] = [
   { kind: "winLock", title: "Windows key lock", off: "Off", on: "Locked" },
   { kind: "mac", title: "System mode", off: "Windows", on: "Mac" },
-  {
-    kind: "combo",
-    title: "Key combination optimisation",
-    off: "Off",
-    on: "On",
-  },
+  // AULA's Device page calls zone 24 "debounce"; its code calls it combo
+  // key optimisation.
+  { kind: "combo", title: "Debounce", off: "Off", on: "On" },
   {
     kind: "autoCalibration",
     title: "Automatic calibration",
@@ -556,6 +557,111 @@ const HERO84_SWITCHES: {
     on: "On",
   },
 ];
+
+/**
+ * HERO84 keys as AULA's driver draws them: label, position in AULA's key
+ * table (OpenAula hero84.board.ts), width in key units. 16 units a row.
+ */
+const HERO84_ROWS: [string, number, number?][][] = [
+  [
+    ["Esc", 1],
+    ...Array.from({ length: 12 }, (_, i): [string, number] => [
+      `F${i + 1}`,
+      i + 2,
+    ]),
+    ["PrtSc", 95],
+    ["Insert", 98],
+    ["PgUp", 102],
+  ],
+  [
+    ["`", 14],
+    ...Array.from({ length: 10 }, (_, i): [string, number] => [
+      `${(i + 1) % 10}`,
+      i + 15,
+    ]),
+    ["-", 25],
+    ["=", 26],
+    ["Backspace", 27, 2],
+    ["Delete", 99],
+  ],
+  [
+    ["Tab", 28, 1.5],
+    ...[..."QWERTYUIOP[]"].map((l, i): [string, number] => [l, i + 29]),
+    ["\\", 41, 1.5],
+    ["Home", 100],
+  ],
+  [
+    ["Caps", 42, 1.75],
+    ...[..."ASDFGHJKL;'"].map((l, i): [string, number] => [l, i + 43]),
+    ["Enter", 54, 2.25],
+    ["End", 101],
+  ],
+  [
+    ["L_Shift", 55, 2.25],
+    ...[..."ZXCVBNM,./"].map((l, i): [string, number] => [l, i + 56]),
+    ["R_Shift", 66, 1.75],
+    ["Up", 74],
+    ["PgDn", 103],
+  ],
+  [
+    ["L_Ctrl", 67, 1.25],
+    ["L_Win", 68, 1.25],
+    ["L_Alt", 69, 1.25],
+    ["Space", 70, 6.25],
+    ["R_Alt", 71],
+    ["Fn", 72],
+    ["R_Ctrl", 73],
+    ["Left", 76],
+    ["Down", 75],
+    ["Right", 77],
+  ],
+];
+
+function Hero84Map({
+  picked,
+  busy,
+  onToggle,
+}: {
+  picked: number[] | null;
+  busy: boolean;
+  onToggle: (pos: number) => void;
+}) {
+  return (
+    <div
+      className="via-keymap"
+      role="group"
+      aria-label="HERO84 keys"
+      style={{ aspectRatio: "16 / 6" }}
+    >
+      {HERO84_ROWS.flatMap((row, y) => {
+        let x = 0;
+        return row.map(([label, pos, w = 1]) => {
+          const left = x;
+          x += w;
+          return (
+            <button
+              key={pos}
+              type="button"
+              className="via-key"
+              aria-pressed={picked ? picked.includes(pos) : true}
+              aria-label={`Key ${label}`}
+              disabled={busy}
+              style={{
+                left: `${(left / 16) * 100}%`,
+                top: `${(y / 6) * 100}%`,
+                width: `${(w / 16) * 100}%`,
+                height: `${100 / 6}%`,
+              }}
+              onClick={() => onToggle(pos)}
+            >
+              {label}
+            </button>
+          );
+        });
+      })}
+    </div>
+  );
+}
 
 /** µm as millimetres, 3 decimals when the unit is 5 µm. */
 const mmOf = (v: number | null, unit: number) =>
@@ -725,35 +831,61 @@ function Lighting({
 /** AULA HERO84 HE by cable (aulaHero84.ts). */
 export function AulaHero84Console({ device }: { device: Device }) {
   const [s, setS] = useState<AulaHero84State | null>(null);
+  /** null: every key (Global settings); else the keys picked on the map. */
+  const [picked, setPicked] = useState<number[] | null>(null);
+  const [sw, setSw] = useState(8);
   const [act, setAct] = useState(1500);
   const [rt, setRt] = useState(0);
+  const [split, setSplit] = useState(false);
   const [press, setPress] = useState(300);
   const [release, setRelease] = useState(300);
-  const [top, setTop] = useState(0);
+  const [deadOn, setDeadOn] = useState(true);
+  const [top, setTop] = useState(AULA_HERO84_DEAD_TOP_MIN);
   const [bottom, setBottom] = useState(0);
-  const adopt = (x: AulaHero84State) => {
-    setS(x);
-    const t = x.travel;
-    if (!t) return;
-    if (t.actuation !== null) setAct(t.actuation);
-    if (t.rtMode !== null) setRt(t.rtMode);
-    if (t.press) setPress(t.press);
-    if (t.release) setRelease(t.release);
-    if (t.deadTop !== null) setTop(t.deadTop);
-    if (t.deadBottom !== null) setBottom(t.deadBottom);
-  };
   const k = useKeyboard<AulaHero84State, AulaHero84Change>(
     device,
     aulaHero84Interface,
     (hid) => readAulaHero84(hid as AulaHero84Hid),
     (hid, c) => applyAulaHero84(hid as AulaHero84Hid, c),
-    adopt,
+    setS,
   );
   const t = s?.travel ?? null;
+  const targets = picked ?? AULA_HERO84_KEYS;
+  const sum = t && targets.length ? summarizeHero84(t, targets) : null;
+  const scopeKey = `${targets.join(",")}|${JSON.stringify(sum)}`;
+  useEffect(() => {
+    if (!sum) return;
+    if (sum.switchId !== null) setSw(sum.switchId);
+    if (sum.actuation !== null) setAct(sum.actuation);
+    if (sum.rtMode !== null) setRt(sum.rtMode);
+    if (sum.press) setPress(sum.press);
+    if (sum.release) setRelease(sum.release);
+    setSplit(!!sum.press && !!sum.release && sum.press !== sum.release);
+    if (sum.deadOn !== null) setDeadOn(sum.deadOn);
+    if (sum.deadTop !== null) setTop(sum.deadTop);
+    if (sum.deadBottom !== null) setBottom(sum.deadBottom);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scopeKey]);
+  const keys = picked ?? undefined;
+  const where = picked
+    ? `${picked.length} key${picked.length === 1 ? "" : "s"}`
+    : "all keys";
+  const toggleKey = (pos: number) =>
+    setPicked((p) =>
+      !p ? [pos] : p.includes(pos) ? p.filter((x) => x !== pos) : [...p, pos],
+    );
   const rtName = (m: number | null) =>
     m === null
       ? "Differs per key"
       : (AULA_HERO84_RT_MODES[m] ?? `Other (${m})`);
+  const swName = (id: number | null) =>
+    id === null
+      ? "Differs per key"
+      : (AULA_HERO84_SWITCHES.find((x) => x.id === id)?.name ??
+        `Switch ID ${id}`);
+  const onOff = (v: boolean | null) =>
+    v === null ? "Differs per key" : v ? "On" : "Off";
+  const pressNow = split ? press : release;
   return (
     <Shell
       title="AULA HERO84 HE"
@@ -786,25 +918,89 @@ export function AulaHero84Console({ device }: { device: Device }) {
       )}
       {s && !t && (
         <p className="console-note">
-          The keyboard reports a travel unit BROKE does not know, so actuation,
-          rapid trigger and dead zones stay in the AULA driver.
-        </p>
-      )}
-      {s && t && (
-        <p className="console-note">
-          Travel settings below apply to all 84 keys of profile {s.profile + 1}.
-          The keyboard counts travel in steps of {t.unit / 1000} mm.
+          The keyboard reports a travel unit BROKE does not know, so switches,
+          actuation, rapid trigger and dead zones stay in the AULA driver.
         </p>
       )}
       {s && t && (
         <ConsoleModule
           index="02"
+          title="Keys to set"
+          part={KEYS}
+          value={picked ? where : "Global settings"}
+        >
+          <Segmented
+            label="Keys to set"
+            columns={2}
+            value={picked ? 1 : 0}
+            disabled={k.busy}
+            onChange={(v) => setPicked(v ? [] : null)}
+            options={["Global settings", "Individual settings"].map(
+              (name, v) => ({
+                value: v,
+                label: name,
+                name,
+                live: (picked !== null) === (v === 1),
+              }),
+            )}
+          />
+          <Hero84Map picked={picked} busy={k.busy} onToggle={toggleKey} />
+          <p className="console-note">
+            {picked
+              ? picked.length
+                ? `The settings below apply to the ${where} picked, in profile ${s.profile + 1}.`
+                : "Pick keys on the map."
+              : `The settings below apply to all 84 keys of profile ${s.profile + 1}. Click a key to set keys one by one.`}{" "}
+            The keyboard counts travel in steps of {t.unit / 1000} mm.
+          </p>
+        </ConsoleModule>
+      )}
+      {s && t && sum && (
+        <ConsoleModule
+          index="03"
+          title="Switch"
+          part={KEYS}
+          value={swName(sum.switchId)}
+        >
+          <Segmented
+            label="Switch"
+            columns={2}
+            value={sw}
+            disabled={k.busy}
+            onChange={setSw}
+            options={AULA_HERO84_SWITCHES.map((x) => ({
+              value: x.id,
+              label: x.name,
+              name: `Switch ${x.name}`,
+              live: sum.switchId === x.id,
+            }))}
+          />
+          <p className="console-note">
+            Pick the switches fitted in these keys. The keyboard uses the choice
+            to turn magnet readings into travel. Turn the keyboard off before
+            changing switches.
+          </p>
+          <ApplyRow
+            from={swName(sum.switchId)}
+            to={swName(sw)}
+            label="Apply switch"
+            changed={sum.switchId !== sw}
+            busy={k.busy}
+            onApply={() =>
+              k.apply({ kind: "switch", value: sw, keys }, "Switch")
+            }
+          />
+        </ConsoleModule>
+      )}
+      {s && t && sum && (
+        <ConsoleModule
+          index="04"
           title="Actuation point"
           part={KEYS}
-          value={mmOf(t.actuation, t.unit)}
+          value={mmOf(sum.actuation, t.unit)}
         >
           <Distance
-            label="Actuation, all keys"
+            label="Actuation"
             value={act}
             {...AULA_HERO84_TRAVEL.actuation}
             unit={t.unit}
@@ -812,23 +1008,26 @@ export function AulaHero84Console({ device }: { device: Device }) {
             onChange={setAct}
           />
           <ApplyRow
-            from={mmOf(t.actuation, t.unit)}
+            from={mmOf(sum.actuation, t.unit)}
             to={mmOf(act, t.unit)}
             label="Apply actuation"
-            changed={t.actuation !== act}
+            changed={sum.actuation !== act}
             busy={k.busy}
             onApply={() =>
-              k.apply({ kind: "actuation", value: act }, "Actuation point")
+              k.apply(
+                { kind: "actuation", value: act, keys },
+                "Actuation point",
+              )
             }
           />
         </ConsoleModule>
       )}
-      {s && t && (
+      {s && t && sum && (
         <ConsoleModule
-          index="03"
+          index="05"
           title="Rapid trigger"
           part={KEYS}
-          value={rtName(t.rtMode)}
+          value={rtName(sum.rtMode)}
         >
           <Segmented
             label="Rapid trigger"
@@ -840,10 +1039,25 @@ export function AulaHero84Console({ device }: { device: Device }) {
               value: v,
               label: name,
               name: `Rapid trigger ${name.toLowerCase()}`,
-              live: t.rtMode === v,
+              live: sum.rtMode === v,
             }))}
           />
           {rt !== 0 && (
+            <Segmented
+              label="Press and release sensitivity"
+              columns={2}
+              value={split ? 1 : 0}
+              disabled={k.busy}
+              onChange={(v) => setSplit(v === 1)}
+              options={["Same", "Separate"].map((name, v) => ({
+                value: v,
+                label: name,
+                name: `${name} press and release sensitivity`,
+                live: false,
+              }))}
+            />
+          )}
+          {rt !== 0 && split && (
             <Distance
               label="Press sensitivity"
               value={press}
@@ -856,7 +1070,7 @@ export function AulaHero84Console({ device }: { device: Device }) {
           )}
           {rt !== 0 && (
             <Distance
-              label="Release sensitivity"
+              label={split ? "Release sensitivity" : "Sensitivity"}
               value={release}
               min={t.rtUnit}
               max={AULA_HERO84_TRAVEL.rapidTrigger.max}
@@ -866,71 +1080,120 @@ export function AulaHero84Console({ device }: { device: Device }) {
             />
           )}
           <ApplyRow
-            from={`${rtName(t.rtMode)}${
-              t.rtMode
-                ? `, ${mmOf(t.press, t.rtUnit)} / ${mmOf(t.release, t.rtUnit)}`
+            from={`${rtName(sum.rtMode)}${
+              sum.rtMode
+                ? `, ${mmOf(sum.press, t.rtUnit)} / ${mmOf(sum.release, t.rtUnit)}`
                 : ""
             }`}
             to={`${rtName(rt)}${
               rt
-                ? `, ${mmOf(press, t.rtUnit)} / ${mmOf(release, t.rtUnit)}`
+                ? `, ${mmOf(pressNow, t.rtUnit)} / ${mmOf(release, t.rtUnit)}`
                 : ""
             }`}
             label="Apply rapid trigger"
             changed={
-              t.rtMode !== rt ||
-              (rt !== 0 && (t.press !== press || t.release !== release))
+              sum.rtMode !== rt ||
+              (rt !== 0 && (sum.press !== pressNow || sum.release !== release))
             }
             busy={k.busy}
             onApply={() =>
               k.apply(
-                { kind: "rapidTrigger", mode: rt, press, release },
+                {
+                  kind: "rapidTrigger",
+                  mode: rt,
+                  press: pressNow,
+                  release,
+                  keys,
+                },
                 "Rapid trigger",
               )
             }
           />
         </ConsoleModule>
       )}
-      {s && t && (
+      {s && t && sum && (
         <ConsoleModule
-          index="04"
+          index="06"
           title="Dead zones"
           part={KEYS}
-          value={`${mmOf(t.deadTop, t.unit)} / ${mmOf(t.deadBottom, t.unit)}`}
+          value={
+            sum.deadOn === false
+              ? "Off"
+              : `${mmOf(sum.deadTop, t.unit)} / ${mmOf(sum.deadBottom, t.unit)}`
+          }
         >
-          <Distance
-            label="Top dead zone"
-            value={top}
-            {...AULA_HERO84_TRAVEL.deadZone}
-            unit={t.unit}
-            busy={k.busy}
-            onChange={setTop}
+          <Segmented
+            label="Dead zones"
+            columns={2}
+            value={deadOn ? 1 : 0}
+            disabled={k.busy}
+            onChange={(v) => {
+              setDeadOn(v === 1);
+              if (v === 1 && top < AULA_HERO84_DEAD_TOP_MIN)
+                setTop(AULA_HERO84_DEAD_TOP_MIN);
+            }}
+            options={[0, 1].map((v) => ({
+              value: v,
+              label: v ? "On" : "Off",
+              name: `Dead zones ${v ? "on" : "off"}`,
+              live: sum.deadOn === (v === 1),
+            }))}
           />
-          <Distance
-            label="Bottom dead zone"
-            value={bottom}
-            {...AULA_HERO84_TRAVEL.deadZone}
-            unit={t.unit}
-            busy={k.busy}
-            onChange={setBottom}
-          />
+          {deadOn && (
+            <Distance
+              label="Top dead zone"
+              value={top}
+              min={AULA_HERO84_DEAD_TOP_MIN}
+              max={AULA_HERO84_TRAVEL.deadZone.max}
+              unit={t.unit}
+              busy={k.busy}
+              onChange={setTop}
+            />
+          )}
+          {deadOn && (
+            <Distance
+              label="Bottom dead zone"
+              value={bottom}
+              {...AULA_HERO84_TRAVEL.deadZone}
+              unit={t.unit}
+              busy={k.busy}
+              onChange={setBottom}
+            />
+          )}
+          <p className="console-note">
+            The top dead zone guards against false presses, the bottom one
+            against keys dropping out. Off, the keyboard uses the switch&apos;s
+            own margins.
+          </p>
           <ApplyRow
-            from={`${mmOf(t.deadTop, t.unit)} / ${mmOf(t.deadBottom, t.unit)}`}
-            to={`${mmOf(top, t.unit)} / ${mmOf(bottom, t.unit)}`}
+            from={`${onOff(sum.deadOn)}, ${mmOf(sum.deadTop, t.unit)} / ${mmOf(sum.deadBottom, t.unit)}`}
+            to={`${deadOn ? "On" : "Off"}, ${mmOf(top, t.unit)} / ${mmOf(bottom, t.unit)}`}
             label="Apply dead zones"
-            changed={t.deadTop !== top || t.deadBottom !== bottom}
+            changed={
+              sum.deadOn !== deadOn ||
+              (deadOn && (sum.deadTop !== top || sum.deadBottom !== bottom))
+            }
             busy={k.busy}
             onApply={() =>
-              k.apply({ kind: "deadZone", top, bottom }, "Dead zones")
+              k.apply(
+                {
+                  kind: "deadZone",
+                  enabled: deadOn,
+                  top,
+                  bottom,
+                  keys,
+                },
+                "Dead zones",
+              )
             }
           />
         </ConsoleModule>
       )}
       {s &&
-        HERO84_SWITCHES.map((w, i) => (
+        HERO84_TOGGLES.map((w, i) => (
           <Choice
             key={w.kind}
-            index={i + 5}
+            index={i + 7}
             title={w.title}
             part={PCB}
             current={Number(s[w.kind])}
@@ -943,7 +1206,7 @@ export function AulaHero84Console({ device }: { device: Device }) {
         ))}
       {s && (
         <Lighting
-          index="09"
+          index="11"
           title="Key lighting"
           zone="keys"
           current={s.keys}
@@ -953,7 +1216,7 @@ export function AulaHero84Console({ device }: { device: Device }) {
       )}
       {s && (
         <Lighting
-          index="10"
+          index="12"
           title="Side light bar"
           zone="side"
           current={s.side}
@@ -965,9 +1228,10 @@ export function AulaHero84Console({ device }: { device: Device }) {
       )}
       {s && (
         <p className="console-note">
-          Polling rate is not offered: AULA&apos;s two drivers number its levels
-          in opposite orders, and nothing shows which one this keyboard uses.
-          Per-key values, macros and remapping stay in the AULA driver.
+          Not here yet: response rate (AULA&apos;s two drivers number its levels
+          in opposite orders), calibration mode and the live travel view (they
+          touch the stored sensor range), key remapping, macros, advanced keys
+          and rhythm lighting. Use the AULA driver for those.
         </p>
       )}
     </Shell>

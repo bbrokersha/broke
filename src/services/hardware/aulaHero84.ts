@@ -33,7 +33,19 @@ import type { BrowserHidDevice } from "../browser";
  *   5 bytes (13 / 93), rapid trigger 6 keys of 8 bytes (19 / 99), dead zones
  *   6 keys of 8 bytes (16 / 96). Key ids are big-endian; "global" is 1.
  * - With rapid trigger off the driver writes both sensitivities as 0.
- * - Zone 24 is "combo key optimisation" in AULA's driver.
+ * - Switch type per key: 15 / 95, 18 keys of 3 bytes [id u16, switch].
+ *   Names and ids are AULA's catalog as matched to USB captures of the
+ *   official driver on a HERO 68 HE (OpenAula SWITCH_SELECTOR_CAPTURE_NOTES).
+ *   The official driver writes switch, actuation, rapid trigger, dead zone
+ *   in that order, so BROKE rewrites the key's other settings after a
+ *   switch change.
+ * - Dead zones: with "enabled" 0 the firmware uses the switch's own margins;
+ *   enabled, it keeps the top at 0.05 mm or more (HERO 68 firmware, OpenAula
+ *   DEADZONE_RE_NOTES), so BROKE does not offer less.
+ * - Zone 24 is ComboKeyOptimization in the code of AULA's driver and
+ *   "debounce" on its Device page.
+ * Not taken: calibration (94) and live travel (98). Sources disagree on
+ * whether 98 only reads, and 94 rewrites the stored sensor range.
  * Polling is left out: AULA's older driver numbers the levels from 125 Hz,
  * the current one from 8000 Hz, and nothing settles which this board uses.
  */
@@ -69,6 +81,23 @@ export const AULA_HERO84_TRAVEL = {
   deadZone: { min: 0, max: 500 },
 };
 export const AULA_HERO84_PROFILES = 3;
+/** Magnetic switch presets by firmware id, from AULA's catalog. */
+export const AULA_HERO84_SWITCHES = [
+  { id: 8, name: "Black King" },
+  { id: 4, name: "Wing Chun" },
+  { id: 13, name: "Meteor Magnetic" },
+  { id: 1, name: "Jade Pro" },
+  { id: 3, name: "Uranus Gaming" },
+  { id: 5, name: "Magneto King" },
+  { id: 14, name: "Jade King" },
+  { id: 15, name: "Dragon King" },
+  { id: 16, name: "Jade" },
+  { id: 22, name: "Pink King Scroll" },
+  { id: 24, name: "Jade Emperor Scroll" },
+  { id: 27, name: "Ice King Axle" },
+];
+/** Lowest top dead zone the firmware keeps while dead zones are on, µm. */
+export const AULA_HERO84_DEAD_TOP_MIN = 50;
 export const AULA_HERO84_RT_MODES = ["Off", "On", "Continuous"];
 /** Key lighting effects by id, from AULA's catalog. */
 export const AULA_HERO84_EFFECTS = [
@@ -124,18 +153,45 @@ export type AulaHero84Light = {
   brightness: number;
   speed: number;
 };
+/** One key's travel settings, in µm. */
+export type AulaHero84Key = {
+  actuation: number;
+  rtMode: number;
+  press: number;
+  release: number;
+  deadOn: boolean;
+  deadTop: number;
+  deadBottom: number;
+  switchId: number;
+};
 export type AulaHero84Travel = {
   /** µm per unit for actuation / dead zones and for rapid trigger. */
   unit: number;
   rtUnit: number;
-  /** µm; null when the keys differ. */
-  actuation: number | null;
-  rtMode: number | null;
-  press: number | null;
-  release: number | null;
-  deadTop: number | null;
-  deadBottom: number | null;
+  keys: Record<number, AulaHero84Key>;
 };
+/** Shared value of the given keys; null where they differ. */
+export type AulaHero84Summary = {
+  [K in keyof AulaHero84Key]: AulaHero84Key[K] | null;
+};
+export function summarizeHero84(
+  t: AulaHero84Travel,
+  positions: number[] = AULA_HERO84_KEYS,
+): AulaHero84Summary {
+  const list = positions.map((p) => t.keys[p]);
+  const pick = <K extends keyof AulaHero84Key>(k: K) =>
+    list.every((x) => x[k] === list[0][k]) ? list[0][k] : null;
+  return {
+    actuation: pick("actuation"),
+    rtMode: pick("rtMode"),
+    press: pick("press"),
+    release: pick("release"),
+    deadOn: pick("deadOn"),
+    deadTop: pick("deadTop"),
+    deadBottom: pick("deadBottom"),
+    switchId: pick("switchId"),
+  };
+}
 export type AulaHero84State = {
   /** 0–2. */
   profile: number;
@@ -147,9 +203,22 @@ export type AulaHero84State = {
 export type AulaHero84Change =
   | { kind: AulaHero84Toggle; value: boolean }
   | { kind: "profile"; value: number }
-  | { kind: "actuation"; value: number }
-  | { kind: "rapidTrigger"; mode: number; press: number; release: number }
-  | { kind: "deadZone"; top: number; bottom: number }
+  | { kind: "actuation"; value: number; keys?: number[] }
+  | {
+      kind: "rapidTrigger";
+      mode: number;
+      press: number;
+      release: number;
+      keys?: number[];
+    }
+  | {
+      kind: "deadZone";
+      enabled: boolean;
+      top: number;
+      bottom: number;
+      keys?: number[];
+    }
+  | { kind: "switch"; value: number; keys?: number[] }
   | { kind: "keys" | "side"; value: AulaHero84Light };
 
 const sum = (b: Uint8Array) =>
@@ -245,8 +314,6 @@ async function withHero84<T>(
 
 const u16 = (b: Uint8Array, at: number) => (b[at] << 8) | b[at + 1];
 const be = (v: number) => [v >> 8, v & 0xff];
-const same = <V>(values: V[]) =>
-  values.every((v) => v === values[0]) ? values[0] : null;
 const chunks = <V>(list: V[], size: number) =>
   Array.from({ length: Math.ceil(list.length / size) }, (_, i) =>
     list.slice(i * size, i * size + size),
@@ -275,16 +342,17 @@ async function records(
 }
 async function writeRecords(
   request: Request,
-  cmd: number,
-  per: number,
+  block: { write: number; per: number },
+  targets: number[],
   record: (key: number) => number[],
 ) {
-  for (const keys of chunks(AULA_HERO84_KEYS, per))
-    await request(cmd, 0, keys.flatMap(record));
+  for (const keys of chunks(targets, block.per))
+    await request(block.write, 0, keys.flatMap(record));
 }
 const ACT = { write: 0x13, read: 0x93, per: 11, size: 5 };
 const RT = { write: 0x19, read: 0x99, per: 6, size: 8 };
 const DEAD = { write: 0x16, read: 0x96, per: 6, size: 8 };
+const SW = { write: 0x15, read: 0x95, per: 18, size: 3 };
 
 function light(b: Uint8Array): AulaHero84Light {
   return {
@@ -300,24 +368,27 @@ async function readTravel(request: Request): Promise<AulaHero84Travel | null> {
   const unit = (await request(0x82, 8))[0];
   const rtUnit = (await request(0x82, 6))[0];
   if (!UNITS.includes(unit) || !UNITS.includes(rtUnit)) return null;
-  const act = [
-    ...(await records(request, ACT.read, ACT.per, ACT.size)).values(),
-  ];
-  const rt = [...(await records(request, RT.read, RT.per, RT.size)).values()];
-  const dead = [
-    ...(await records(request, DEAD.read, DEAD.per, DEAD.size)).values(),
-  ];
-  const um = (v: number | null, u: number) => (v === null ? null : v * u);
-  return {
-    unit,
-    rtUnit,
-    actuation: um(same(act.map((r) => u16(r, 2))), unit),
-    rtMode: same(rt.map((r) => r[2])),
-    release: um(same(rt.map((r) => u16(r, 3))), rtUnit),
-    press: um(same(rt.map((r) => u16(r, 5))), rtUnit),
-    deadTop: um(same(dead.map((r) => u16(r, 2))), unit),
-    deadBottom: um(same(dead.map((r) => u16(r, 4))), unit),
-  };
+  const act = await records(request, ACT.read, ACT.per, ACT.size);
+  const rt = await records(request, RT.read, RT.per, RT.size);
+  const dead = await records(request, DEAD.read, DEAD.per, DEAD.size);
+  const sw = await records(request, SW.read, SW.per, SW.size);
+  const keys: Record<number, AulaHero84Key> = {};
+  for (const p of AULA_HERO84_KEYS) {
+    const a = act.get(p)!;
+    const r = rt.get(p)!;
+    const d = dead.get(p)!;
+    keys[p] = {
+      actuation: u16(a, 2) * unit,
+      rtMode: r[2],
+      release: u16(r, 3) * rtUnit,
+      press: u16(r, 5) * rtUnit,
+      deadTop: u16(d, 2) * unit,
+      deadBottom: u16(d, 4) * unit,
+      deadOn: d[7] !== 0,
+      switchId: sw.get(p)![2],
+    };
+  }
+  return { unit, rtUnit, keys };
 }
 
 async function readState(request: Request): Promise<AulaHero84State> {
@@ -359,6 +430,45 @@ function checkLight(kind: "keys" | "side", l: AulaHero84Light) {
     throw new Error("A colour channel is 0 to 255.");
 }
 
+type TravelChange = Extract<
+  AulaHero84Change,
+  { kind: "actuation" | "rapidTrigger" | "deadZone" | "switch" }
+>;
+function checkTravel(c: TravelChange, t: AulaHero84Travel) {
+  const { unit, rtUnit } = t;
+  if (c.kind === "switch") {
+    if (!AULA_HERO84_SWITCHES.some((s) => s.id === c.value))
+      throw new Error("This switch is not offered.");
+  } else if (c.kind === "actuation") {
+    const { min, max } = AULA_HERO84_TRAVEL.actuation;
+    if (!within(c.value, min, max, unit))
+      throw new Error(
+        `Actuation is 0.10 to 3.40 mm in ${unit / 1000} mm steps.`,
+      );
+  } else if (c.kind === "rapidTrigger") {
+    if (!within(c.mode, 0, AULA_HERO84_RT_MODES.length - 1))
+      throw new Error("This rapid trigger mode is not offered.");
+    const max = AULA_HERO84_TRAVEL.rapidTrigger.max;
+    if (
+      c.mode !== 0 &&
+      (!within(c.press, rtUnit, max, rtUnit) ||
+        !within(c.release, rtUnit, max, rtUnit))
+    )
+      throw new Error(
+        `Sensitivity is ${rtUnit / 1000} to 3.40 mm in ${rtUnit / 1000} mm steps.`,
+      );
+  } else {
+    const { max } = AULA_HERO84_TRAVEL.deadZone;
+    const top = c.enabled ? AULA_HERO84_DEAD_TOP_MIN : 0;
+    if (!within(c.top, top, max, unit) || !within(c.bottom, 0, max, unit))
+      throw new Error(
+        c.enabled
+          ? "Dead zones are 0.05 to 0.50 mm at the top, 0 to 0.50 mm at the bottom."
+          : "Dead zones are 0 to 0.50 mm.",
+      );
+  }
+}
+
 /** One change, then the block is read again and must hold it. */
 export const applyAulaHero84 = (
   device: AulaHero84Hid,
@@ -391,77 +501,102 @@ export const applyAulaHero84 = (
         await request(0x04, ZONE[kind], [value ? 1 : 0]);
         if (((await request(0x84, ZONE[kind], [0]))[0] !== 0) !== value)
           throw new Error(NOT_HELD);
-      } else if (change.kind === "actuation") {
-        const { unit } = needTravel();
-        const { min, max } = AULA_HERO84_TRAVEL.actuation;
-        if (!within(change.value, min, max, unit))
-          throw new Error(
-            `Actuation is 0.10 to 3.40 mm in ${unit / 1000} mm steps.`,
-          );
-        const raw = change.value / unit;
-        await writeRecords(request, ACT.write, ACT.per, (k) => [
-          ...be(k),
-          ...be(raw),
-          1,
-        ]);
-        const after = await records(request, ACT.read, ACT.per, ACT.size);
-        if ([...after.values()].some((r) => u16(r, 2) !== raw))
-          throw new Error(NOT_HELD);
-      } else if (change.kind === "rapidTrigger") {
-        const { rtUnit } = needTravel();
-        if (!within(change.mode, 0, AULA_HERO84_RT_MODES.length - 1))
-          throw new Error("This rapid trigger mode is not offered.");
-        const on = change.mode !== 0;
-        const max = AULA_HERO84_TRAVEL.rapidTrigger.max;
+      } else if (
+        change.kind === "actuation" ||
+        change.kind === "rapidTrigger" ||
+        change.kind === "deadZone" ||
+        change.kind === "switch"
+      ) {
+        const t = needTravel();
+        const targets = change.keys ?? AULA_HERO84_KEYS;
         if (
-          on &&
-          (!within(change.press, rtUnit, max, rtUnit) ||
-            !within(change.release, rtUnit, max, rtUnit))
+          targets.length === 0 ||
+          targets.some((k) => !AULA_HERO84_KEYS.includes(k)) ||
+          new Set(targets).size !== targets.length
         )
-          throw new Error(
-            `Sensitivity is ${rtUnit / 1000} to 3.40 mm in ${rtUnit / 1000} mm steps.`,
-          );
-        const release = on ? change.release / rtUnit : 0;
-        const press = on ? change.press / rtUnit : 0;
-        await writeRecords(request, RT.write, RT.per, (k) => [
+          throw new Error("Pick one or more keys of this keyboard.");
+        const want = (k: number): AulaHero84Key => {
+          const old = t.keys[k];
+          if (change.kind === "actuation")
+            return { ...old, actuation: change.value };
+          if (change.kind === "switch")
+            return { ...old, switchId: change.value };
+          if (change.kind === "deadZone")
+            return {
+              ...old,
+              deadOn: change.enabled,
+              deadTop: change.top,
+              deadBottom: change.bottom,
+            };
+          const on = change.mode !== 0;
+          return {
+            ...old,
+            rtMode: change.mode,
+            press: on ? change.press : 0,
+            release: on ? change.release : 0,
+          };
+        };
+        checkTravel(change, t);
+        const act = (k: number) => [
           ...be(k),
-          change.mode,
-          ...be(release),
-          ...be(press),
+          ...be(want(k).actuation / t.unit),
           1,
-        ]);
-        const after = await records(request, RT.read, RT.per, RT.size);
+        ];
+        const rt = (k: number) => {
+          const w = want(k);
+          return [
+            ...be(k),
+            w.rtMode,
+            ...be(w.release / t.rtUnit),
+            ...be(w.press / t.rtUnit),
+            1,
+          ];
+        };
+        const dead = (k: number) => {
+          const w = want(k);
+          return [
+            ...be(k),
+            ...be(w.deadTop / t.unit),
+            ...be(w.deadBottom / t.unit),
+            1,
+            w.deadOn ? 1 : 0,
+          ];
+        };
+        if (change.kind === "switch") {
+          // The official order: switch, then the key's other settings.
+          await writeRecords(request, SW, targets, (k) => [
+            ...be(k),
+            change.value,
+          ]);
+          await writeRecords(request, ACT, targets, act);
+          await writeRecords(request, RT, targets, rt);
+          await writeRecords(request, DEAD, targets, dead);
+        } else if (change.kind === "actuation")
+          await writeRecords(request, ACT, targets, act);
+        else if (change.kind === "rapidTrigger")
+          await writeRecords(request, RT, targets, rt);
+        else await writeRecords(request, DEAD, targets, dead);
+        const after = await readTravel(request);
         if (
-          [...after.values()].some(
-            (r) =>
-              r[2] !== change.mode ||
-              u16(r, 3) !== release ||
-              u16(r, 5) !== press,
-          )
-        )
-          throw new Error(NOT_HELD);
-      } else if (change.kind === "deadZone") {
-        const { unit } = needTravel();
-        const { min, max } = AULA_HERO84_TRAVEL.deadZone;
-        if (
-          !within(change.top, min, max, unit) ||
-          !within(change.bottom, min, max, unit)
-        )
-          throw new Error("Dead zones are 0 to 0.50 mm.");
-        const top = change.top / unit;
-        const bottom = change.bottom / unit;
-        await writeRecords(request, DEAD.write, DEAD.per, (k) => [
-          ...be(k),
-          ...be(top),
-          ...be(bottom),
-          1,
-          1,
-        ]);
-        const after = await records(request, DEAD.read, DEAD.per, DEAD.size);
-        if (
-          [...after.values()].some(
-            (r) => u16(r, 2) !== top || u16(r, 4) !== bottom,
-          )
+          !after ||
+          targets.some((k) => {
+            const got = after.keys[k];
+            const w = want(k);
+            if (change.kind === "switch") return got.switchId !== w.switchId;
+            if (change.kind === "actuation")
+              return got.actuation !== w.actuation;
+            if (change.kind === "rapidTrigger")
+              return (
+                got.rtMode !== w.rtMode ||
+                got.press !== w.press ||
+                got.release !== w.release
+              );
+            return (
+              got.deadOn !== w.deadOn ||
+              got.deadTop !== w.deadTop ||
+              got.deadBottom !== w.deadBottom
+            );
+          })
         )
           throw new Error(NOT_HELD);
       } else {

@@ -20,7 +20,9 @@ import {
   aulaHero84Interface,
   isAulaHero84,
   readAulaHero84,
+  summarizeHero84,
   type AulaHero84Hid,
+  type AulaHero84State,
 } from "@/services/hardware/aulaHero84";
 import { viaInterface } from "@/services/hardware/via";
 import { sinoProductFor } from "@/services/hardware/sinowealth";
@@ -371,7 +373,10 @@ const BLOCKS: Record<number, { size: number; read: boolean }> = {
   0x99: { size: 8, read: true },
   0x16: { size: 8, read: false },
   0x96: { size: 8, read: true },
+  0x15: { size: 3, read: false },
+  0x95: { size: 3, read: true },
 };
+const all = (s: AulaHero84State) => summarizeHero84(s.travel!);
 class Hero84 extends EventTarget implements AulaHero84Hid {
   vendorId = 0x372e;
   productName = "HERO 84 HE";
@@ -396,6 +401,7 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
     0x13: new Map(HERO84_KEYS.map((k) => [k, [0, 150, 1]])),
     0x19: new Map(HERO84_KEYS.map((k) => [k, [0, 0, 0, 0, 0, 1]])),
     0x16: new Map(HERO84_KEYS.map((k) => [k, [0, 0, 0, 0, 1, 0]])),
+    0x15: new Map(HERO84_KEYS.map((k) => [k, [8]])),
   };
   writes: number[][] = [];
   /** Zones and commands whose writes are not kept. */
@@ -476,22 +482,25 @@ describe("AULA HERO84 HE", () => {
 
   it("reads every setting of all 84 keys without writing", async () => {
     const k = new Hero84();
-    expect(await readAulaHero84(k, 50)).toEqual({
+    const s = await readAulaHero84(k, 50);
+    expect(s.travel).toMatchObject({ unit: 10, rtUnit: 10 });
+    expect(Object.keys(s.travel!.keys)).toHaveLength(84);
+    expect(all(s)).toEqual({
+      actuation: 1500,
+      rtMode: 0,
+      press: 0,
+      release: 0,
+      deadOn: false,
+      deadTop: 0,
+      deadBottom: 0,
+      switchId: 8,
+    });
+    expect(s).toMatchObject({
       profile: 0,
       mac: false,
       winLock: false,
       combo: true,
       autoCalibration: true,
-      travel: {
-        unit: 10,
-        rtUnit: 10,
-        actuation: 1500,
-        rtMode: 0,
-        press: 0,
-        release: 0,
-        deadTop: 0,
-        deadBottom: 0,
-      },
       keys: {
         effect: 3,
         multicolor: true,
@@ -516,9 +525,9 @@ describe("AULA HERO84 HE", () => {
     k.keys[0x13].set(103, [0, 200, 1]);
     k.keys[0x19].set(1, [2, 0, 20, 0, 30, 1]);
     const s = await readAulaHero84(k, 50);
-    expect(s.travel?.actuation).toBeNull();
-    expect(s.travel?.rtMode).toBeNull();
-    expect(s.travel?.press).toBeNull();
+    expect(all(s).actuation).toBeNull();
+    expect(all(s).rtMode).toBeNull();
+    expect(all(s).press).toBeNull();
   });
 
   it("hides travel and refuses travel writes on an unknown unit", async () => {
@@ -534,7 +543,7 @@ describe("AULA HERO84 HE", () => {
   it("sets actuation on all keys, 11 per report, and reads it back", async () => {
     const k = new Hero84();
     const s = await applyAulaHero84(k, { kind: "actuation", value: 1200 }, 50);
-    expect(s.travel?.actuation).toBe(1200);
+    expect(all(s).actuation).toBe(1200);
     const sent = k.writes.filter((w) => w[0] === 0x13);
     expect(sent).toHaveLength(8);
     expect(sent[0].slice(0, 11)).toEqual([
@@ -547,7 +556,7 @@ describe("AULA HERO84 HE", () => {
     const k = new Hero84();
     k.unit = 5;
     const s = await applyAulaHero84(k, { kind: "actuation", value: 1205 }, 50);
-    expect(s.travel?.actuation).toBe(1205);
+    expect(all(s).actuation).toBe(1205);
     expect(k.keys[0x13].get(1)).toEqual([0, 241, 1]);
     await expect(
       applyAulaHero84(k, { kind: "actuation", value: 1203 }, 50),
@@ -564,7 +573,7 @@ describe("AULA HERO84 HE", () => {
       { kind: "rapidTrigger", mode: 2, press: 150, release: 200 },
       50,
     );
-    expect(s.travel).toMatchObject({ rtMode: 2, press: 150, release: 200 });
+    expect(all(s)).toMatchObject({ rtMode: 2, press: 150, release: 200 });
     expect(k.keys[0x19].get(103)).toEqual([2, 0, 20, 0, 15, 1]);
     expect(k.writes.filter((w) => w[0] === 0x19)).toHaveLength(14);
     const t = await applyAulaHero84(
@@ -572,7 +581,7 @@ describe("AULA HERO84 HE", () => {
       { kind: "rapidTrigger", mode: 0, press: 150, release: 200 },
       50,
     );
-    expect(t.travel).toMatchObject({ rtMode: 0, press: 0, release: 0 });
+    expect(all(t)).toMatchObject({ rtMode: 0, press: 0, release: 0 });
     await expect(
       applyAulaHero84(
         k,
@@ -586,14 +595,80 @@ describe("AULA HERO84 HE", () => {
     const k = new Hero84();
     const s = await applyAulaHero84(
       k,
-      { kind: "deadZone", top: 100, bottom: 200 },
+      { kind: "deadZone", enabled: true, top: 100, bottom: 200 },
       50,
     );
-    expect(s.travel).toMatchObject({ deadTop: 100, deadBottom: 200 });
+    expect(all(s)).toMatchObject({
+      deadOn: true,
+      deadTop: 100,
+      deadBottom: 200,
+    });
     expect(k.keys[0x16].get(50)).toEqual([0, 10, 0, 20, 1, 1]);
     await expect(
-      applyAulaHero84(k, { kind: "deadZone", top: 600, bottom: 0 }, 50),
-    ).rejects.toThrow(/0 to 0.50/);
+      applyAulaHero84(
+        k,
+        { kind: "deadZone", enabled: true, top: 600, bottom: 0 },
+        50,
+      ),
+    ).rejects.toThrow(/0.50/);
+    // The firmware keeps the top at 0.05 mm or more while dead zones are on.
+    await expect(
+      applyAulaHero84(
+        k,
+        { kind: "deadZone", enabled: true, top: 0, bottom: 0 },
+        50,
+      ),
+    ).rejects.toThrow(/0.05/);
+    const off = await applyAulaHero84(
+      k,
+      { kind: "deadZone", enabled: false, top: 0, bottom: 0 },
+      50,
+    );
+    expect(all(off).deadOn).toBe(false);
+    expect(k.keys[0x16].get(50)).toEqual([0, 0, 0, 0, 1, 0]);
+  });
+
+  it("sets only the keys picked and leaves the rest", async () => {
+    const k = new Hero84();
+    const s = await applyAulaHero84(
+      k,
+      { kind: "actuation", value: 400, keys: [30, 43, 44, 45] },
+      50,
+    );
+    expect(k.writes).toEqual([
+      [
+        0x13, 0, 30, 0, 40, 1, 0, 43, 0, 40, 1, 0, 44, 0, 40, 1, 0, 45, 0, 40,
+        1,
+      ],
+    ]);
+    expect(summarizeHero84(s.travel!, [30, 43, 44, 45]).actuation).toBe(400);
+    expect(all(s).actuation).toBeNull();
+    expect(s.travel!.keys[1].actuation).toBe(1500);
+    await expect(
+      applyAulaHero84(k, { kind: "actuation", value: 400, keys: [78] }, 50),
+    ).rejects.toThrow(/Pick/);
+    await expect(
+      applyAulaHero84(k, { kind: "actuation", value: 400, keys: [] }, 50),
+    ).rejects.toThrow(/Pick/);
+  });
+
+  it("changes the switch first, then rewrites the key's settings", async () => {
+    const k = new Hero84();
+    k.keys[0x19].set(56, [1, 0, 20, 0, 20, 1]);
+    const s = await applyAulaHero84(
+      k,
+      { kind: "switch", value: 15, keys: [56, 57] },
+      50,
+    );
+    expect(k.writes.map((w) => w[0])).toEqual([0x15, 0x13, 0x19, 0x16]);
+    expect(k.writes[0]).toEqual([0x15, 0, 56, 15, 0, 57, 15]);
+    // The other settings go back as they were.
+    expect(k.keys[0x19].get(56)).toEqual([1, 0, 20, 0, 20, 1]);
+    expect(summarizeHero84(s.travel!, [56, 57]).switchId).toBe(15);
+    expect(s.travel!.keys[58].switchId).toBe(8);
+    await expect(
+      applyAulaHero84(k, { kind: "switch", value: 99 }, 50),
+    ).rejects.toThrow(/not offered/);
   });
 
   it("switches profile and reads it back", async () => {

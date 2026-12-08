@@ -173,7 +173,7 @@ test("an AULA MINI 60 HE PRO sets actuation and rapid trigger on every key and r
   ).toContainText("4000 Hz");
   expect(await page.evaluate(() => (window as any).kbd.writes)).toEqual([]);
 
-  await act.getByRole("slider", { name: "Actuation, all keys" }).fill("80");
+  await act.getByRole("slider", { name: "Actuation" }).fill("80");
   await act.getByRole("button", { name: "Apply actuation" }).click();
   await expect(panel.getByRole("status")).toContainText(
     "Actuation point applied and read back",
@@ -216,11 +216,17 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
       102,
       103,
     ];
-    const size: Record<number, number> = { 0x13: 5, 0x19: 8, 0x16: 8 };
+    const size: Record<number, number> = {
+      0x13: 5,
+      0x19: 8,
+      0x16: 8,
+      0x15: 3,
+    };
     const keys: Record<number, Map<number, number[]>> = {
       0x13: new Map(ids.map((k) => [k, [0, 150, 1]])),
       0x19: new Map(ids.map((k) => [k, [0, 0, 0, 0, 0, 1]])),
       0x16: new Map(ids.map((k) => [k, [0, 0, 0, 0, 1, 0]])),
+      0x15: new Map(ids.map((k) => [k, [8]])),
     };
     const zones: Record<number, number[]> = {
       17: [0],
@@ -304,9 +310,7 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
   await expect(
     panel.getByRole("region", { name: "Automatic calibration" }),
   ).toContainText("On");
-  await expect(
-    panel.getByRole("region", { name: "Key combination optimisation" }),
-  ).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Debounce" })).toBeVisible();
   await expect(panel.getByRole("region", { name: "Polling rate" })).toHaveCount(
     0,
   );
@@ -315,7 +319,7 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
   );
   expect(await page.evaluate(() => (window as any).kbd.writes)).toEqual([]);
 
-  await act.getByRole("slider", { name: "Actuation, all keys" }).fill("800");
+  await act.getByRole("slider", { name: "Actuation" }).fill("800");
   await act.getByRole("button", { name: "Apply actuation" }).click();
   await expect(panel.getByRole("status")).toContainText(
     "Actuation point applied and read back",
@@ -325,6 +329,7 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
 
   const rt = panel.getByRole("region", { name: "Rapid trigger" });
   await rt.getByRole("radio", { name: "Continuous" }).click();
+  await rt.getByRole("radio", { name: "Separate" }).click();
   await rt.getByRole("slider", { name: "Press sensitivity" }).fill("150");
   await rt.getByRole("slider", { name: "Release sensitivity" }).fill("200");
   await rt.getByRole("button", { name: "Apply rapid trigger" }).click();
@@ -345,6 +350,32 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
   expect(st.act).toEqual([0, 80, 1]);
   // Continuous mode, release 0.20 mm, press 0.15 mm.
   expect(st.rt).toEqual([2, 0, 20, 0, 15, 1]);
+
+  // Individual settings: W, A, S, D only.
+  await expect(panel.getByRole("region", { name: "Switch" })).toContainText(
+    "Black King",
+  );
+  const map = panel.getByRole("group", { name: "HERO84 keys" });
+  await panel.getByRole("radio", { name: "Individual settings" }).click();
+  for (const key of ["W", "A", "S", "D"])
+    await map.getByRole("button", { name: `Key ${key}`, exact: true }).click();
+  await act.getByRole("slider", { name: "Actuation" }).fill("400");
+  await act.getByRole("button", { name: "Apply actuation" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Actuation point applied and read back",
+    { timeout: 15000 },
+  );
+  const wasd = await page.evaluate(() => {
+    const s = (window as any).kbd;
+    return [30, 43, 44, 45, 1].map((p) => s.keys[0x13].get(p));
+  });
+  expect(wasd).toEqual([
+    [0, 40, 1],
+    [0, 40, 1],
+    [0, 40, 1],
+    [0, 40, 1],
+    [0, 80, 1],
+  ]);
 
   const lock = panel.getByRole("region", { name: "Windows key lock" });
   await lock.getByRole("radio", { name: "Locked" }).click();
