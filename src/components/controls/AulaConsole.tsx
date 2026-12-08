@@ -656,12 +656,15 @@ function Hero84Map({
   busy,
   onToggle,
   prefix = "",
+  tint,
 }: {
   picked: number[] | null;
   busy: boolean;
   onToggle: (pos: number) => void;
   /** Starts each key's name, to tell two maps apart. */
   prefix?: string;
+  /** Each key's colour, drawn as a bar under its name. */
+  tint?: Record<number, [number, number, number]>;
 }) {
   return (
     <div
@@ -688,6 +691,9 @@ function Hero84Map({
                 top: `${(y / 6) * 100}%`,
                 width: `${(w / 16) * 100}%`,
                 height: `${100 / 6}%`,
+                ...(tint?.[pos] && {
+                  boxShadow: `inset 0 -4px 0 ${hex(tint[pos])}`,
+                }),
               }}
               onClick={() => onToggle(pos)}
             >
@@ -878,6 +884,90 @@ const usedMacros = (map: AulaHero84Keymap) =>
   );
 
 /** BUTTON page of AULA's driver: one key's action on one layer. */
+/** Per-key Color lighting: AULA's custom light page. */
+function Hero84Colors({
+  colors,
+  busy,
+  onApply,
+}: {
+  colors: Record<number, [number, number, number]>;
+  busy: boolean;
+  onApply: (v: Record<number, [number, number, number]>) => void;
+}) {
+  const [picked, setPicked] = useState<number[]>([]);
+  const [color, setColor] = useState<[number, number, number]>([255, 0, 0]);
+  const toggle = (p: number) =>
+    setPicked((l) => (l.includes(p) ? l.filter((x) => x !== p) : [...l, p]));
+  const lit = Object.values(colors).filter((c) => c.some((v) => v)).length;
+  const same = picked.every((p) => hex(colors[p]) === hex(colors[picked[0]]));
+  const fromText =
+    picked.length === 0
+      ? "No keys picked"
+      : same
+        ? hex(colors[picked[0]])
+        : "Differs per key";
+  return (
+    <ConsoleModule
+      index="13"
+      title="Key colours"
+      part={KEYS}
+      value={`${lit} of ${AULA_HERO84_KEYS.length} keys lit`}
+    >
+      <Hero84Map
+        prefix="Colour "
+        picked={picked}
+        busy={busy}
+        onToggle={toggle}
+        tint={colors}
+      />
+      <div className="hero84-pick">
+        <button
+          type="button"
+          className="console-read"
+          disabled={busy}
+          onClick={() => setPicked(AULA_HERO84_KEYS)}
+        >
+          All keys
+        </button>
+        <button
+          type="button"
+          className="console-read"
+          disabled={busy || picked.length === 0}
+          onClick={() => setPicked([])}
+        >
+          Clear selection
+        </button>
+      </div>
+      <label className="via-range">
+        Colour
+        <input
+          type="color"
+          value={hex(color)}
+          disabled={busy}
+          aria-label="Key colour"
+          onChange={(e) => setColor(rgbOf(e.target.value))}
+        />
+      </label>
+      <ApplyRow
+        from={fromText}
+        to={`${hex(color)} on ${picked.length} key${picked.length === 1 ? "" : "s"}`}
+        label="Apply key colour"
+        changed={
+          picked.length > 0 && picked.some((p) => hex(colors[p]) !== hex(color))
+        }
+        busy={busy}
+        onApply={() =>
+          onApply(Object.fromEntries(picked.map((p) => [p, color])))
+        }
+      />
+      <p className="module-caption">
+        Pick keys on the map, then a colour; black turns a key off. The bar
+        under each key shows the colour the keyboard reports.
+      </p>
+    </ConsoleModule>
+  );
+}
+
 function Hero84Remap({
   map,
   busy,
@@ -906,7 +996,7 @@ function Hero84Remap({
   const onReset = () => onResetLayer(layer);
   return (
     <ConsoleModule
-      index="14"
+      index="15"
       title="Key remap"
       part={KEYS}
       value={`${AULA_HERO84_LAYERS[layer]} layer`}
@@ -1093,7 +1183,7 @@ function Hero84Macros({
   const changed = JSON.stringify(draft) !== JSON.stringify(saved);
   return (
     <ConsoleModule
-      index="15"
+      index="16"
       title="Macros"
       part={KEYS}
       value={`${saved.length} on the keyboard`}
@@ -1522,7 +1612,7 @@ function Hero84Advanced({
   const used = Object.keys(adv[layer]).length;
   return (
     <ConsoleModule
-      index="16"
+      index="17"
       title="Advanced keys"
       part={KEYS}
       value={`${used} on the ${AULA_HERO84_LAYERS[layer]} layer`}
@@ -2131,9 +2221,21 @@ export function AulaHero84Console({ device }: { device: Device }) {
           onApply={(value) => k.apply({ kind: "keys", value }, "Key lighting")}
         />
       )}
+      {s?.colors && (
+        <Hero84Colors
+          colors={s.colors}
+          busy={k.busy}
+          onApply={(value) => k.apply({ kind: "colors", value }, "Key colours")}
+        />
+      )}
+      {s && !s.colors && (
+        <p className="console-note">
+          Pick Per-key Color in Key lighting to colour single keys.
+        </p>
+      )}
       {s && (
         <Lighting
-          index="13"
+          index="14"
           title="Side light bar"
           zone="side"
           current={s.side}

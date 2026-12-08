@@ -389,6 +389,8 @@ const BLOCKS: Record<number, { size: number; read: boolean }> = {
   0x96: { size: 8, read: true },
   0x15: { size: 3, read: false },
   0x95: { size: 3, read: true },
+  0x06: { size: 5, read: false },
+  0x86: { size: 5, read: true },
 };
 const all = (s: AulaHero84State) => summarizeHero84(s.travel!);
 class Hero84 extends EventTarget implements AulaHero84Hid {
@@ -417,6 +419,7 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
     0x19: new Map(HERO84_KEYS.map((k) => [k, [0, 0, 0, 0, 0, 1]])),
     0x16: new Map(HERO84_KEYS.map((k) => [k, [0, 0, 0, 0, 1, 0]])),
     0x15: new Map(HERO84_KEYS.map((k) => [k, [8]])),
+    0x06: new Map(HERO84_KEYS.map((k) => [k, [0, 0, 0]])),
   };
   /** Action per key, layers 0–2 (03 / 83). */
   layers = [0, 1, 2].map(
@@ -449,7 +452,7 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
     expect(data.length).toBe(63);
     expect(data[62]).toBe(check(data));
     const [cmd, zone, , total, idx, length] = data;
-    if (cmd !== 0x05 && cmd !== 0x85) expect(total).toBe(1);
+    if (![0x05, 0x85, 0x06].includes(cmd)) expect(total).toBe(1);
     expect(idx).toBeLessThan(total);
     const body = Array.from(data.subarray(6, 6 + length));
     const r = new Uint8Array(63);
@@ -480,7 +483,9 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
     } else if (BLOCKS[cmd]) {
       const { size } = BLOCKS[cmd];
       expect(length % size).toBe(0);
-      this.writes.push([cmd, ...body]);
+      this.writes.push(
+        cmd === 0x06 ? [cmd, total, idx, ...body] : [cmd, ...body],
+      );
       for (let i = 0; i < length; i += size)
         if (!this.ignore.has(cmd))
           this.keys[cmd].set(
@@ -835,6 +840,57 @@ describe("AULA HERO84 HE", () => {
         50,
       ),
     ).rejects.toThrow(/Brightness/);
+  });
+
+  it("colours single keys only under Per-key Color and reads them back", async () => {
+    const k = new Hero84();
+    const s = await readAulaHero84(k, 50);
+    expect(s.colors).toBeNull();
+    expect(k.writes).toEqual([]);
+    await expect(
+      applyAulaHero84(k, { kind: "colors", value: { 1: [255, 0, 0] } }, 50),
+    ).rejects.toThrow(/Per-key Color first/);
+    k.zones[1] = [19, 0, 255, 0, 0, 20, 2];
+    const lit = await readAulaHero84(k, 50);
+    expect(lit.colors![1]).toEqual([0, 0, 0]);
+    expect(Object.keys(lit.colors!)).toHaveLength(84);
+    const one = await applyAulaHero84(
+      k,
+      { kind: "colors", value: { 1: [255, 16, 0], 30: [0, 0, 255] } },
+      50,
+    );
+    expect(k.writes).toEqual([
+      [0x06, 1, 0, 0, 1, 255, 16, 0, 0, 30, 0, 0, 255],
+    ]);
+    expect(one.colors![1]).toEqual([255, 16, 0]);
+    expect(one.colors![30]).toEqual([0, 0, 255]);
+    k.writes = [];
+    const every = Object.fromEntries(
+      HERO84_KEYS.map((p) => [p, [1, 2, 3] as [number, number, number]]),
+    );
+    await applyAulaHero84(k, { kind: "colors", value: every }, 50);
+    expect(k.writes.map((w) => [w[1], w[2], (w.length - 3) / 5])).toEqual([
+      [8, 0, 11],
+      [8, 1, 11],
+      [8, 2, 11],
+      [8, 3, 11],
+      [8, 4, 11],
+      [8, 5, 11],
+      [8, 6, 11],
+      [8, 7, 7],
+    ]);
+    k.writes = [];
+    await expect(
+      applyAulaHero84(k, { kind: "colors", value: { 1: [256, 0, 0] } }, 50),
+    ).rejects.toThrow(/0 to 255/);
+    await expect(
+      applyAulaHero84(k, { kind: "colors", value: { 999: [1, 0, 0] } }, 50),
+    ).rejects.toThrow(/keys of this keyboard/);
+    expect(k.writes).toEqual([]);
+    k.ignore.add(0x06);
+    await expect(
+      applyAulaHero84(k, { kind: "colors", value: { 1: [9, 9, 9] } }, 50),
+    ).rejects.toThrow(/did not confirm/);
   });
 
   it("refuses a board with another UUID", async () => {

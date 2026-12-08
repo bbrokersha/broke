@@ -2481,6 +2481,12 @@ body {
   outline: 1px solid #ddd;
   outline-offset: 2px;
 }
+/* HERO84 key colours: pick all keys or none. */
+.hero84-pick {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0;
+}
 /* HERO84 DKS slot and MPT step: an action, then its phases or depth. */
 .hero84-slot {
   display: grid;

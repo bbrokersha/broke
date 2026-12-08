@@ -221,12 +221,14 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
       0x19: 8,
       0x16: 8,
       0x15: 3,
+      0x06: 5,
     };
     const keys: Record<number, Map<number, number[]>> = {
       0x13: new Map(ids.map((k) => [k, [0, 150, 1]])),
       0x19: new Map(ids.map((k) => [k, [0, 0, 0, 0, 0, 1]])),
       0x16: new Map(ids.map((k) => [k, [0, 0, 0, 0, 1, 0]])),
       0x15: new Map(ids.map((k) => [k, [8]])),
+      0x06: new Map(ids.map((k) => [k, [0, 0, 0]])),
     };
     const zones: Record<number, number[]> = {
       17: [0],
@@ -574,5 +576,43 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
     { timeout: 15000 },
   );
   await expect(adv).toContainText("MPT A at 0.50 mm, Esc at 1.00 mm");
+
+  // Per-key colour: switch the key lighting, then paint Esc and W.
+  await expect(
+    panel.getByText("Pick Per-key Color in Key lighting"),
+  ).toBeVisible();
+  const lighting = panel.getByRole("region", { name: "Key lighting" });
+  await lighting
+    .getByRole("radio", { name: "Key lighting Per-key Color" })
+    .click();
+  await lighting.getByRole("button", { name: "Apply key lighting" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Key lighting applied and read back",
+    { timeout: 15000 },
+  );
+  const colours = panel.getByRole("region", { name: "Key colours" });
+  await expect(colours).toContainText("0 of 84 keys lit");
+  await colours
+    .getByRole("button", { name: "Colour Key Esc", exact: true })
+    .click();
+  await colours
+    .getByRole("button", { name: "Colour Key W", exact: true })
+    .click();
+  await colours.getByLabel("Key colour").fill("#00ff80");
+  await colours.getByRole("button", { name: "Apply key colour" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Key colours applied and read back",
+    { timeout: 15000 },
+  );
+  expect(
+    await page.evaluate(() =>
+      [1, 30].map((p) => (window as any).kbd.keys[0x06].get(p)),
+    ),
+  ).toEqual([
+    [0, 255, 128],
+    [0, 255, 128],
+  ]);
+  await expect(colours).toContainText("2 of 84 keys lit");
+  await colours.screenshot({ path: "outputs/broke-aula-hero84-colours.png" });
   await panel.screenshot({ path: "outputs/broke-aula-hero84-panel.png" });
 });

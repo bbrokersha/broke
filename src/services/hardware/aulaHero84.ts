@@ -218,6 +218,11 @@ export type AulaHero84State = {
   side: AulaHero84Light;
   /** Polling rate in Hz; null for a level AULA's driver does not name. */
   hertz: number | null;
+  /**
+   * Colour of every key, read only while the key lighting effect is
+   * Per-key Color, as AULA's HERO driver does; null otherwise.
+   */
+  colors: Record<number, [number, number, number]> | null;
 } & Record<AulaHero84Toggle, boolean>;
 export type AulaHero84Change =
   | { kind: AulaHero84Toggle; value: boolean }
@@ -239,7 +244,9 @@ export type AulaHero84Change =
       keys?: number[];
     }
   | { kind: "switch"; value: number; keys?: number[] }
-  | { kind: "keys" | "side"; value: AulaHero84Light };
+  | { kind: "keys" | "side"; value: AulaHero84Light }
+  /** Colours of the given keys; only while the effect is Per-key Color. */
+  | { kind: "colors"; value: Record<number, [number, number, number]> };
 
 const sum = (b: Uint8Array) =>
   (0xff - ((REPORT + b.reduce((a, v) => a + v, 0)) & 0xff)) & 0xff;
@@ -388,6 +395,22 @@ const ACT = { write: 0x13, read: 0x93, per: 11, size: 5 };
 const RT = { write: 0x19, read: 0x99, per: 6, size: 8 };
 const DEAD = { write: 0x16, read: 0x96, per: 6, size: 8 };
 const SW = { write: 0x15, read: 0x95, per: 18, size: 3 };
+/**
+ * Per-key colours (fetch_custom_light / sync_custom_light in AULA's HERO
+ * driver): read 86 with 11 key ids, answer 5 bytes a key [id, R, G, B];
+ * write 06 with [id, R, G, B], 11 keys a packet, total and index in bytes
+ * 3 and 4.
+ */
+const COLOR = { write: 0x06, read: 0x86, per: 11, size: 5 };
+/** The key lighting effect that shows per-key colours (light_mode 19). */
+export const AULA_HERO84_PER_KEY = 19;
+
+async function readColors(request: Request) {
+  const rec = await records(request, COLOR.read, COLOR.per, COLOR.size);
+  const out: Record<number, [number, number, number]> = {};
+  for (const [k, r] of rec) out[k] = [r[2], r[3], r[4]];
+  return out;
+}
 
 function light(b: Uint8Array): AulaHero84Light {
   return {
@@ -439,14 +462,12 @@ async function readState(request: Request): Promise<AulaHero84State> {
   const level = (await request(0x84, POLLING, [0]))[0];
   const hertz =
     AULA_HERO84_RATES.find((hz) => RATE_LEVEL[hz] === level) ?? null;
-  return {
-    profile,
-    hertz,
-    ...toggles,
-    travel: await readTravel(request),
-    keys: light(await request(0x84, 1)),
-    side: light(await request(0x84, 6)),
-  };
+  const travel = await readTravel(request);
+  const keys = light(await request(0x84, 1));
+  const side = light(await request(0x84, 6));
+  const colors =
+    keys.effect === AULA_HERO84_PER_KEY ? await readColors(request) : null;
+  return { profile, hertz, ...toggles, travel, keys, side, colors };
 }
 
 export const readAulaHero84 = (device: AulaHero84Hid, timeout = 1200) =>
@@ -526,7 +547,38 @@ export const applyAulaHero84 = (
           );
         return t;
       };
-      if (change.kind === "profile") {
+      if (change.kind === "colors") {
+        if (before.keys.effect !== AULA_HERO84_PER_KEY)
+          throw new Error(
+            "Set the key lighting to Per-key Color first. Nothing was changed.",
+          );
+        const targets = Object.keys(change.value).map(Number);
+        if (
+          targets.length === 0 ||
+          targets.some((k) => !AULA_HERO84_KEYS.includes(k))
+        )
+          throw new Error("Pick one or more keys of this keyboard.");
+        for (const k of targets)
+          if (
+            change.value[k].length !== 3 ||
+            change.value[k].some((v) => !within(v, 0, 255))
+          )
+            throw new Error("Colours are 0 to 255 per channel.");
+        const parts = chunks(targets, COLOR.per);
+        for (let i = 0; i < parts.length; i++)
+          await request(
+            COLOR.write,
+            0,
+            parts[i].flatMap((k) => [...be(k), ...change.value[k]]),
+            parts.length,
+            i,
+          );
+        const after = await readColors(request);
+        if (
+          targets.some((k) => change.value[k].some((v, i) => after[k][i] !== v))
+        )
+          throw new Error(NOT_HELD);
+      } else if (change.kind === "profile") {
         if (!within(change.value, 0, AULA_HERO84_PROFILES - 1))
           throw new Error("Profile is 1 to 3.");
         await request(0x10, 0, [change.value]);
