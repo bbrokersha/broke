@@ -35,9 +35,15 @@ import catalog from "./xviMice.json";
  * three profiles without a count read; the DPI write keeps the dormant slots
  * and trailing bytes of the 26-byte table. TYPE33, buttons, lightning,
  * angle and the receiver light are not sent.
+ *
+ * Vancer x Arbiter Akitsu Medium 3950 (373E:0066 cable, 0067 8K receiver)
+ * added 2026-12-08 from OpenMouse (7b3b657, docs/vancer-akitsu.md): there
+ * every read and write sent here was checked on the mouse, writes by read
+ * back. Five DPI stages; the active stage, separate X/Y, High-Speed Mode
+ * and 20K FPS are not sent.
  */
 export type XviModel = {
-  brand: "WLmouse" | "LAMZU" | "Hitscan" | "RAWM" | "LunaFury";
+  brand: "WLmouse" | "LAMZU" | "Hitscan" | "RAWM" | "LunaFury" | "Vancer";
   models: string[];
   link: "wired" | "receiver";
   rates: number[];
@@ -101,6 +107,16 @@ const FEATURES: Record<XviModel["brand"], Feature[]> = {
   ],
   // Owner-checked on LUNA33 (docs/lunafury-testing.md).
   LunaFury: ["battery", "active", "sleep", "profiles", "buttonRate"],
+  // Every one checked on an Akitsu Medium 3950 (docs/vancer-akitsu.md).
+  Vancer: [
+    "battery",
+    "lod",
+    "motionSync",
+    "angleSnap",
+    "ripple",
+    "debounce",
+    "sleep",
+  ],
 };
 type Ids = { vendorId: number | null; productId: number | null };
 const hex = (n: number) => n.toString(16).padStart(4, "0");
@@ -348,7 +364,9 @@ async function readState(send: Send, model: XviModel): Promise<XviState> {
   const raw = await value(1, 0x80);
   const code = raw === 16 ? 1 : raw;
   const rate = Object.entries(XVI_RATE_CODES).find(([, c]) => c === code);
-  const table = await send(1, 0x81, 10, [profile, 6]);
+  // Vancer and LunaFury ask with their own stage count, as their apps do.
+  const own = model.brand === "Vancer" || model.brand === "LunaFury";
+  const table = await send(1, 0x81, 10, [profile, own ? model.stages : 6]);
   const count = table[7];
   const active = has("active") ? await value(1, 0x82) : null;
   if (count < 1 || count > model.stages) throw bad();

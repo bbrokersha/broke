@@ -759,5 +759,23 @@
     "lod": [],
     "stages": 6,
     "profiles": 3
+  },
+  "373e:0066": {
+    "brand": "Vancer",
+    "models": ["Akitsu Medium 3950"],
+    "link": "wired",
+    "rates": [500, 1000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 5
+  },
+  "373e:0067": {
+    "brand": "Vancer",
+    "models": ["Akitsu Medium 3950"],
+    "link": "receiver",
+    "rates": [500, 1000, 2000, 4000, 8000],
+    "maxDpi": 30000,
+    "lod": [0.7, 1.0, 2.0],
+    "stages": 5
   }
 }

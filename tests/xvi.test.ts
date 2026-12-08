@@ -42,6 +42,8 @@ class XviMouse {
   buttonRate = 1;
   /** Stored bytes after the enabled stages (LunaFury keeps them). */
   dormant: number[] | null = null;
+  /** Stage count the last DPI table read asked for. */
+  tableArg = 0;
   writes: number[][] = [];
   private reply = new Uint8Array(64);
   private asked = 0;
@@ -73,6 +75,7 @@ class XviMouse {
     expect(target).toBe(this.target);
     const read = (opcode & 0x80) !== 0;
     this.asked = p[7];
+    if (category === 1 && opcode === 0x81) this.tableArg = p[7];
     if (!read) {
       this.writes.push([category, opcode, length, ...p.slice(6, 6 + length)]);
       if (!this.ignoreWrites) this.write(category, opcode, p);
@@ -151,7 +154,7 @@ const model = (vendorId: number, productId: number) =>
   xviModelFor({ vendorId, productId });
 
 it("knows WLmouse, LAMZU and Hitscan ids and leaves MAYA X to its driver", () => {
-  expect(Object.keys(catalog)).toHaveLength(83);
+  expect(Object.keys(catalog)).toHaveLength(85);
   expect(xviName(model(0x36a7, 0xa864)!)).toBe("WLmouse HUAN");
   expect(xviName(model(0x36a7, 0xa882)!)).toBe("WLmouse receiver");
   expect(model(0x37b0, 0x0011)?.brand).toBe("LAMZU");
@@ -383,4 +386,36 @@ it("drives a LunaFury LUNA33 with its own quirks", async () => {
   const after = await applyXvi(hid(r), { kind: "buttonRate", value: 8000 }, 0);
   expect(after.buttonRate).toBe(8000);
   expect(r.writes).toEqual([[0, 0x1f, 2, 2, 128]]);
+});
+
+it("drives a Vancer Akitsu with only its hardware-checked settings", async () => {
+  expect(xviName(model(0x373e, 0x0067)!)).toBe(
+    "Vancer Akitsu Medium 3950 receiver",
+  );
+  const m = new XviMouse(0x373e, 0x0066);
+  m.lod = [0x87, 0];
+  const s = await readXvi(hid(m), 0);
+  // Five stages asked for, as the Arbiter Web HUB does.
+  expect(m.tableArg).toBe(5);
+  expect(s).toMatchObject({
+    active: null,
+    profiles: null,
+    lod: { mm: 0.7 },
+    motionSync: true,
+    debounce: 4,
+    sleep: 300,
+  });
+  expect(s.buttons).toBeNull();
+  expect(m.writes).toEqual([]);
+  const after = await applyXvi(hid(m), { kind: "lod", value: 2 }, 0);
+  expect(after.lod?.mm).toBe(2);
+  expect(m.writes).toEqual([[1, 0x08, 2, 2, 2]]);
+  await applyXvi(hid(m), { kind: "lod", value: 0.7 }, 0);
+  expect(m.writes[1]).toEqual([1, 0x08, 2, 2, 0x87]);
+  await expect(
+    applyXvi(hid(m), { kind: "hertz", value: 250 }, 0),
+  ).rejects.toThrow("polling rate");
+  await expect(
+    applyXvi(hid(m), { kind: "active", value: 1 }, 0),
+  ).rejects.toThrow("does not support");
 });
