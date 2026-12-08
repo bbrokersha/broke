@@ -2481,6 +2481,19 @@ body {
   outline: 1px solid #ddd;
   outline-offset: 2px;
 }
+/* HERO84 DKS slot and MPT step: an action, then its phases or depth. */
+.hero84-slot {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+  padding-top: 10px;
+  border-top: 1px solid #333;
+}
+.hero84-phases {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 10px;
+}
 /* HERO84 macro editor: key, press or release, wait, remove. */
 .hero84-steps {
   display: grid;

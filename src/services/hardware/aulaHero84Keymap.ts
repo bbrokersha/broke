@@ -624,6 +624,33 @@ export const remapAulaHero84 = (
     timeout,
   );
 
+/**
+ * Returns one layer to the keyboard's own defaults (11, reset_layer_keys in
+ * AULA's HERO driver), then reads everything back. The Standard layer must
+ * then match AULA_2829; the firmware's Fn defaults are not in AULA's code,
+ * so those layers are shown as read.
+ */
+export const resetAulaHero84Layer = (
+  device: AulaHero84Hid,
+  layer: number,
+  timeout = 1200,
+) =>
+  withHero84(
+    device,
+    async (request) => {
+      if (!within(layer, 0, AULA_HERO84_LAYERS.length - 1))
+        throw new Error("This layer is not offered.");
+      await request(0x11, layer, [1]);
+      if (layer === 0) {
+        const after = await readLayer(request, 0);
+        if (AULA_HERO84_KEYS.some((k) => after[k] !== AULA_HERO84_FACTORY[k]))
+          throw new Error(NOT_HELD);
+      }
+      return readKeymap(request);
+    },
+    timeout,
+  );
+
 function checkMacros(list: AulaHero84Macro[]) {
   const lim = AULA_HERO84_MACRO_LIMITS;
   if (!within(list.length, 1, lim.macros))
@@ -697,8 +724,10 @@ export const saveAulaHero84Macros = (
  * and of the answer. 92 with no data lists the keys of a layer that have
  * one; 92 with a key id answers its settings. Types: 1 TGL, 2 MT, 3 DKS,
  * 4 SOCD, 5 MPT, 6 END; 0 none, which a write of type 0 also removes.
- * DKS and MPT carry travel distances whose unit AULA's code does not settle,
- * so BROKE shows them and can remove them but does not write them.
+ * DKS and MPT depths count in the rapid trigger step the keyboard reports
+ * (82 / 06, precision_rt in AULA's code); AULA's editors take 0.10 to
+ * 4.00 mm. DKS slots are written as AULA's editor converts its bars
+ * (to_advanced_key) and read with its reverse (from_advanced_key).
  */
 export const AULA_HERO84_SOCD_MODES = [
   { id: 1, name: "Last input wins" },
@@ -708,18 +737,92 @@ export const AULA_HERO84_SOCD_MODES = [
 ];
 /** Hold time for TGL and MT, ms; AULA's driver defaults to 200. */
 export const AULA_HERO84_HOLD = { min: 0, max: 1000, default: 200 };
+/** DKS and MPT depths, µm. */
+export const AULA_HERO84_DEPTH = { min: 100, max: 4000 };
+export const AULA_HERO84_DKS_POINTS = [1000, 3000, 3000, 1000];
+export const AULA_HERO84_MPT_DEPTHS = [500, 1000, 1500];
+/** The four DKS phases, in the order of AULA's editor. */
+export const AULA_HERO84_DKS_PHASES = [
+  "Press",
+  "Bottom out",
+  "Lift from bottom",
+  "Release",
+];
+/** What a DKS slot does from a phase: AULA's bar lengths. */
+export const AULA_HERO84_DKS_MARKS = [
+  { id: 0, name: "Nothing" },
+  { id: 1, name: "Tap" },
+  { id: 4, name: "Hold this phase" },
+  { id: 8, name: "Hold 2 phases" },
+  { id: 12, name: "Hold 3 phases" },
+];
+export type AulaHero84DksSlot = {
+  action: number;
+  marks: [number, number, number, number];
+};
 export type AulaHero84Advanced =
   | { type: "TGL"; action: number; hold: number }
   | { type: "MT"; hold: number; held: number; tapped: number }
   | { type: "END"; action: number }
   | { type: "SOCD"; keys: [number, number]; mode: number }
-  | { type: "DKS" | "MPT" | "Other"; code: number };
+  /** points: press, bottom out, lift, release depth in µm; four slots. */
+  | {
+      type: "DKS";
+      points: [number, number, number, number];
+      slots: AulaHero84DksSlot[];
+    }
+  | { type: "MPT"; steps: { action: number; depth: number }[] }
+  | { type: "Other"; code: number };
 export type AulaHero84AdvancedChange = {
   layer: number;
   pos: number;
   /** null removes the key's advanced function (both keys of a SOCD pair). */
-  set: Exclude<AulaHero84Advanced, { type: "DKS" | "MPT" | "Other" }> | null;
+  set: Exclude<AulaHero84Advanced, { type: "Other" }> | null;
 };
+
+/** Bars of one DKS slot that AULA's editor allows together. */
+export function dksMarksValid(m: number[]) {
+  const [a, b, c, d] = m;
+  return (
+    m.length === 4 &&
+    [0, 1, 4, 8, 12].includes(a) &&
+    [0, 1, 4, 8].includes(b) &&
+    [0, 1, 4].includes(c) &&
+    [0, 1].includes(d) &&
+    a <= (b ? 4 : c ? 8 : 12) &&
+    b <= (c ? 4 : 8)
+  );
+}
+/** AULA's to_advanced_key. */
+export function dksCodes(m: number[]) {
+  const n = [0, 0, 0, 0];
+  if (m[3] === 1) n[3] = 10;
+  if (m[2] === 1) n[2] = 10;
+  if (m[2] === 4) n[2] = 14;
+  if (m[1] === 1) n[1] = 10;
+  if (m[1] === 4) n[1] = 14;
+  if (m[1] === 8) [n[1], n[2]] = [6, 12];
+  if (m[0] === 1) n[0] = 10;
+  if (m[0] === 4) n[0] = 14;
+  if (m[0] === 8) [n[0], n[1]] = [6, 12];
+  if (m[0] === 12) [n[0], n[1], n[2]] = [6, 4, 12];
+  return n;
+}
+/** AULA's from_advanced_key. */
+function dksMarks(s: number[]): [number, number, number, number] {
+  const n: [number, number, number, number] = [0, 0, 0, 0];
+  if (s[3] === 10) n[3] = 1;
+  if (s[2] === 10) n[2] = 1;
+  if (s[2] === 14) n[2] = 4;
+  if (s[1] === 10) n[1] = 1;
+  if (s[1] === 14) n[1] = 4;
+  if (s[1] === 6 && s[2] === 12) n[1] = 8;
+  if (s[0] === 10) n[0] = 1;
+  if (s[0] === 14) n[0] = 4;
+  if (s[0] === 6 && s[1] === 12) n[0] = 8;
+  if (s[0] === 6 && s[1] === 4 && s[2] === 12) n[0] = 12;
+  return n;
+}
 
 const u32 = (v: number) => [
   v >>> 24,
@@ -739,10 +842,17 @@ const ADV_TYPES: Record<number, AulaHero84Advanced["type"]> = {
   6: "END",
 };
 
+/** Depth step in µm (82 / 06); null for a step BROKE does not take. */
+async function depthStep(request: AulaHero84Request) {
+  const step = (await request(0x82, 6))[0];
+  return step === 5 || step === 10 ? step : null;
+}
+
 async function readAdvancedKey(
   request: AulaHero84Request,
   layer: number,
   pos: number,
+  step: number | null,
 ): Promise<AulaHero84Advanced | null> {
   const d = await request(0x92, layer, be(pos));
   const code = replyHead(d)[2];
@@ -764,11 +874,43 @@ async function readAdvancedKey(
   if (type === "MT")
     return { type, held: be32(d, 2), tapped: be32(d, 6), hold: be16(d, 10) };
   if (type === "END") return { type, action: be32(d, 2) };
-  return { type: type as "DKS" | "MPT" | "Other", code };
+  const other = { type: "Other" as const, code };
+  if (type === "DKS" && step) {
+    const slots = [0, 1, 2, 3].map((c) => {
+      const codes = Array.from(d.subarray(14 + c * 8, 18 + c * 8));
+      return { action: be32(d, 10 + c * 8), codes, marks: dksMarks(codes) };
+    });
+    // Only patterns AULA's editor writes; anything else is left alone.
+    if (slots.some((s) => dksCodes(s.marks).join() !== s.codes.join()))
+      return other;
+    return {
+      type,
+      points: [0, 1, 2, 3].map((i) => be16(d, 2 + i * 2) * step) as [
+        number,
+        number,
+        number,
+        number,
+      ],
+      slots: slots.map(({ action, marks }) => ({ action, marks })),
+    };
+  }
+  if (type === "MPT" && step && d[2] >= 1 && d[2] <= 3)
+    return {
+      type,
+      steps: Array.from({ length: d[2] }, (_, i) => ({
+        action: be32(d, 3 + i * 6),
+        depth: be16(d, 7 + i * 6) * step,
+      })),
+    };
+  return other;
 }
 
 /** Advanced keys of one layer by key id; null when 92 is not answered. */
-async function readAdvanced(request: AulaHero84Request, layer: number) {
+async function readAdvanced(
+  request: AulaHero84Request,
+  layer: number,
+  step: number | null,
+) {
   const list = await request(0x92, layer).catch(() => null);
   if (!list) return null;
   const n = replyHead(list)[5];
@@ -776,7 +918,7 @@ async function readAdvanced(request: AulaHero84Request, layer: number) {
   for (let i = 0; i + 1 < n; i += 2) {
     const pos = be16(list, i);
     if (!AULA_HERO84_KEYS.includes(pos)) continue;
-    const a = await readAdvancedKey(request, layer, pos);
+    const a = await readAdvancedKey(request, layer, pos, step);
     if (a) out[pos] = a;
   }
   return out;
@@ -784,8 +926,9 @@ async function readAdvanced(request: AulaHero84Request, layer: number) {
 
 async function readAllAdvanced(request: AulaHero84Request) {
   const layers: Record<number, AulaHero84Advanced>[] = [];
+  const step = await depthStep(request);
   for (let l = 0; l < AULA_HERO84_LAYERS.length; l++) {
-    const one = await readAdvanced(request, l);
+    const one = await readAdvanced(request, l, step);
     if (!one) return null;
     layers.push(one);
   }
@@ -801,6 +944,12 @@ const advancedText = (a: AulaHero84Advanced | null) => {
   if (a.type === "MT") return `MT ${a.held} ${a.tapped} ${a.hold}`;
   if (a.type === "END") return `END ${a.action}`;
   if (a.type === "SOCD") return `SOCD ${a.keys.join(" ")} ${a.mode}`;
+  if (a.type === "DKS")
+    return `DKS ${a.points.join(" ")} ${a.slots
+      .map((s) => `${s.action}:${s.marks.join(",")}`)
+      .join(" ")}`;
+  if (a.type === "MPT")
+    return `MPT ${a.steps.map((s) => `${s.action}@${s.depth}`).join(" ")}`;
   return `${a.type} ${a.code}`;
 };
 const sameAdvanced = (
@@ -822,7 +971,8 @@ export const setAulaHero84Advanced = (
         throw new Error("This layer is not offered.");
       if (!AULA_HERO84_KEYS.includes(pos))
         throw new Error("Pick a key of this keyboard.");
-      const now = await readAdvanced(request, layer);
+      const step = await depthStep(request);
+      const now = await readAdvanced(request, layer, step);
       if (!now)
         throw new Error(
           "The keyboard did not answer the advanced key read. Nothing was changed.",
@@ -878,7 +1028,57 @@ export const setAulaHero84Advanced = (
           );
         else if (set.type === "END")
           await send(6, [...be(pos), ...action(set.action)]);
-        else {
+        else if (set.type === "DKS" || set.type === "MPT") {
+          if (!step)
+            throw new Error(
+              "This keyboard reports a travel step BROKE does not know. Nothing was changed.",
+            );
+          const depth = (um: number) => {
+            const { min, max } = AULA_HERO84_DEPTH;
+            if (!within(um, min, max) || um % step !== 0)
+              throw new Error(
+                `Depths are 0.10 to 4.00 mm in ${step / 1000} mm steps.`,
+              );
+            return be(um / step);
+          };
+          if (set.type === "DKS") {
+            if (set.points.length !== 4 || set.slots.length !== 4)
+              throw new Error("DKS takes four depths and four slots.");
+            if (
+              set.slots.some(
+                (s) =>
+                  !dksMarksValid(s.marks) ||
+                  (s.action === 0 && s.marks.some((m) => m !== 0)),
+              ) ||
+              !set.slots.some((s) => s.action !== 0 && s.marks.some((m) => m))
+            )
+              throw new Error(
+                "Give at least one DKS slot an action and a phase; phases may not overlap.",
+              );
+            await send(3, [
+              ...be(pos),
+              ...set.points.flatMap(depth),
+              ...set.slots.flatMap((s) => [
+                ...action(s.action),
+                ...dksCodes(s.marks),
+              ]),
+            ]);
+          } else {
+            if (
+              !within(set.steps.length, 1, 3) ||
+              !set.steps.some((s) => s.action !== 0)
+            )
+              throw new Error("MPT takes one to three actions.");
+            await send(5, [
+              ...be(pos),
+              set.steps.length,
+              ...set.steps.flatMap((s) => [
+                ...action(s.action),
+                ...depth(s.depth),
+              ]),
+            ]);
+          }
+        } else {
           if (!AULA_HERO84_SOCD_MODES.some((m) => m.id === set.mode))
             throw new Error("This SOCD mode is not offered.");
           await send(4, [2, ...set.keys.flatMap(be), set.mode]);
@@ -886,7 +1086,7 @@ export const setAulaHero84Advanced = (
         for (const k of targets) expect.push([k, set]);
       }
       for (const [k, want] of expect)
-        if (!sameAdvanced(await readAdvancedKey(request, layer, k), want))
+        if (!sameAdvanced(await readAdvancedKey(request, layer, k, step), want))
           throw new Error(NOT_HELD);
       return readKeymap(request);
     },

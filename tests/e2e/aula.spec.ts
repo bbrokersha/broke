@@ -301,6 +301,8 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
             out.push(body[i], body[i + 1], a >>> 24, (a >> 16) & 255);
             out.push((a >> 8) & 255, a & 255);
           }
+        else if (cmd === 0x11)
+          for (const k of ids) layers[zone].set(k, k === 30 ? 0x1a : 0x04);
         else if (cmd === 0x03)
           for (let i = 0; i < length; i += 6) {
             const [h, l, a, b, c, d] = body.slice(i, i + 6);
@@ -462,6 +464,19 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
   );
   expect(fnW).toEqual([0x1a, 0x020000e2]);
 
+  // Reset the Fn layer: W is W again.
+  await remap.getByRole("button", { name: "Reset the Fn layer" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Fn layer reset applied and read back",
+    { timeout: 15000 },
+  );
+  expect(await page.evaluate(() => (window as any).kbd.layers[1].get(30))).toBe(
+    0x1a,
+  );
+  await expect(remap.getByRole("combobox", { name: "Key action" })).toHaveValue(
+    String(0x1a),
+  );
+
   // Macros: a new one, renamed, stored, then played three times by W.
   const macros = panel.getByRole("region", { name: "Macros" });
   await expect(macros).toContainText("0 on the keyboard");
@@ -516,5 +531,48 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
     await page.evaluate(() => (window as any).kbd.advanced[0].get(42)),
   ).toEqual({ type: 2, data: [0, 42, 0, 1, 0, 0, 0, 0, 0, 0x29, 0, 200] });
   await expect(adv).toContainText("Hold Left Ctrl after 200 ms, tap Esc");
+
+  // DKS on D: A tapped on the way down, Esc tapped at the bottom.
+  await adv
+    .getByRole("button", { name: "Advanced Key D", exact: true })
+    .click();
+  await adv.getByRole("radio", { name: "Dynamic keystroke (DKS)" }).click();
+  await adv
+    .getByRole("combobox", { name: "DKS slot 2", exact: true })
+    .selectOption({ label: "Esc" });
+  await adv
+    .getByRole("combobox", { name: "DKS slot 2, Bottom out" })
+    .selectOption({ label: "Tap" });
+  await adv.screenshot({ path: "outputs/broke-aula-hero84-dks.png" });
+  await adv.getByRole("button", { name: "Apply advanced key" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Advanced key on D on the Standard layer applied and read back",
+    { timeout: 15000 },
+  );
+  await expect(adv).toContainText(
+    "DKS 1.00 mm / 3.00 mm / 3.00 mm / 1.00 mm: A, Esc",
+  );
+  const dks = await page.evaluate(() =>
+    [...(window as any).kbd.advanced[0].values()].find((a) => a.type === 3),
+  );
+  expect(dks.data.slice(2, 26)).toEqual([
+    0, 100, 1, 44, 1, 44, 0, 100, 0, 0, 0, 4, 10, 0, 0, 0, 0, 0, 0, 0x29, 0, 10,
+    0, 0,
+  ]);
+
+  // MPT on F: A at 0.50 mm, Esc at 1.00 mm.
+  await adv
+    .getByRole("button", { name: "Advanced Key F", exact: true })
+    .click();
+  await adv.getByRole("radio", { name: "Multi-point (MPT)" }).click();
+  await adv
+    .getByRole("combobox", { name: "MPT action 2" })
+    .selectOption({ label: "Esc" });
+  await adv.getByRole("button", { name: "Apply advanced key" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Advanced key on F on the Standard layer applied and read back",
+    { timeout: 15000 },
+  );
+  await expect(adv).toContainText("MPT A at 0.50 mm, Esc at 1.00 mm");
   await panel.screenshot({ path: "outputs/broke-aula-hero84-panel.png" });
 });

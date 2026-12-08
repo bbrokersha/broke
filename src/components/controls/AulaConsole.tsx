@@ -57,6 +57,12 @@ import {
   AULA_HERO84_MACRO_MODES,
   AULA_HERO84_HOLD,
   AULA_HERO84_SOCD_MODES,
+  AULA_HERO84_DEPTH,
+  AULA_HERO84_DKS_MARKS,
+  AULA_HERO84_DKS_PHASES,
+  AULA_HERO84_DKS_POINTS,
+  AULA_HERO84_MPT_DEPTHS,
+  dksMarksValid,
   MACRO_KEY,
   setAulaHero84Advanced,
   type AulaHero84Advanced,
@@ -68,6 +74,7 @@ import {
   readAulaHero84Keymap,
   readMacroAction,
   remapAulaHero84,
+  resetAulaHero84Layer,
   saveAulaHero84Macros,
   type AulaHero84Keymap,
   type AulaHero84Macro,
@@ -875,10 +882,12 @@ function Hero84Remap({
   map,
   busy,
   onApply,
+  onResetLayer,
 }: {
   map: AulaHero84Keymap;
   busy: boolean;
   onApply: (r: AulaHero84Remap, label: string) => void;
+  onResetLayer: (layer: number) => void;
 }) {
   const [layer, setLayer] = useState(0);
   const [pos, setPos] = useState(1);
@@ -891,6 +900,10 @@ function Hero84Remap({
   const name = (a: number) => actionName(a, map.macros);
   const value = m ? `m:${m.index}` : String(pick);
   const where = `${keyLabel(pos)} on the ${AULA_HERO84_LAYERS[layer]} layer`;
+  const off = Object.keys(AULA_HERO84_FACTORY).filter(
+    (p) => map.layers[layer][Number(p)] !== AULA_HERO84_FACTORY[Number(p)],
+  ).length;
+  const onReset = () => onResetLayer(layer);
   return (
     <ConsoleModule
       index="14"
@@ -1004,11 +1017,26 @@ function Hero84Remap({
         busy={busy}
         onApply={() => onApply({ layer, keys: { [pos]: pick } }, `${where}`)}
       />
+      <ApplyRow
+        from={
+          layer === 0
+            ? `${off} key${off === 1 ? "" : "s"} off factory`
+            : `${AULA_HERO84_LAYERS[layer]} layer as set`
+        }
+        to="Keyboard defaults"
+        label={`Reset the ${AULA_HERO84_LAYERS[layer]} layer`}
+        changed={layer !== 0 || off > 0}
+        busy={busy}
+        onApply={onReset}
+      />
       <p className="module-caption">
         Pick a key, then what it does. The Fn layer works while Fn is held, the
         Fn1 layer while a key set to Fn1 is held. Keep Fn on the Standard layer,
         or the Fn layers can no longer be reached. Factory is the key
-        AULA&apos;s driver lists for this place.
+        AULA&apos;s driver lists for this place. Reset returns the whole layer
+        to the keyboard&apos;s defaults; the Standard layer is then checked
+        against AULA&apos;s list, the Fn layers are shown as the keyboard reads
+        them.
       </p>
     </ConsoleModule>
   );
@@ -1221,9 +1249,10 @@ type Hero84Any =
   | AulaHero84Change
   | { kind: "remap"; value: AulaHero84Remap }
   | { kind: "macros"; value: AulaHero84Macro[] }
-  | { kind: "advanced"; value: AulaHero84AdvancedChange };
+  | { kind: "advanced"; value: AulaHero84AdvancedChange }
+  | { kind: "resetLayer"; value: number };
 
-type AdvancedKind = "TGL" | "MT" | "END" | "SOCD";
+type AdvancedKind = "TGL" | "MT" | "END" | "SOCD" | "DKS" | "MPT";
 const ADVANCED_KINDS: { type: AdvancedKind; name: string; note: string }[] = [
   {
     type: "TGL",
@@ -1245,7 +1274,23 @@ const ADVANCED_KINDS: { type: AdvancedKind; name: string; note: string }[] = [
     name: "SOCD pair",
     note: "Pairs this key with another and decides what is sent while both are down.",
   },
+  {
+    type: "DKS",
+    name: "Dynamic keystroke (DKS)",
+    note: "Up to four actions, each tapped or held across the four phases of a press: going down, bottoming out, lifting from the bottom and letting go.",
+  },
+  {
+    type: "MPT",
+    name: "Multi-point (MPT)",
+    note: "Up to three actions, each sent when the key passes its own depth.",
+  },
 ];
+const depthText = (um: number) => `${(um / 1000).toFixed(um % 10 ? 3 : 2)} mm`;
+type DksDraft = { action: number; marks: [number, number, number, number] };
+const EMPTY_DKS: DksDraft[] = [0, 1, 2, 3].map((i) => ({
+  action: i === 0 ? 0x04 : 0,
+  marks: i === 0 ? [1, 0, 0, 0] : [0, 0, 0, 0],
+}));
 
 /** Catalog actions only, as AULA's advanced key editor takes them. */
 function ActionSelect({
@@ -1294,16 +1339,136 @@ const advancedText = (a: AulaHero84Advanced | null) => {
       AULA_HERO84_SOCD_MODES.find((m) => m.id === a.mode)?.name ??
       `mode ${a.mode}`
     }`;
-  return `${a.type === "Other" ? `Type ${a.code}` : a.type}, set in AULA's driver`;
+  if (a.type === "DKS")
+    return `DKS ${a.points.map(depthText).join(" / ")}: ${
+      a.slots
+        .filter((s) => s.action !== 0)
+        .map((s) => actionName(s.action))
+        .join(", ") || "no actions"
+    }`;
+  if (a.type === "MPT")
+    return `MPT ${a.steps
+      .map((s) => `${actionName(s.action)} at ${depthText(s.depth)}`)
+      .join(", ")}`;
+  return `Type ${a.code}, set in AULA's driver`;
 };
 
-/** Advanced Keys page of AULA's driver: TGL, MT, END and SOCD. */
+function DepthRange({
+  label,
+  value,
+  step,
+  busy,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  step: number;
+  busy: boolean;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <label className="via-range">
+      {label} <b>{depthText(value)}</b>
+      <input
+        type="range"
+        className="dpi-slider"
+        min={AULA_HERO84_DEPTH.min}
+        max={AULA_HERO84_DEPTH.max}
+        step={step}
+        value={value}
+        disabled={busy}
+        aria-label={label}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </label>
+  );
+}
+
+/** AULA's DKS editor as selects: one row per slot, one select per phase. */
+function DksEditor({
+  points,
+  slots,
+  step,
+  busy,
+  onPoints,
+  onSlots,
+}: {
+  points: [number, number, number, number];
+  slots: DksDraft[];
+  step: number;
+  busy: boolean;
+  onPoints: (p: [number, number, number, number]) => void;
+  onSlots: (s: DksDraft[]) => void;
+}) {
+  const setSlot = (i: number, s: DksDraft) =>
+    onSlots(slots.map((x, j) => (j === i ? s : x)));
+  return (
+    <>
+      {AULA_HERO84_DKS_PHASES.map((p, i) => (
+        <DepthRange
+          key={p}
+          label={`${p} depth`}
+          value={points[i]}
+          step={step}
+          busy={busy}
+          onChange={(v) =>
+            onPoints(points.map((x, j) => (j === i ? v : x)) as typeof points)
+          }
+        />
+      ))}
+      {slots.map((s, i) => (
+        <div key={i} className="hero84-slot">
+          <ActionSelect
+            label={`DKS slot ${i + 1}`}
+            value={s.action}
+            busy={busy}
+            onChange={(a) =>
+              setSlot(i, { action: a, marks: a ? s.marks : [0, 0, 0, 0] })
+            }
+          />
+          <div className="hero84-phases">
+            {AULA_HERO84_DKS_PHASES.map((p, ph) => (
+              <label key={p} className="setting-field">
+                {p}
+                <select
+                  value={s.marks[ph]}
+                  disabled={busy || s.action === 0}
+                  aria-label={`DKS slot ${i + 1}, ${p}`}
+                  onChange={(e) => {
+                    const marks = [...s.marks] as DksDraft["marks"];
+                    marks[ph] = Number(e.target.value);
+                    setSlot(i, { ...s, marks });
+                  }}
+                >
+                  {AULA_HERO84_DKS_MARKS.filter((m) => {
+                    const marks = [...s.marks];
+                    marks[ph] = m.id;
+                    return dksMarksValid(marks);
+                  }).map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </div>
+      ))}
+    </>
+  );
+}
+
+/** Advanced Keys page of AULA's driver: TGL, MT, END, SOCD, DKS and MPT. */
 function Hero84Advanced({
   map,
+  step,
   busy,
   onApply,
 }: {
   map: AulaHero84Keymap;
+  /** Depth step in µm; DKS and MPT are not offered without it. */
+  step: number | null;
   busy: boolean;
   onApply: (c: AulaHero84AdvancedChange, label: string) => void;
 }) {
@@ -1316,8 +1481,22 @@ function Hero84Advanced({
   const [hold, setHold] = useState(AULA_HERO84_HOLD.default);
   const [other, setOther] = useState(45);
   const [mode, setMode] = useState(1);
+  const [points, setPoints] = useState(
+    AULA_HERO84_DKS_POINTS as [number, number, number, number],
+  );
+  const [slots, setSlots] = useState(EMPTY_DKS);
+  const [mpt, setMpt] = useState(
+    AULA_HERO84_MPT_DEPTHS.map((depth, i) => ({
+      action: i === 0 ? 0x04 : 0,
+      depth,
+    })),
+  );
+  const kinds = ADVANCED_KINDS.filter(
+    (x) => step || (x.type !== "DKS" && x.type !== "MPT"),
+  );
   const cur = adv[layer][pos] ?? null;
   const where = `${keyLabel(pos)} on the ${AULA_HERO84_LAYERS[layer]} layer`;
+  const mptSteps = mpt.filter((s) => s.action !== 0);
   const draft: AulaHero84AdvancedChange["set"] =
     type === "TGL"
       ? { type, action: first, hold }
@@ -1325,12 +1504,21 @@ function Hero84Advanced({
         ? { type, held: first, tapped: second, hold }
         : type === "END"
           ? { type, action: first }
-          : { type, keys: [pos, other], mode };
+          : type === "DKS"
+            ? { type, points, slots }
+            : type === "MPT"
+              ? { type, steps: mptSteps }
+              : { type, keys: [pos, other], mode };
   const ready =
-    listed(first) &&
-    (type !== "MT" || listed(second)) &&
-    (type !== "SOCD" || (other !== pos && !adv[layer][other]));
-  const kind = ADVANCED_KINDS.find((x) => x.type === type)!;
+    type === "DKS"
+      ? slots.every((s) => dksMarksValid(s.marks)) &&
+        slots.some((s) => s.action !== 0 && s.marks.some((m) => m))
+      : type === "MPT"
+        ? mptSteps.length > 0
+        : listed(first) &&
+          (type !== "MT" || listed(second)) &&
+          (type !== "SOCD" || (other !== pos && !adv[layer][other]));
+  const kind = kinds.find((x) => x.type === type) ?? kinds[0];
   const used = Object.keys(adv[layer]).length;
   return (
     <ConsoleModule
@@ -1375,10 +1563,10 @@ function Hero84Advanced({
           <Segmented
             label="Advanced key type"
             columns={2}
-            value={ADVANCED_KINDS.indexOf(kind)}
+            value={kinds.indexOf(kind)}
             disabled={busy}
-            onChange={(i) => setType(ADVANCED_KINDS[i].type)}
-            options={ADVANCED_KINDS.map((x, i) => ({
+            onChange={(i) => setType(kinds[i].type)}
+            options={kinds.map((x, i) => ({
               value: i,
               label: x.name,
               name: x.name,
@@ -1386,7 +1574,40 @@ function Hero84Advanced({
             }))}
           />
           <p className="module-caption">{kind.note}</p>
-          {type !== "SOCD" && (
+          {type === "DKS" && step && (
+            <DksEditor
+              points={points}
+              slots={slots}
+              step={step}
+              busy={busy}
+              onPoints={setPoints}
+              onSlots={setSlots}
+            />
+          )}
+          {type === "MPT" &&
+            step &&
+            mpt.map((s, i) => (
+              <div key={i} className="hero84-slot">
+                <ActionSelect
+                  label={`MPT action ${i + 1}`}
+                  value={s.action}
+                  busy={busy}
+                  onChange={(action) =>
+                    setMpt(mpt.map((x, j) => (j === i ? { ...x, action } : x)))
+                  }
+                />
+                <DepthRange
+                  label={`MPT depth ${i + 1}`}
+                  value={s.depth}
+                  step={step}
+                  busy={busy}
+                  onChange={(depth) =>
+                    setMpt(mpt.map((x, j) => (j === i ? { ...x, depth } : x)))
+                  }
+                />
+              </div>
+            ))}
+          {(type === "TGL" || type === "MT" || type === "END") && (
             <ActionSelect
               label={type === "MT" ? "When held" : "Action"}
               value={first}
@@ -1466,9 +1687,9 @@ function Hero84Advanced({
       )}
       <p className="module-caption">
         A key takes one advanced function; remove it before setting another. DKS
-        and MPT depend on travel depths whose unit AULA&apos;s code does not
-        settle, so BROKE shows them and can remove them, but sets them only in
-        AULA&apos;s driver.
+        and MPT depths count in the rapid trigger step the keyboard reports
+        {step ? ` (${step / 1000} mm)` : ""}. A DKS whose phases AULA&apos;s
+        editor would not draw is shown and can be removed, not edited.
       </p>
     </ConsoleModule>
   );
@@ -1518,6 +1739,8 @@ export function AulaHero84Console({ device }: { device: Device }) {
         return { ...was, map: await saveAulaHero84Macros(hid, c.value) };
       if (c.kind === "advanced")
         return { ...was, map: await setAulaHero84Advanced(hid, c.value) };
+      if (c.kind === "resetLayer")
+        return { ...was, map: await resetAulaHero84Layer(hid, c.value) };
       const main = await applyAulaHero84(hid, c);
       // Keys and macros belong to the profile.
       return c.kind === "profile"
@@ -1925,6 +2148,12 @@ export function AulaHero84Console({ device }: { device: Device }) {
           map={map}
           busy={k.busy}
           onApply={(value, label) => k.apply({ kind: "remap", value }, label)}
+          onResetLayer={(value) =>
+            k.apply(
+              { kind: "resetLayer", value },
+              `${AULA_HERO84_LAYERS[value]} layer reset`,
+            )
+          }
         />
       )}
       {s && map && map.macros && (
@@ -1937,6 +2166,7 @@ export function AulaHero84Console({ device }: { device: Device }) {
       {s && map && map.advanced && (
         <Hero84Advanced
           map={map}
+          step={s.travel?.rtUnit ?? null}
           busy={k.busy}
           onApply={(value, label) =>
             k.apply({ kind: "advanced", value }, label)
@@ -1960,8 +2190,9 @@ export function AulaHero84Console({ device }: { device: Device }) {
       {s && (
         <p className="console-note">
           Not here yet: calibration mode and the live travel view (they touch
-          the stored sensor range), macro recording, DKS and MPT keys and rhythm
-          lighting. Use the AULA driver for those.
+          the stored sensor range), macro recording and rhythm lighting (it runs
+          through a Windows service of AULA&apos;s driver). Use the AULA driver
+          for those.
         </p>
       )}
     </Shell>

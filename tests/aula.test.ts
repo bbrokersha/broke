@@ -32,8 +32,10 @@ import {
   macroAction,
   readAulaHero84Keymap,
   remapAulaHero84,
+  resetAulaHero84Layer,
   saveAulaHero84Macros,
   setAulaHero84Advanced,
+  dksCodes,
   type AulaHero84Macro,
 } from "@/services/hardware/aulaHero84Keymap";
 import { viaInterface } from "@/services/hardware/via";
@@ -494,6 +496,12 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
         out.push((a >> 8) & 255, a & 255);
       }
       reply(out);
+    } else if (cmd === 0x11) {
+      this.writes.push([cmd, zone, ...body]);
+      if (!this.ignore.has(cmd))
+        for (const p of HERO84_KEYS)
+          this.layers[zone].set(p, AULA_HERO84_FACTORY[p]);
+      reply([]);
     } else if (cmd === 0x03) {
       expect(length % 6).toBe(0);
       expect(length).toBeLessThanOrEqual(54);
@@ -916,6 +924,26 @@ describe("AULA HERO84 HE keys and macros", () => {
     expect(k.layers[1].get(2)).toBe(0x3a);
   });
 
+  it("resets a layer and checks the Standard layer against AULA's list", async () => {
+    const k = new Hero84();
+    await remapAulaHero84(k, { layer: 0, keys: { 2: 0x04, 3: 0x05 } }, 50);
+    await remapAulaHero84(k, { layer: 2, keys: { 2: 0x04 } }, 50);
+    k.writes = [];
+    const m = await resetAulaHero84Layer(k, 0, 50);
+    expect(k.writes).toEqual([[0x11, 0, 1]]);
+    expect(m.layers[0][2]).toBe(0x3a);
+    expect(m.layers[0][3]).toBe(0x3b);
+    expect(m.layers[2][2]).toBe(0x04);
+    const f = await resetAulaHero84Layer(k, 2, 50);
+    expect(f.layers[2][2]).toBe(0x3a);
+    await expect(resetAulaHero84Layer(k, 3, 50)).rejects.toThrow(/layer/);
+    await remapAulaHero84(k, { layer: 0, keys: { 2: 0x04 } }, 50);
+    k.ignore.add(0x11);
+    await expect(resetAulaHero84Layer(k, 0, 50)).rejects.toThrow(
+      /did not confirm/,
+    );
+  });
+
   it("writes many keys nine per report", async () => {
     const k = new Hero84();
     const picked = HERO84_KEYS.slice(0, 20);
@@ -1069,6 +1097,9 @@ describe("AULA HERO84 HE advanced keys", () => {
   const CTRL = 0x00010000;
   const ESC = 0x29;
   const at = (layer = 0) => ({ layer });
+  // A DKS slot whose phase codes AULA's editor never writes (6 without 12).
+  const ODD_DKS = [0, 5, ...new Array(40).fill(0)];
+  ODD_DKS[14] = 6;
 
   it("reads the keys of each layer that have one", async () => {
     const k = new Hero84();
@@ -1076,12 +1107,12 @@ describe("AULA HERO84 HE advanced keys", () => {
       type: 2,
       data: [0, 42, 0, 1, 0, 0, 0, 0, 0, 0x29, 0, 200],
     });
-    k.advanced[1].set(5, { type: 3, data: [0, 5, ...new Array(40).fill(0)] });
+    k.advanced[1].set(5, { type: 3, data: ODD_DKS });
     const m = await readAulaHero84Keymap(k, 50);
     expect(m.advanced![0]).toEqual({
       42: { type: "MT", held: CTRL, tapped: ESC, hold: 200 },
     });
-    expect(m.advanced![1]).toEqual({ 5: { type: "DKS", code: 3 } });
+    expect(m.advanced![1]).toEqual({ 5: { type: "Other", code: 3 } });
     expect(m.advanced![2]).toEqual({});
     expect(k.writes).toEqual([]);
   });
@@ -1154,9 +1185,136 @@ describe("AULA HERO84 HE advanced keys", () => {
     expect(off.advanced![0]).toEqual({});
   });
 
-  it("removes a DKS key it cannot write", async () => {
+  it("sets DKS in rapid trigger steps as AULA's editor converts its bars", async () => {
     const k = new Hero84();
-    k.advanced[0].set(5, { type: 3, data: [0, 5, ...new Array(40).fill(0)] });
+    const set = {
+      type: "DKS" as const,
+      points: [1000, 3000, 3000, 1000] as [number, number, number, number],
+      slots: [
+        {
+          action: 0x04,
+          marks: [1, 0, 0, 0] as [number, number, number, number],
+        },
+        {
+          action: ESC,
+          marks: [12, 0, 0, 0] as [number, number, number, number],
+        },
+        { action: 0, marks: [0, 0, 0, 0] as [number, number, number, number] },
+        { action: 0, marks: [0, 0, 0, 0] as [number, number, number, number] },
+      ],
+    };
+    const m = await setAulaHero84Advanced(k, { ...at(), pos: 30, set }, 50);
+    expect(dksCodes([12, 0, 0, 0])).toEqual([6, 4, 12, 0]);
+    expect(dksCodes([0, 8, 0, 1])).toEqual([0, 6, 12, 10]);
+    expect(k.writes).toEqual([
+      [
+        0x12,
+        0,
+        3,
+        42,
+        0,
+        30,
+        0,
+        100,
+        1,
+        44,
+        1,
+        44,
+        0,
+        100,
+        0,
+        0,
+        0,
+        4,
+        10,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0x29,
+        6,
+        4,
+        12,
+        0,
+        ...new Array(16).fill(0),
+      ],
+    ]);
+    expect(m.advanced![0][30]).toEqual(set);
+  });
+
+  it("sets MPT depths in the step the keyboard reports", async () => {
+    const k = new Hero84();
+    const set = {
+      type: "MPT" as const,
+      steps: [
+        { action: 0x04, depth: 500 },
+        { action: ESC, depth: 1500 },
+      ],
+    };
+    const m = await setAulaHero84Advanced(k, { ...at(2), pos: 31, set }, 50);
+    expect(k.writes).toEqual([
+      [0x12, 2, 5, 15, 0, 31, 2, 0, 0, 0, 4, 0, 50, 0, 0, 0, 0x29, 0, 150],
+    ]);
+    expect(m.advanced![2][31]).toEqual(set);
+    const fine = new Hero84();
+    fine.rtUnit = 5;
+    const one = { type: "MPT" as const, steps: [{ action: ESC, depth: 1505 }] };
+    const f = await setAulaHero84Advanced(
+      fine,
+      { ...at(), pos: 31, set: one },
+      50,
+    );
+    expect(fine.writes).toEqual([
+      [0x12, 0, 5, 9, 0, 31, 1, 0, 0, 0, 0x29, 1, 45],
+    ]);
+    expect(f.advanced![0][31]).toEqual(one);
+  });
+
+  it("checks DKS and MPT before writing", async () => {
+    const k = new Hero84();
+    const z = [0, 0, 0, 0] as [number, number, number, number];
+    const dks = (marks: [number, number, number, number], action = 0x04) => ({
+      type: "DKS" as const,
+      points: [1000, 3000, 3000, 1000] as typeof z,
+      slots: [
+        { action, marks },
+        ...[1, 2, 3].map(() => ({ action: 0, marks: z })),
+      ],
+    });
+    const mpt = (depth: number) => ({
+      type: "MPT" as const,
+      steps: [{ action: 0x04, depth }],
+    });
+    const fails = (set: Parameters<typeof setAulaHero84Advanced>[1]["set"]) =>
+      expect(setAulaHero84Advanced(k, { ...at(), pos: 30, set }, 50)).rejects;
+    await fails(dks([8, 4, 0, 0])).toThrow(/may not overlap/);
+    await fails(dks(z)).toThrow(/at least one/);
+    await fails(dks([1, 0, 0, 0], 0)).toThrow(/at least one/);
+    await fails(mpt(1505)).toThrow(/0.01 mm steps/);
+    await fails(mpt(50)).toThrow(/0.10 to 4.00 mm/);
+    await fails(mpt(4010)).toThrow(/0.10 to 4.00 mm/);
+    await fails({ type: "MPT", steps: [] }).toThrow(/one to three/);
+    await fails({ type: "MPT", steps: [{ action: 0, depth: 500 }] }).toThrow(
+      /one to three/,
+    );
+    k.rtUnit = 7;
+    await fails(mpt(700)).toThrow(/travel step/);
+    expect(k.writes).toEqual([]);
+  });
+
+  it("shows DKS and MPT as set in AULA's driver when the step is unknown", async () => {
+    const k = new Hero84();
+    k.rtUnit = 7;
+    k.advanced[0].set(31, { type: 5, data: [0, 31, 1, 0, 0, 0, 4, 0, 50] });
+    const m = await readAulaHero84Keymap(k, 50);
+    expect(m.advanced![0]).toEqual({ 31: { type: "Other", code: 5 } });
+  });
+
+  it("removes a DKS key AULA's editor would not draw", async () => {
+    const k = new Hero84();
+    k.advanced[0].set(5, { type: 3, data: ODD_DKS });
     const m = await setAulaHero84Advanced(
       k,
       { ...at(), pos: 5, set: null },
