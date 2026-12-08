@@ -58,6 +58,8 @@ import { KeyTester } from "@/components/controls/KeyTester";
 import { ViaConsole } from "@/components/controls/ViaConsole";
 import { LogitechConsole } from "@/components/controls/LogitechConsole";
 import { RazerConsole } from "@/components/controls/RazerConsole";
+import { RazerKeyboardConsole } from "@/components/controls/RazerKeyboardConsole";
+import { razerKeyboardModel } from "@/services/hardware/razerKeyboard";
 import { HeadsetSpecConsole } from "@/components/controls/HeadsetSpecConsole";
 import { SteelMouseConsole } from "@/components/controls/SteelMouseConsole";
 import { steelMouseSpecFor } from "@/services/hardware/steelseriesMice";
@@ -298,8 +300,13 @@ function DeviceSelection({
           {kind === "headphones" && selected && isArctisNova5(selected) && (
             <HeadsetConsole key={selected.id} device={selected} />
           )}
-          {(kind === "mouse" || kind === "keyboard") && selected?.razer && (
-            <RazerConsole key={selected.id} device={selected} />
+          {(kind === "mouse" || kind === "keyboard") &&
+            selected?.razer &&
+            !(kind === "keyboard" && razerKeyboardModel(selected)) && (
+              <RazerConsole key={selected.id} device={selected} />
+            )}
+          {kind === "keyboard" && selected && razerKeyboardModel(selected) && (
+            <RazerKeyboardConsole key={selected.id} device={selected} />
           )}
           {(kind === "mouse" || kind === "keyboard") &&
             selected?.hidpp &&

@@ -119,6 +119,19 @@ LAMZU перечисляет MAYA X как совместимую с Aurora: htt
 - Ограничение браузера: если Chrome не даёт сайту 90-байтный feature-отчёт (он на интерфейсе мыши), панель об этом говорит.
 - **Физически не проверено.**
 
+## Клавиатуры Razer — по OpenRazer, физически не проверено BROKE (2026-12-08)
+
+- Модели (vendor `0x1532`): 70 клавиатур, для которых OpenRazer умеет игровой режим. Среди них BlackWidow (2012–2019, Chroma, X, Elite, Lite, V3, V3 Pro, V3 Mini, V3 TKL, V4, V4 Pro, V4 X, V4 75%, V4 Mini, V4 TKL, V4 Low Profile TKL), Huntsman (первый, Elite, TE, Mini, V2, V2 TKL, V2 Analog, Mini Analog, V3 Pro, V3 Pro TKL, V3 Pro Mini, V3 Pro 8KHz, V3 HE TKL 8KHz), Ornata, Cynosa, DeathStalker, Anansi, Joro и Reclusa X Mini. Клавиатура из таблицы всегда открывается как клавиатура, даже если у неё есть коллекция мыши. Панель для неё отдельная, `RazerKeyboardConsole.tsx`; остальные устройства Razer остаются в общей панели.
+- Драйвер `src/services/hardware/razerKeyboard.ts`, тот же 90-байтный отчёт, что у мышей (`razer.ts`).
+- Главная особенность: transaction id задаётся для каждой команды и каждой модели, а не один на устройство. BlackWidow V3 принимает яркость с `0x3F`, а игровой режим с `0xFF`; беспроводные HyperSpeed принимают яркость и частоту с `0x9F`. Поэтому здесь id не подбирается: каждая команда уходит с тем id, который OpenRazer использует для этой модели.
+- Что меняется (каждое изменение читается обратно):
+  - игровой режим (LED `0x08`, класс `03`): клавиатура сама отключает клавишу Windows. Huntsman V2 и V2 TKL не сохраняют его после отключения (NOSTORE, id `0x1F`), остальные сохраняют (VARSTORE, `0xFF`);
+  - яркость подсветки 0–255: расширенная команда (`0F 04/84`) у новых моделей, стандартная (`03 03/83`, LED подсветки) у старых Chroma, LED логотипа у моделей 2012–2014. Huntsman V3 Pro TKL пишет в слот активного профиля (чтение `05 84`). У моделей, где OpenRazer яркость пишет, но не читает (V2 Analog, Mini Analog, V3 Pro, V3 Pro Mini, V3 Pro 8KHz, V3 HE TKL 8KHz), её нет;
+  - частота (`00 40/C0`) только у Huntsman V2, V2 TKL, BlackWidow V4, V4 Pro, V4 75%, V4 TKL и V4 Low Profile TKL (по кабелю и HyperSpeed). Предлагаются 125, 500, 1000, 2000, 4000 и 8000 Гц, всё, что кодирует OpenRazer. Частоту выше своей клавиатура не примет, и BROKE сообщит, что изменение не подтвердилось;
+  - оптимизация переключателей у Huntsman V2 и V2 TKL: две записи (`02 02`, потом `02 15`), чтение `02 82`.
+- Не меняются: эффекты, макросы, цвет отдельных клавиш, яркость моделей без чтения, кейпады Tartarus/Orbweaver/Nostromo, ноутбуки Blade.
+- Источник: OpenRazer (GPL-2.0, `d2ef627`): `driver/razerkbd_driver.c`, `razerkbd_driver.h`, `razerchromacommon.c`, `razercommon.h`, прочитаны как текст. Код свой. BROKE на железе не проверялся.
+
 ## Гарнитуры по описанию HeadsetControl (2026-11-30)
 
 - Источник: HeadsetControl (github.com/Sapd/HeadsetControl, master bfe7376): `lib/devices/steelseries_arctis_7.hpp`, `steelseries_arctis_1.hpp`, `steelseries_arctis_nova_7.hpp`, `hyperx_cloud_alpha_wireless.hpp`, `protocols/steelseries_protocol.hpp`. Байты перенесены как данные (`headsets.ts`, `headsetSpecs`), общий движок — один.

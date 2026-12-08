@@ -10,6 +10,7 @@ import { isPulsarFamily } from "./hardware/pulsar";
 import { isMchose } from "./hardware/mchose";
 import { isMchoseV2 } from "./hardware/mchoseV2";
 import { isMchoseA5 } from "./hardware/mchoseA5";
+import { razerKeyboardModel } from "./hardware/razerKeyboard";
 import { isEgg } from "./hardware/endgame";
 import { keychronModelFor } from "./hardware/keychronMouse";
 import { isVaxee } from "./hardware/vaxee";
@@ -171,7 +172,9 @@ function groupProducts(granted: BrowserHidDevice[]) {
     // Razer: the 90-byte control report. Its name tells mouse/keyboard.
     if (group.some(razerInterface)) {
       device.razer = true;
-      if (device.category === "other")
+      // A known keyboard id wins: some also carry a mouse collection.
+      if (razerKeyboardModel(device)) device.category = "keyboard";
+      else if (device.category === "other")
         device.category =
           /blackwidow|huntsman|ornata|cynosa|deathstalker|keyboard|tartarus|orbweaver/i.test(
             device.name,
