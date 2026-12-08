@@ -4,8 +4,6 @@ import { findGrantedHid } from "@/services/browser";
 import type { BatteryHid } from "@/services/hardware/maya";
 import { hidKeyName, hidUsage } from "@/services/hardware/hidKeys";
 import {
-  XVI_ACTIONS,
-  XVI_BUTTONS,
   XVI_KEY_FN,
   XVI_MODIFIERS,
   XVI_DEBOUNCE,
@@ -17,7 +15,10 @@ import {
   xviInterface,
   xviModelFor,
   xviActionFor,
+  xviActionsFor,
+  xviButtonsFor,
   xviName,
+  type XviModel,
   type XviBinding,
   type XviChange,
   type XviState,
@@ -41,10 +42,12 @@ const bindingLabel = (b: XviBinding) => {
 
 /** One button at a time: a listed action, or a key with modifiers. */
 function XviButtons({
+  model,
   buttons,
   busy,
   onApply,
 }: {
+  model: XviModel;
   buttons: XviBinding[];
   busy: boolean;
   onApply: (index: number, binding: XviBinding, label: string) => void;
@@ -52,25 +55,35 @@ function XviButtons({
   const [index, setIndex] = useState(0);
   const [action, setAction] = useState("left");
   const [key, setKey] = useState<XviBinding | null>(null);
+  const names = xviButtonsFor(model);
+  const actions = xviActionsFor(model);
+  // LunaFury keeps Left as left click; macros there stay as they are.
+  const locked =
+    model.brand === "LunaFury" &&
+    (index === 0 ||
+      (!xviActionFor(buttons[index]) && buttons[index].fn !== XVI_KEY_FN));
   const current = buttons[index];
   const pick = (i: number) => {
     setIndex(i);
     const b = buttons[i];
     const a = xviActionFor(b);
-    setAction(a ? a.id : b.fn === XVI_KEY_FN ? "key" : "left");
+    setAction(
+      a && actions.includes(a) ? a.id : b.fn === XVI_KEY_FN ? "key" : "left",
+    );
     setKey(b.fn === XVI_KEY_FN ? b : null);
   };
   useEffect(() => pick(index), [buttons]); // eslint-disable-line react-hooks/exhaustive-deps
   const next =
-    action === "key" ? key : XVI_ACTIONS.find((a) => a.id === action)!.binding;
+    action === "key" ? key : actions.find((a) => a.id === action)!.binding;
   const changed =
     !!next &&
+    !locked &&
     (next.fn !== current.fn ||
       next.data.length !== current.data.length ||
       next.data.some((v, i) => v !== current.data[i]));
   return (
     <ConsoleModule
-      index="11"
+      index="12"
       title="Buttons"
       part="B02_GROUP_LeftButton"
       value={bindingLabel(current)}
@@ -81,7 +94,7 @@ function XviButtons({
         value={index}
         disabled={busy}
         onChange={pick}
-        options={XVI_BUTTONS.map((b, i) => ({
+        options={names.map((b, i) => ({
           value: i,
           label: b.name,
           name: `${b.name}: ${bindingLabel(buttons[i])}`,
@@ -91,11 +104,11 @@ function XviButtons({
         Action
         <select
           value={action}
-          disabled={busy}
-          aria-label={`Action for ${XVI_BUTTONS[index].name}`}
+          disabled={busy || locked}
+          aria-label={`Action for ${names[index].name}`}
           onChange={(e) => setAction(e.target.value)}
         >
-          {XVI_ACTIONS.map((a) => (
+          {actions.map((a) => (
             <option key={a.id} value={a.id}>
               {a.label}
             </option>
@@ -135,9 +148,16 @@ function XviButtons({
         changed={changed}
         busy={busy}
         onApply={() =>
-          next && onApply(index, next, `${XVI_BUTTONS[index].name} button`)
+          next && onApply(index, next, `${names[index].name} button`)
         }
       />
+      {locked && (
+        <p className="module-caption">
+          {index === 0
+            ? "Left stays left click on this mouse."
+            : "This button holds a macro or an action set in the vendor app; it is left as it is."}
+        </p>
+      )}
     </ConsoleModule>
   );
 }
@@ -360,9 +380,10 @@ export function XviConsole({ device }: { device: Device }) {
             ["motionSync", "Motion sync"],
             ["angleSnap", "Angle snapping"],
             ["ripple", "Ripple control"],
+            ["tracking", "20K FPS"],
           ] as const
         ).map(([key, title], i) =>
-          s[key] === null ? null : (
+          s[key] == null ? null : (
             <Choice
               key={key}
               index={5 + i}
@@ -379,7 +400,7 @@ export function XviConsole({ device }: { device: Device }) {
         )}
       {s && s.debounce !== null && (
         <Choice
-          index={8}
+          index={9}
           title="Debounce"
           part="B02_GROUP_LeftButton"
           current={s.debounce}
@@ -392,7 +413,7 @@ export function XviConsole({ device }: { device: Device }) {
       )}
       {s && s.sleep !== null && (
         <Choice
-          index={9}
+          index={10}
           title="Sleep"
           part={BATTERY}
           current={s.sleep}
@@ -405,7 +426,7 @@ export function XviConsole({ device }: { device: Device }) {
       )}
       {s && s.profiles !== null && (
         <Choice
-          index={10}
+          index={11}
           title="Onboard profile"
           part="B02_GROUP_MainPCB"
           current={s.profile}
@@ -418,6 +439,7 @@ export function XviConsole({ device }: { device: Device }) {
       )}
       {s?.buttons && (
         <XviButtons
+          model={s.model}
           buttons={s.buttons}
           busy={busy}
           onApply={(index, binding, label) =>

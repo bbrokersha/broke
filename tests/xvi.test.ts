@@ -21,7 +21,7 @@ class XviMouse {
   active = 2;
   dpi = [400, 800, 1600];
   lod = [1, 3];
-  flags: Record<number, number> = { 0x04: 0, 0x09: 1, 0x0a: 0 };
+  flags: Record<number, number> = { 0x04: 0, 0x09: 1, 0x0a: 0, 0x13: 0 };
   debounce = 4;
   sleep = 300;
   /** Hitscan button records by id: function, data (web app defaults). */
@@ -418,4 +418,48 @@ it("drives a Vancer Akitsu with only its hardware-checked settings", async () =>
   await expect(
     applyXvi(hid(m), { kind: "active", value: 1 }, 0),
   ).rejects.toThrow("does not support");
+});
+
+it("toggles Vancer 20K FPS with read back and leaves it off other brands", async () => {
+  const m = new XviMouse(0x373e, 0x0067);
+  expect((await readXvi(hid(m), 0)).tracking).toBe(false);
+  const s = await applyXvi(hid(m), { kind: "tracking", value: true }, 0);
+  expect(s.tracking).toBe(true);
+  expect(m.writes).toEqual([[1, 0x13, 2, 2, 1]]);
+  // WLmouse has no such command in its sources: not read, not written.
+  const w = new XviMouse();
+  expect((await readXvi(hid(w), 0)).tracking).toBeUndefined();
+  await expect(
+    applyXvi(hid(w), { kind: "tracking", value: true }, 0),
+  ).rejects.toThrow("does not support");
+});
+
+it("maps LunaFury's five buttons with Left fixed and macros left alone", async () => {
+  const m = new XviMouse(0x373e, 0x0033);
+  m.buttons[4] = [0x10, 1, 2]; // a macro on Back
+  const s = await readXvi(hid(m), 0);
+  // No read of 0x14: that is the bottom power button on this mouse.
+  expect(s.buttons).toHaveLength(5);
+  const key = { fn: 4, data: [1, 0x06] };
+  const after = await applyXvi(
+    hid(m),
+    { kind: "button", index: 1, binding: key },
+    0,
+  );
+  expect(after.buttons?.[1]).toEqual(key);
+  expect(m.writes).toEqual([[3, 0, 7, 2, 2, 0, 4, 2, 1, 6]]);
+  await expect(
+    applyXvi(hid(m), { kind: "button", index: 0, binding: key }, 0),
+  ).rejects.toThrow("Left stays");
+  await expect(
+    applyXvi(hid(m), { kind: "button", index: 4, binding: key }, 0),
+  ).rejects.toThrow("Macros");
+  await expect(
+    applyXvi(
+      hid(m),
+      { kind: "button", index: 2, binding: { fn: 8, data: [3] } },
+      0,
+    ),
+  ).rejects.toThrow("listed action");
+  expect(m.writes).toHaveLength(1);
 });

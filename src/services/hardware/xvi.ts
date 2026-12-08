@@ -67,7 +67,8 @@ type Feature =
   | "sleep"
   | "profiles"
   | "buttons"
-  | "buttonRate";
+  | "buttonRate"
+  | "tracking";
 const FEATURES: Record<XviModel["brand"], Feature[]> = {
   WLmouse: [
     "battery",
@@ -106,7 +107,8 @@ const FEATURES: Record<XviModel["brand"], Feature[]> = {
     "sleep",
   ],
   // Owner-checked on LUNA33 (docs/lunafury-testing.md).
-  LunaFury: ["battery", "active", "sleep", "profiles", "buttonRate"],
+  // Buttons: mouse, scroll, DPI, media and keyboard mappings were checked.
+  LunaFury: ["battery", "active", "sleep", "profiles", "buttonRate", "buttons"],
   // Every one checked on an Akitsu Medium 3950 (docs/vancer-akitsu.md).
   Vancer: [
     "battery",
@@ -116,6 +118,7 @@ const FEATURES: Record<XviModel["brand"], Feature[]> = {
     "ripple",
     "debounce",
     "sleep",
+    "tracking",
   ],
 };
 type Ids = { vendorId: number | null; productId: number | null };
@@ -187,6 +190,9 @@ export const XVI_BUTTONS = [
   { id: 0x14, name: "DPI" },
 ] as const;
 export type XviBinding = { fn: number; data: number[] };
+/** LunaFury maps five buttons; 0x14 is its bottom power button, not a key. */
+export const xviButtonsFor = (m: XviModel) =>
+  m.brand === "LunaFury" ? XVI_BUTTONS.slice(0, 5) : [...XVI_BUTTONS];
 /** The bindings the Hitscan web app names, as function id plus data. */
 export const XVI_ACTIONS: { id: string; label: string; binding: XviBinding }[] =
   (
@@ -220,6 +226,11 @@ export const XVI_MODIFIERS = [
   { bit: 4, label: "Alt" },
   { bit: 8, label: "Win/Cmd" },
 ] as const;
+/** LunaFury's configurator has no profile or polling switch action. */
+export const xviActionsFor = (m: XviModel) =>
+  m.brand === "LunaFury"
+    ? XVI_ACTIONS.filter((a) => a.id !== "profile" && a.id !== "polling")
+    : XVI_ACTIONS;
 const sameBinding = (a: XviBinding, b: XviBinding) =>
   a.fn === b.fn &&
   a.data.length === b.data.length &&
@@ -256,20 +267,30 @@ export type XviState = {
   buttons: XviBinding[] | null;
   /** Button scan rate in Hz; only on brands that have it. */
   buttonRate?: number | null;
+  /** 20K FPS tracking (Vancer); only on brands that have it. */
+  tracking?: boolean | null;
 };
 export type XviChange =
   | { kind: "hertz"; value: number }
   | { kind: "active"; value: number }
   | { kind: "dpi"; stage: number; value: number }
   | { kind: "lod"; value: number }
-  | { kind: "motionSync" | "angleSnap" | "ripple"; value: boolean }
+  | {
+      kind: "motionSync" | "angleSnap" | "ripple" | "tracking";
+      value: boolean;
+    }
   | { kind: "debounce"; value: number }
   | { kind: "sleep"; value: number }
   | { kind: "profile"; value: number }
   | { kind: "buttonRate"; value: number }
   | { kind: "button"; index: number; binding: XviBinding };
 
-const TOGGLE = { angleSnap: 0x04, motionSync: 0x09, ripple: 0x0a } as const;
+const TOGGLE = {
+  angleSnap: 0x04,
+  motionSync: 0x09,
+  ripple: 0x0a,
+  tracking: 0x13,
+} as const;
 
 class Unsupported extends Error {}
 type Send = (
@@ -390,7 +411,7 @@ async function readState(send: Send, model: XviModel): Promise<XviState> {
   });
   const buttons = await when("buttons", async () => {
     const list: XviBinding[] = [];
-    for (const { id } of XVI_BUTTONS) {
+    for (const { id } of xviButtonsFor(model)) {
       // Ask for ten data bytes, then again for the full length if longer.
       let r = await send(3, 0x80, 15, [profile, id, 0, 0xff, 10]);
       if (r[7] !== id) throw bad();
@@ -424,6 +445,9 @@ async function readState(send: Send, model: XviModel): Promise<XviState> {
       const v = (r[7] << 8) | r[8];
       return model.brand === "LunaFury" && v === 0xffff ? 0 : v;
     }),
+    ...(has("tracking")
+      ? { tracking: await flag("tracking", 0x80 | TOGGLE.tracking) }
+      : {}),
     ...(has("buttonRate")
       ? {
           buttonRate: await optional(async () => {
@@ -455,9 +479,18 @@ function check(change: XviChange, s: XviState) {
   }
   if (change.kind === "button") {
     if (s.buttons === null) refuse("The mouse does not support this setting.");
-    if (!XVI_BUTTONS[change.index]) refuse("Choose one of the six buttons.");
-    if (!xviActionFor(change.binding) && !validXviKey(change.binding))
+    if (!s.buttons![change.index]) refuse("Choose one of the listed buttons.");
+    const listed = xviActionsFor(s.model).some((a) =>
+      sameBinding(a.binding, change.binding),
+    );
+    if (!listed && !validXviKey(change.binding))
       refuse("Choose a listed action or a key.");
+    if (s.model.brand === "LunaFury") {
+      if (change.index === 0) refuse("Left stays Left click on this mouse.");
+      const now = s.buttons![change.index];
+      if (!xviActionFor(now) && !validXviKey(now))
+        refuse("Macros and unknown assignments stay as they are.");
+    }
     // Left click is kept on some button, or the mouse could not be used.
     const left = XVI_ACTIONS[0].binding;
     if (
