@@ -214,6 +214,7 @@ export function Choice({
   label,
   busy,
   onApply,
+  columns = Math.min(options.length, 4),
 }: {
   index: number;
   title: string;
@@ -224,6 +225,8 @@ export function Choice({
   label: string;
   busy: boolean;
   onApply: (v: number) => void;
+  /** Fewer for long option names. */
+  columns?: number;
 }) {
   const [picked, setPicked] = useState(current);
   useEffect(() => setPicked(current), [current]);
@@ -236,7 +239,7 @@ export function Choice({
     >
       <Segmented
         label={title}
-        columns={Math.min(options.length, 4)}
+        columns={columns}
         value={picked}
         disabled={busy}
         onChange={setPicked}

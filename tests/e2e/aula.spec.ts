@@ -1,0 +1,203 @@
+import { test, expect } from "@playwright/test";
+import { connectButton, noWebGlOnCI } from "./open-device";
+
+test.beforeEach(({ page }) => noWebGlOnCI(page));
+
+test("an AULA F75 opens as a keyboard; effect and brightness are changed and read back", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const st = { page: new Uint8Array(128), writes: 0 };
+    st.page[10] = 1; // Fixed on, slot 0
+    st.page[0x3a] = 6;
+    st.page[0x3b] = 0x27;
+    st.page[0x3a + 2] = 3; // Respire keeps its own brightness
+    st.page[0x7e] = 0x5a;
+    st.page[0x7f] = 0xa5;
+    let reply = new Uint8Array(519);
+    const k: any = {
+      vendorId: 0x258a,
+      productId: 0x010c,
+      productName: "USB DEVICE",
+      opened: false,
+      collections: [
+        {
+          usagePage: 0xff00,
+          usage: 1,
+          featureReports: [
+            { reportId: 6, items: [{ reportSize: 8, reportCount: 519 }] },
+          ],
+        },
+      ],
+      async open() {
+        k.opened = true;
+      },
+      async close() {
+        k.opened = false;
+      },
+      async sendFeatureReport(_id: number, p: Uint8Array) {
+        reply = new Uint8Array(519);
+        reply.set(p.subarray(0, 7));
+        if (p[0] === 0x82) reply.set([3, 0, 0, 0, 0, 0xcd], 7);
+        if (p[0] === 0x84) reply.set(st.page, 7);
+        if (p[0] === 0x04) {
+          st.page = p.slice(7, 7 + 128);
+          st.writes++;
+        }
+      },
+      async receiveFeatureReport(id: number) {
+        return new DataView(Uint8Array.from([id, ...reply]).buffer);
+      },
+    };
+    (window as any).kbd = st;
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [k]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+  await page.goto("/");
+  await connectButton(page).click();
+  await expect(page).toHaveURL(/#keyboard$/, { timeout: 15000 });
+  const panel = page.getByRole("region", { name: "Keyboard controls" });
+  await expect(panel.getByRole("heading", { name: "AULA F75" })).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(panel.getByRole("region", { name: "Brightness" })).toContainText(
+    "6 / 9",
+  );
+  expect(await page.evaluate(() => (window as any).kbd.writes)).toBe(0);
+
+  const effect = panel.getByRole("region", { name: "Lighting effect" });
+  await effect.getByRole("radio", { name: "Respire" }).click();
+  await effect.getByRole("button", { name: "Apply lighting effect" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Lighting effect applied and read back",
+    { timeout: 15000 },
+  );
+  const bright = panel.getByRole("region", { name: "Brightness" });
+  await expect(bright).toContainText("3 / 9");
+  await bright.getByRole("slider", { name: "Brightness" }).fill("8");
+  await bright.getByRole("button", { name: "Apply brightness" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Brightness applied and read back",
+    { timeout: 15000 },
+  );
+  const st = await page.evaluate(() => {
+    const s = (window as any).kbd;
+    return { writes: s.writes, page: Array.from(s.page as Uint8Array) };
+  });
+  expect(st.writes).toBe(2);
+  expect(st.page[10]).toBe(3);
+  expect(st.page[0x3a + 2]).toBe(8);
+  expect(st.page[0x3a]).toBe(6);
+  await expect(
+    page.getByRole("region", { name: "SinoWealth controls" }),
+  ).toHaveCount(0);
+  await panel.screenshot({ path: "outputs/broke-aula-f75-panel.png" });
+});
+
+test("an AULA MINI 60 HE PRO sets actuation and rapid trigger on every key and reads them back", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const blocks: Record<number, Uint8Array> = {
+      16: new Uint8Array(56),
+      17: new Uint8Array(64),
+      19: Uint8Array.from([
+        12, 255, 255, 255, 255, 0, 0, 0, 0, 5, 3, 0, 0, 0, 0xaa, 0x55,
+      ]),
+      23: new Uint8Array(1008),
+    };
+    blocks[16].set([0x52, 1], 8);
+    blocks[17][5] = 6;
+    const st = { writes: [] as number[], blocks };
+    const incoming = new Map<number, Uint8Array>();
+    const k: any = Object.assign(new EventTarget(), {
+      vendorId: 0x0c45,
+      productId: 0x80b2,
+      productName: "AULA MINI 60 HE PRO",
+      opened: false,
+      collections: [{ usagePage: 0xff68, usage: 0x61 }],
+      async open() {
+        k.opened = true;
+      },
+      async close() {
+        k.opened = false;
+      },
+      async sendReport(_id: number, p: Uint8Array) {
+        const [, cmd, length, lo, hi, , last] = p;
+        const addr = lo | (hi << 8);
+        const get = cmd < 32 ? cmd : cmd - 16;
+        if (cmd >= 32) {
+          const buf = incoming.get(cmd) ?? new Uint8Array(blocks[get].length);
+          buf.set(p.subarray(8, 8 + length), addr);
+          incoming.set(cmd, buf);
+          if (last) {
+            blocks[get] = buf;
+            incoming.delete(cmd);
+            st.writes.push(cmd);
+          }
+        }
+        const r = new Uint8Array(32);
+        r.set([0x55, cmd, length, lo, hi]);
+        if (cmd < 32) r.set(blocks[get].subarray(addr, addr + length), 8);
+        const e: any = new Event("inputreport");
+        e.data = new DataView(r.buffer);
+        setTimeout(() => k.dispatchEvent(e), 0);
+      },
+    });
+    (window as any).kbd = st;
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [k]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+  await page.goto("/");
+  await connectButton(page).click();
+  await expect(page).toHaveURL(/#keyboard$/, { timeout: 15000 });
+  const panel = page.getByRole("region", { name: "Keyboard controls" });
+  await expect(
+    panel.getByRole("heading", { name: "AULA MINI 60 HE PRO" }),
+  ).toBeVisible({ timeout: 15000 });
+  await expect(panel.getByText("firmware 1.52")).toBeVisible({
+    timeout: 15000,
+  });
+  const act = panel.getByRole("region", { name: "Actuation point" });
+  await expect(act).toContainText("Default, 1.50 mm");
+  await expect(
+    panel.getByRole("region", { name: "Polling rate" }),
+  ).toContainText("4000 Hz");
+  expect(await page.evaluate(() => (window as any).kbd.writes)).toEqual([]);
+
+  await act.getByRole("slider", { name: "Actuation, all keys" }).fill("80");
+  await act.getByRole("button", { name: "Apply actuation" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Actuation point applied and read back",
+    { timeout: 15000 },
+  );
+  await expect(act).toContainText("0.80 mm");
+
+  const rt = panel.getByRole("region", { name: "Rapid trigger" });
+  await rt.getByRole("radio", { name: "On" }).click();
+  await rt.getByRole("slider", { name: "Press sensitivity" }).fill("15");
+  await rt.getByRole("slider", { name: "Release sensitivity" }).fill("20");
+  await rt.getByRole("button", { name: "Apply rapid trigger" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Rapid trigger applied and read back",
+    { timeout: 15000 },
+  );
+  const st = await page.evaluate(() => {
+    const s = (window as any).kbd;
+    return { writes: s.writes, rt: Array.from(s.blocks[23] as Uint8Array) };
+  });
+  expect(st.writes).toEqual([39, 39]);
+  // Space (slot 83): axis 1, RT on, 0.80 mm, 0.15 / 0.20 mm.
+  expect(st.rt.slice(83 * 8, 84 * 8)).toEqual([1, 2, 80, 0, 15, 0, 20, 0]);
+  // A slot with no key stays untouched.
+  expect(st.rt.slice(1 * 8, 2 * 8)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+  await panel.screenshot({ path: "outputs/broke-aula-he-panel.png" });
+});

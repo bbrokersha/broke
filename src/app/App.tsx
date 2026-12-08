@@ -60,6 +60,12 @@ import { LogitechConsole } from "@/components/controls/LogitechConsole";
 import { RazerConsole } from "@/components/controls/RazerConsole";
 import { RazerKeyboardConsole } from "@/components/controls/RazerKeyboardConsole";
 import { razerKeyboardModel } from "@/services/hardware/razerKeyboard";
+import { isAulaF75 } from "@/services/hardware/aulaF75";
+import { isAulaHe } from "@/services/hardware/aulaHe";
+import {
+  AulaF75Console,
+  AulaHeConsole,
+} from "@/components/controls/AulaConsole";
 import { HeadsetSpecConsole } from "@/components/controls/HeadsetSpecConsole";
 import { SteelMouseConsole } from "@/components/controls/SteelMouseConsole";
 import { steelMouseSpecFor } from "@/services/hardware/steelseriesMice";
@@ -431,10 +437,18 @@ function DeviceSelection({
                 isLogitechG600(selected) ||
                 nxpModelFor(selected))
             ) && <MouseSettings />}
+          {kind === "keyboard" && selected && isAulaF75(selected) && (
+            <AulaF75Console key={selected.id} device={selected} />
+          )}
+          {kind === "keyboard" && selected && isAulaHe(selected) && (
+            <AulaHeConsole key={selected.id} device={selected} />
+          )}
           {selected &&
             kind === "keyboard" &&
             !selected.hidpp &&
             !selected.razer &&
+            !isAulaF75(selected) &&
+            !isAulaHe(selected) &&
             (selected.via && !isK3Pro(selected) ? (
               <ViaConsole key={selected.id} device={selected} />
             ) : (

@@ -11,6 +11,8 @@ import { isMchose } from "./hardware/mchose";
 import { isMchoseV2 } from "./hardware/mchoseV2";
 import { isMchoseA5 } from "./hardware/mchoseA5";
 import { razerKeyboardModel } from "./hardware/razerKeyboard";
+import { isAulaF75 } from "./hardware/aulaF75";
+import { isAulaHe } from "./hardware/aulaHe";
 import { isEgg } from "./hardware/endgame";
 import { keychronModelFor } from "./hardware/keychronMouse";
 import { isVaxee } from "./hardware/vaxee";
@@ -96,7 +98,9 @@ export const chooserFilters: {
     { vendorId: 0x03f0 }, // HP / HyperX headsets
     { vendorId: 0x1b1c }, // Corsair
     { vendorId: 0x0b05 }, // ASUS ROG / TUF mice
-    { vendorId: 0x258a }, // SinoWealth (Glorious, Machenike, Marvo…)
+    { vendorId: 0x258a }, // SinoWealth (Glorious, Machenike, Marvo, AULA F75)
+    { vendorId: 0x0c45, productId: 0x80a2 }, // AULA MINI 60 HE PRO
+    { vendorId: 0x0c45, productId: 0x80b2 }, // AULA MINI 60 HE PRO
     { vendorId: 0x3794 }, // Glorious (Model O Eternal)
     { vendorId: 0x22d4, productId: 0x1503 }, // Glorious Model I
     { vendorId: 0x3151, productId: 0x402d }, // GearHub-V5 receiver (AJAZZ, Attack Shark, Lingbao)
@@ -182,6 +186,8 @@ function groupProducts(granted: BrowserHidDevice[]) {
             ? "keyboard"
             : "mouse";
     }
+    // AULA: the vendor interface alone says nothing; the ids do.
+    if (isAulaF75(device) || isAulaHe(device)) device.category = "keyboard";
     // Logitech HID++ (also its receivers, whose name says nothing).
     if (group.some(hidppInterface)) {
       device.hidpp = true;
