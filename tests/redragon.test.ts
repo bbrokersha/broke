@@ -182,3 +182,124 @@ describe("Redragon Holtek mice", () => {
     await expect(readRedragon(hid(m), 0)).rejects.toThrow("busy");
   });
 });
+
+/** Factory button slots and lighting, as the M612 notes list them. */
+function factory(m: Holtek) {
+  const slots: [number, number[]][] = [
+    [0x00, [0x81]],
+    [0x04, [0x82]],
+    [0x08, [0x83]],
+    [0x0c, [0x99, 0x81, 0x03]],
+    [0x10, [0x85]],
+    [0x14, [0x84]],
+    [0x18, [0x8a]],
+    [0x1c, [0x89]],
+    [0x20, [0x9b, 0x08]],
+    [0x28, [0x8b]],
+    [0x2c, [0x8c]],
+  ];
+  for (const [o, b] of slots) m.mem.set(b, 0x142 + o);
+  m.mem[0x446] = 0x10; // static
+  m.mem.set([1, 0xff, 0x00, 0x00, 1, 8, 0, 3], 0x468);
+  m.mem.set([1, 0x00, 0x00, 0xff, 1, 5, 0, 2], 0x458); // breathing's own
+  return m;
+}
+
+describe("Redragon buttons and lighting", () => {
+  it("decodes factory buttons and the M612 effect", async () => {
+    const s = await readRedragon(hid(factory(new Holtek())), 0);
+    expect(s.buttons?.map((b) => b.action)).toEqual([
+      "Left click",
+      "Right click",
+      "Middle click",
+      "Rapid fire",
+      "Forward",
+      "Back",
+      "DPI up",
+      "DPI down",
+      "Lighting effect cycle",
+      "Scroll up",
+      "Scroll down",
+    ]);
+    expect(s.light).toEqual({
+      mode: "Static",
+      color: "#ff0000",
+      speed: null,
+      brightness: 3,
+    });
+    // The M901's layout is not verified: neither is read.
+    const m901 = await readRedragon(hid(new Holtek(0xfc5e, 0x60)), 0);
+    expect(m901.buttons).toBeNull();
+    expect(m901.light).toBeNull();
+  });
+
+  it("writes a shortcut and a plain key with each model's prefix", async () => {
+    const m = factory(new Holtek());
+    const s = await applyRedragon(
+      hid(m),
+      { kind: "button", index: 4, action: "Copy (Ctrl+C)" },
+      0,
+    );
+    expect(s.buttons?.[4].action).toBe("Copy (Ctrl+C)");
+    expect(m.writes).toEqual([[0x152, 0x8f, 0x01, 0x06, 0]]);
+    await applyRedragon(
+      hid(m),
+      { kind: "button", index: 5, action: "Key A" },
+      0,
+    );
+    expect(m.writes[1]).toEqual([0x156, 0x8f, 0, 0x04, 0]);
+
+    const m724 = new Holtek(0xfc7a);
+    m724.mem.set([0x81], 0x142);
+    await applyRedragon(
+      hid(m724),
+      { kind: "button", index: 3, action: "Key A" },
+      0,
+    );
+    expect(m724.writes).toEqual([[0x14e, 0x90, 0, 0x04, 0]]);
+  });
+
+  it("keeps left click on some button and leaves vendor actions alone", async () => {
+    const m = factory(new Holtek());
+    await expect(
+      applyRedragon(hid(m), { kind: "button", index: 0, action: "Back" }, 0),
+    ).rejects.toThrow("Keep Left click");
+    m.mem.set([0xa5, 0x01, 0x02, 0x03], 0x142 + 0x18);
+    const s = await readRedragon(hid(m), 0);
+    expect(s.buttons?.[6].action).toBe("Vendor action (a5 01 02 03)");
+    expect(m.writes).toEqual([]);
+  });
+
+  it("switches effect keeping its own values, then sets colour and speed", async () => {
+    const m = factory(new Holtek());
+    const s = await applyRedragon(
+      hid(m),
+      { kind: "light", mode: "Breathing" },
+      0,
+    );
+    expect(s.light).toEqual({
+      mode: "Breathing",
+      color: "#0000ff",
+      speed: 4,
+      brightness: 2,
+    });
+    // Block first, then the selector, in one session.
+    expect(m.writes).toEqual([
+      [0x458, 1, 0x00, 0x00, 0xff, 1, 5, 0, 2],
+      [0x446, 0x04, 0],
+    ]);
+    m.writes = [];
+    const t = await applyRedragon(
+      hid(m),
+      { kind: "light", mode: "Breathing", color: "#00FF80", speed: 8 },
+      0,
+    );
+    expect(t.light).toMatchObject({ color: "#00ff80", speed: 8 });
+    expect(m.writes[0]).toEqual([0x458, 1, 0x00, 0xff, 0x80, 1, 1, 0, 2]);
+    const off = await applyRedragon(hid(m), { kind: "light", mode: "Off" }, 0);
+    expect(off.light?.mode).toBe("Off");
+    await expect(
+      applyRedragon(hid(m), { kind: "light", mode: "Flash" }, 0),
+    ).rejects.toThrow("listed lighting effect");
+  });
+});

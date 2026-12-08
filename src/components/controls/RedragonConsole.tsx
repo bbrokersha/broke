@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { ApplyRow, Choice, ConsoleModule, Segmented } from "./console";
 import { findGrantedHid } from "@/services/browser";
 import {
+  REDRAGON_EFFECTS,
   REDRAGON_LOD,
   REDRAGON_RATES,
   applyRedragon,
   readRedragon,
+  redragonActions,
   redragonInterface,
   redragonModelFor,
   redragonSnap,
@@ -28,8 +30,14 @@ export function RedragonConsole({ device }: { device: Device }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
+  const [button, setButton] = useState(0);
+  const [pick, setPick] = useState("");
+  const [color, setColor] = useState("#ff0000");
   const adopt = (x: RedragonState) => {
     setS(x);
+    const b = x.buttons?.[button] ?? x.buttons?.[0];
+    if (b) setPick(b.action);
+    if (x.light?.color) setColor(x.light.color);
     setDpi(String(x.stages[stage - 1] ?? ""));
   };
   const raw = async () => {
@@ -76,6 +84,10 @@ export function RedragonConsole({ device }: { device: Device }) {
       : null;
   const min = model?.labels[0] ?? 0;
   const max = model?.labels[model.labels.length - 1] ?? 0;
+  const bound = s?.buttons?.[button];
+  const actions = s ? redragonActions(s.model) : [];
+  const light = s?.light;
+  const effect = REDRAGON_EFFECTS.find((e) => e.name === light?.mode);
   return (
     <section
       className="mouse-console"
@@ -100,8 +112,9 @@ export function RedragonConsole({ device }: { device: Device }) {
         Each change is written, then read back from the mouse. Built from notes
         in which these settings were written and read back on physical Redragon
         mice; not yet checked by BROKE. Stages, polling and lift-off belong to
-        the active profile. Buttons, macros and lighting stay in the Redragon
-        software.
+        the active profile. Macros stay in the Redragon software.
+        {s && !s.buttons && " So do buttons on this model."}
+        {s && !s.light && " Lighting is not changed here on this model."}
       </p>
 
       {s && (
@@ -211,6 +224,165 @@ export function RedragonConsole({ device }: { device: Device }) {
           busy={busy}
           onApply={(v) => apply({ kind: "lod", value: v }, "Lift-off distance")}
         />
+      )}
+
+      {s?.buttons && bound && (
+        <ConsoleModule
+          index="05"
+          title="Buttons"
+          part="B02_GROUP_LeftButton"
+          value={bound.action}
+        >
+          <Segmented
+            label="Button"
+            columns={3}
+            value={button}
+            disabled={busy}
+            onChange={(v) => {
+              setButton(v);
+              setPick(s.buttons![v].action);
+            }}
+            options={s.buttons.map((b, i) => ({
+              value: i,
+              label: b.name,
+              name: `${b.name}: ${b.action}`,
+              note: b.action,
+            }))}
+          />
+          <label className="setting-field">
+            {bound.name} does
+            <select
+              value={pick}
+              disabled={busy}
+              aria-label={`Action for ${bound.name}`}
+              onChange={(e) => setPick(e.target.value)}
+            >
+              {!actions.includes(bound.action) && (
+                <option value={bound.action}>{bound.action}</option>
+              )}
+              {actions.map((a) => (
+                <option key={a} value={a}>
+                  {a}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ApplyRow
+            from={bound.action}
+            to={pick}
+            label="Apply button"
+            changed={pick !== bound.action && actions.includes(pick)}
+            busy={busy}
+            onApply={() =>
+              apply(
+                { kind: "button", index: button, action: pick },
+                `${bound.name} button`,
+              )
+            }
+          />
+          <p className="module-caption">
+            Buttons belong to the active profile. Left click must stay on at
+            least one button. Macros and other vendor actions are shown and left
+            as they are.
+          </p>
+        </ConsoleModule>
+      )}
+      {s && light && (
+        <ConsoleModule
+          index="06"
+          title="Lighting"
+          part={PCB}
+          value={light.mode ?? "Unknown"}
+        >
+          <Segmented
+            label="Effect"
+            columns={3}
+            value={REDRAGON_EFFECTS.findIndex((e) => e.name === light.mode)}
+            disabled={busy}
+            onChange={(i) =>
+              apply(
+                { kind: "light", mode: REDRAGON_EFFECTS[i].name },
+                "Lighting effect",
+              )
+            }
+            options={REDRAGON_EFFECTS.filter(
+              (e) => e.write || e.name === light.mode,
+            ).map((e) => ({
+              value: REDRAGON_EFFECTS.indexOf(e),
+              label: e.name,
+              name: `Lighting: ${e.name}`,
+              live: e.name === light.mode,
+            }))}
+          />
+          {effect?.write && effect.color && (
+            <>
+              <label className="setting-field">
+                Colour
+                <input
+                  type="color"
+                  value={color}
+                  disabled={busy}
+                  aria-label="Lighting colour"
+                  onChange={(e) => setColor(e.target.value)}
+                />
+              </label>
+              <ApplyRow
+                from={light.color ?? "—"}
+                to={color}
+                label="Apply colour"
+                changed={color.toLowerCase() !== light.color}
+                busy={busy}
+                onApply={() =>
+                  apply(
+                    { kind: "light", mode: effect.name, color },
+                    "Lighting colour",
+                  )
+                }
+              />
+            </>
+          )}
+          {effect?.write && effect.speed && light.speed !== null && (
+            <Choice
+              index={7}
+              title="Effect speed"
+              part={PCB}
+              current={light.speed}
+              options={[1, 2, 3, 4, 5, 6, 7, 8]}
+              show={String}
+              label="Apply speed"
+              busy={busy}
+              onApply={(v) =>
+                apply(
+                  { kind: "light", mode: effect.name, speed: v },
+                  "Effect speed",
+                )
+              }
+            />
+          )}
+          {effect?.write && light.brightness !== null && (
+            <Choice
+              index={8}
+              title="Brightness"
+              part={PCB}
+              current={light.brightness}
+              options={[1, 2, 3]}
+              show={(v) => ["Low", "Medium", "High"][v - 1]}
+              label="Apply brightness"
+              busy={busy}
+              onApply={(v) =>
+                apply(
+                  { kind: "light", mode: effect.name, brightness: v },
+                  "Brightness",
+                )
+              }
+            />
+          )}
+          <p className="module-caption">
+            Lighting is shared by all profiles. Each effect keeps its own
+            colour, speed and brightness. Flash is shown but set only in the
+            Redragon software.
+          </p>
+        </ConsoleModule>
       )}
 
       <div
