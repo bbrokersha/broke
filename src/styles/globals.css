@@ -2462,6 +2462,42 @@ body {
   background: #292929;
   color: #eee;
 }
+.setting-field input[type="text"],
+.hero84-steps select,
+.hero84-steps input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #666;
+  background: #292929;
+  color: #eee;
+  padding: 10px;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+}
+.setting-field input[type="text"]:focus-visible,
+.hero84-steps select:focus-visible,
+.hero84-steps input:focus-visible {
+  outline: 1px solid #ddd;
+  outline-offset: 2px;
+}
+/* HERO84 macro editor: key, press or release, wait, remove. */
+.hero84-steps {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.hero84-steps li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 5.5rem auto;
+  gap: 6px;
+  align-items: center;
+}
+.hero84-steps .console-read {
+  padding: 10px 12px;
+}
 
 /* Hint that the keymap continues sideways; the fade clears at the scroll end. */
 .keymap-scroll {

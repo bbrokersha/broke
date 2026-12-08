@@ -244,13 +244,17 @@ export type AulaHero84Change =
 const sum = (b: Uint8Array) =>
   (0xff - ((REPORT + b.reduce((a, v) => a + v, 0)) & 0xff)) & 0xff;
 
-type Request = (
+/** One packet of the transport; `total` and `idx` split a long transfer. */
+export type AulaHero84Request = (
   cmd: number,
   zone: number,
   data?: number[],
+  total?: number,
+  idx?: number,
 ) => Promise<Uint8Array>;
+type Request = AulaHero84Request;
 
-async function withHero84<T>(
+export async function withHero84<T>(
   device: AulaHero84Hid,
   run: (request: Request) => Promise<T>,
   timeout: number,
@@ -288,10 +292,11 @@ async function withHero84<T>(
     waiting = null;
     w.done(r.slice());
   };
-  const request: Request = (cmd, zone, data = []) =>
+  const request: Request = (cmd, zone, data = [], total = 1, idx = 0) =>
     new Promise((resolve, reject) => {
+      if (data.length > 56) throw new Error("A packet carries 56 bytes.");
       const packet = new Uint8Array(63);
-      packet.set([cmd, zone, 0, 1, 0, data.length, ...data]);
+      packet.set([cmd, zone, 0, total, idx, data.length, ...data]);
       packet[62] = sum(packet.subarray(0, 62));
       const timer = setTimeout(() => {
         waiting = null;

@@ -48,6 +48,27 @@ import {
   type AulaHero84State,
   type AulaHero84Toggle,
 } from "@/services/hardware/aulaHero84";
+import {
+  AULA_HERO84_ACTIONS,
+  AULA_HERO84_FACTORY,
+  AULA_HERO84_LAYERS,
+  AULA_HERO84_MACRO_KEYS,
+  AULA_HERO84_MACRO_LIMITS,
+  AULA_HERO84_MACRO_MODES,
+  MACRO_KEY,
+  actionName,
+  encodeMacros,
+  macroAction,
+  offeredAction,
+  readAulaHero84Keymap,
+  readMacroAction,
+  remapAulaHero84,
+  saveAulaHero84Macros,
+  type AulaHero84Keymap,
+  type AulaHero84Macro,
+  type AulaHero84MacroStep,
+  type AulaHero84Remap,
+} from "@/services/hardware/aulaHero84Keymap";
 import type { Device } from "@/types/device";
 
 const KEYS = "B03_GRP_KEYCAPS";
@@ -622,16 +643,19 @@ function Hero84Map({
   picked,
   busy,
   onToggle,
+  prefix = "",
 }: {
   picked: number[] | null;
   busy: boolean;
   onToggle: (pos: number) => void;
+  /** Starts each key's name, to tell two maps apart. */
+  prefix?: string;
 }) {
   return (
     <div
       className="via-keymap"
       role="group"
-      aria-label="HERO84 keys"
+      aria-label={`${prefix}HERO84 keys`}
       style={{ aspectRatio: "16 / 6" }}
     >
       {HERO84_ROWS.flatMap((row, y) => {
@@ -645,7 +669,7 @@ function Hero84Map({
               type="button"
               className="via-key"
               aria-pressed={picked ? picked.includes(pos) : true}
-              aria-label={`Key ${label}`}
+              aria-label={`${prefix}Key ${label}`}
               disabled={busy}
               style={{
                 left: `${(left / 16) * 100}%`,
@@ -829,9 +853,388 @@ function Lighting({
   );
 }
 
-/** AULA HERO84 HE by cable (aulaHero84.ts). */
+const keyLabel = (pos: number) =>
+  HERO84_ROWS.flat().find(([, p]) => p === pos)?.[0] ?? `Key ${pos}`;
+const listed = (a: number) =>
+  AULA_HERO84_ACTIONS.some((g) => g.items.some(([, v]) => v === a));
+const usedMacros = (map: AulaHero84Keymap) =>
+  Math.max(
+    -1,
+    ...map.layers.flatMap((l) =>
+      Object.values(l).map((a) => readMacroAction(a)?.index ?? -1),
+    ),
+  );
+
+/** BUTTON page of AULA's driver: one key's action on one layer. */
+function Hero84Remap({
+  map,
+  busy,
+  onApply,
+}: {
+  map: AulaHero84Keymap;
+  busy: boolean;
+  onApply: (r: AulaHero84Remap, label: string) => void;
+}) {
+  const [layer, setLayer] = useState(0);
+  const [pos, setPos] = useState(1);
+  const current = map.layers[layer][pos];
+  const [pick, setPick] = useState(current);
+  useEffect(() => setPick(current), [current, layer, pos]);
+  const macros = map.macros ?? [];
+  const m = readMacroAction(pick);
+  const factory = AULA_HERO84_FACTORY[pos];
+  const name = (a: number) => actionName(a, map.macros);
+  const value = m ? `m:${m.index}` : String(pick);
+  const where = `${keyLabel(pos)} on the ${AULA_HERO84_LAYERS[layer]} layer`;
+  return (
+    <ConsoleModule
+      index="14"
+      title="Key remap"
+      part={KEYS}
+      value={`${AULA_HERO84_LAYERS[layer]} layer`}
+    >
+      <Segmented
+        label="Layer"
+        columns={3}
+        value={layer}
+        disabled={busy}
+        onChange={setLayer}
+        options={AULA_HERO84_LAYERS.map((n, v) => ({
+          value: v,
+          label: n,
+          name: `${n} layer`,
+          live: false,
+        }))}
+      />
+      <Hero84Map prefix="Remap " picked={[pos]} busy={busy} onToggle={setPos} />
+      <label className="setting-field">
+        {where} does
+        <select
+          value={value}
+          disabled={busy}
+          aria-label="Key action"
+          onChange={(e) => {
+            const v = e.target.value;
+            setPick(
+              v.startsWith("m:")
+                ? macroAction(Number(v.slice(2)), 1, 1)
+                : Number(v),
+            );
+          }}
+        >
+          {!listed(current) && (
+            <option value={readMacroAction(current) ? value : current}>
+              {name(current)}
+            </option>
+          )}
+          {AULA_HERO84_ACTIONS.map((g) => (
+            <optgroup key={g.group} label={g.group}>
+              {g.items.map(([n, v]) => (
+                <option key={v} value={String(v)}>
+                  {n}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+          {macros.length > 0 && (
+            <optgroup label="Macros">
+              {macros.map((x, i) => (
+                <option key={x.name} value={`m:${i}`}>
+                  {x.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+      </label>
+      {m && (
+        <Segmented
+          label="Macro playback"
+          columns={3}
+          value={m.mode}
+          disabled={busy}
+          onChange={(mode) => setPick(macroAction(m.index, mode, 1))}
+          options={AULA_HERO84_MACRO_MODES.map((x) => ({
+            value: x.id,
+            label: x.name,
+            name: `Macro playback ${x.name.toLowerCase()}`,
+            live: readMacroAction(current)?.mode === x.id,
+          }))}
+        />
+      )}
+      {m && m.mode === 1 && (
+        <label className="setting-field">
+          Times
+          <input
+            type="number"
+            min={1}
+            max={AULA_HERO84_MACRO_LIMITS.count}
+            value={m.count}
+            disabled={busy}
+            aria-label="Macro runs"
+            onChange={(e) => {
+              const n = Math.round(Number(e.target.value)) || 1;
+              const count = Math.min(
+                AULA_HERO84_MACRO_LIMITS.count,
+                Math.max(1, n),
+              );
+              setPick(macroAction(m.index, 1, count));
+            }}
+          />
+        </label>
+      )}
+      <button
+        type="button"
+        className="console-read"
+        disabled={busy || pick === factory}
+        onClick={() => setPick(factory)}
+      >
+        {`Factory: ${name(factory)}`}
+      </button>
+      <ApplyRow
+        from={name(current)}
+        to={`${name(pick)}${m ? `, ${AULA_HERO84_MACRO_MODES.find((x) => x.id === m.mode)?.name.replace("N", String(m.count)) ?? ""}` : ""}`}
+        label="Apply key action"
+        changed={pick !== current && offeredAction(pos, pick, macros.length)}
+        busy={busy}
+        onApply={() => onApply({ layer, keys: { [pos]: pick } }, `${where}`)}
+      />
+      <p className="module-caption">
+        Pick a key, then what it does. The Fn layer works while Fn is held, the
+        Fn1 layer while a key set to Fn1 is held. Keep Fn on the Standard layer,
+        or the Fn layers can no longer be reached. Factory is the key
+        AULA&apos;s driver lists for this place.
+      </p>
+    </ConsoleModule>
+  );
+}
+
+const stepId = (s: { kind: number; value: number }) => `${s.kind}:${s.value}`;
+
+/** MACRO page of AULA's driver, without recording. */
+function Hero84Macros({
+  map,
+  busy,
+  onApply,
+}: {
+  map: AulaHero84Keymap;
+  busy: boolean;
+  onApply: (list: AulaHero84Macro[]) => void;
+}) {
+  const saved = map.macros ?? [];
+  const [draft, setDraft] = useState(saved);
+  const [cur, setCur] = useState(0);
+  useEffect(() => {
+    setDraft(saved);
+    setCur((c) => Math.min(c, Math.max(saved.length - 1, 0)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [map]);
+  const lim = AULA_HERO84_MACRO_LIMITS;
+  const bytes = encodeMacros(draft).length;
+  const used = usedMacros(map);
+  const macro = draft[cur];
+  const edit = (m: AulaHero84Macro) =>
+    setDraft(draft.map((x, i) => (i === cur ? m : x)));
+  const setStep = (i: number, p: Partial<AulaHero84MacroStep>) =>
+    macro &&
+    edit({
+      ...macro,
+      steps: macro.steps.map((s, j) => (j === i ? { ...s, ...p } : s)),
+    });
+  const add = () => {
+    let n = draft.length + 1;
+    while (draft.some((x) => x.name === `Macro ${n}`)) n++;
+    const press = { kind: MACRO_KEY, value: 0x04, delay: 20 };
+    setDraft([
+      ...draft,
+      {
+        name: `Macro ${n}`,
+        steps: [
+          { ...press, down: true },
+          { ...press, down: false },
+        ],
+      },
+    ]);
+    setCur(draft.length);
+  };
+  const changed = JSON.stringify(draft) !== JSON.stringify(saved);
+  return (
+    <ConsoleModule
+      index="15"
+      title="Macros"
+      part={KEYS}
+      value={`${saved.length} on the keyboard`}
+    >
+      {draft.length > 0 && (
+        <Segmented
+          label="Macro"
+          columns={3}
+          value={cur}
+          disabled={busy}
+          onChange={setCur}
+          options={draft.map((x, i) => ({
+            value: i,
+            label: x.name || `Macro ${i + 1}`,
+            name: `Edit macro ${i + 1}`,
+            live: false,
+          }))}
+        />
+      )}
+      <button
+        type="button"
+        className="console-read"
+        disabled={busy || draft.length >= lim.macros}
+        onClick={add}
+      >
+        New macro
+      </button>
+      {macro && (
+        <>
+          <label className="setting-field">
+            Name
+            <input
+              type="text"
+              maxLength={lim.name}
+              value={macro.name}
+              disabled={busy}
+              aria-label="Macro name"
+              onChange={(e) => edit({ ...macro, name: e.target.value })}
+            />
+          </label>
+          <ol className="hero84-steps" aria-label="Macro steps">
+            {macro.steps.map((s, i) => (
+              <li key={i}>
+                <select
+                  value={stepId(s)}
+                  disabled={busy}
+                  aria-label={`Step ${i + 1} key`}
+                  onChange={(e) => {
+                    const [kind, value] = e.target.value.split(":").map(Number);
+                    setStep(i, { kind, value });
+                  }}
+                >
+                  {AULA_HERO84_MACRO_KEYS.map(([n, kind, value]) => (
+                    <option key={`${kind}:${value}`} value={`${kind}:${value}`}>
+                      {n}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={s.down ? "down" : "up"}
+                  disabled={busy}
+                  aria-label={`Step ${i + 1} press or release`}
+                  onChange={(e) =>
+                    setStep(i, { down: e.target.value === "down" })
+                  }
+                >
+                  <option value="down">Press</option>
+                  <option value="up">Release</option>
+                </select>
+                <input
+                  type="number"
+                  min={0}
+                  max={lim.delay}
+                  value={s.delay}
+                  disabled={busy}
+                  aria-label={`Step ${i + 1} wait, ms`}
+                  onChange={(e) =>
+                    setStep(i, {
+                      delay: Math.min(
+                        lim.delay,
+                        Math.max(0, Math.round(Number(e.target.value)) || 0),
+                      ),
+                    })
+                  }
+                />
+                <button
+                  type="button"
+                  className="console-read"
+                  disabled={busy || macro.steps.length < 2}
+                  aria-label={`Remove step ${i + 1}`}
+                  onClick={() =>
+                    edit({
+                      ...macro,
+                      steps: macro.steps.filter((_, j) => j !== i),
+                    })
+                  }
+                >
+                  ×
+                </button>
+              </li>
+            ))}
+          </ol>
+          <button
+            type="button"
+            className="console-read"
+            disabled={busy}
+            onClick={() =>
+              edit({
+                ...macro,
+                steps: [...macro.steps, { ...macro.steps.at(-1)! }],
+              })
+            }
+          >
+            Add step
+          </button>
+          <button
+            type="button"
+            className="console-read"
+            disabled={busy || cur <= used || draft.length < 2}
+            onClick={() => {
+              setDraft(draft.filter((_, i) => i !== cur));
+              setCur(Math.max(0, cur - 1));
+            }}
+          >
+            Delete macro
+          </button>
+        </>
+      )}
+      <ApplyRow
+        from={`${saved.length} macro${saved.length === 1 ? "" : "s"}`}
+        to={`${draft.length} macro${draft.length === 1 ? "" : "s"}, ${bytes} of ${lim.bytes} bytes`}
+        label="Apply macros"
+        changed={changed && draft.length > 0 && bytes <= lim.bytes}
+        busy={busy}
+        onApply={() => onApply(draft)}
+      />
+      <p className="module-caption">
+        A step presses or releases a key or a mouse button, then waits. BROKE
+        does not record typing; add the steps by hand. Give a macro to a key
+        under Key remap. A macro that a key plays, and any macro before it,
+        cannot be deleted; at least one macro stays on the keyboard.
+      </p>
+    </ConsoleModule>
+  );
+}
+
+type Hero84All = {
+  main: AulaHero84State;
+  map: AulaHero84Keymap | null;
+  mapError: string;
+};
+type Hero84Any =
+  | AulaHero84Change
+  | { kind: "remap"; value: AulaHero84Remap }
+  | { kind: "macros"; value: AulaHero84Macro[] };
+
+/** Keymap read on its own, so the other settings work when it fails. */
+async function hero84Keymap(hid: AulaHero84Hid) {
+  try {
+    return { map: await readAulaHero84Keymap(hid), mapError: "" };
+  } catch (e) {
+    return {
+      map: null,
+      mapError: e instanceof Error ? e.message : "The keyboard did not answer.",
+    };
+  }
+}
+
+/** AULA HERO84 HE by cable (aulaHero84.ts, aulaHero84Keymap.ts). */
 export function AulaHero84Console({ device }: { device: Device }) {
-  const [s, setS] = useState<AulaHero84State | null>(null);
+  const [all, setAll] = useState<Hero84All | null>(null);
+  const allRef = useRef<Hero84All | null>(null);
+  allRef.current = all;
+  const s = all?.main ?? null;
   /** null: every key (Global settings); else the keys picked on the map. */
   const [picked, setPicked] = useState<number[] | null>(null);
   const [sw, setSw] = useState(8);
@@ -843,13 +1246,28 @@ export function AulaHero84Console({ device }: { device: Device }) {
   const [deadOn, setDeadOn] = useState(true);
   const [top, setTop] = useState(AULA_HERO84_DEAD_TOP_MIN);
   const [bottom, setBottom] = useState(0);
-  const k = useKeyboard<AulaHero84State, AulaHero84Change>(
+  const k = useKeyboard<Hero84All, Hero84Any>(
     device,
     aulaHero84Interface,
-    (hid) => readAulaHero84(hid as AulaHero84Hid),
-    (hid, c) => applyAulaHero84(hid as AulaHero84Hid, c),
-    setS,
+    async (hid: AulaHero84Hid) => ({
+      main: await readAulaHero84(hid),
+      ...(await hero84Keymap(hid)),
+    }),
+    async (hid: AulaHero84Hid, c) => {
+      const was = allRef.current!;
+      if (c.kind === "remap")
+        return { ...was, map: await remapAulaHero84(hid, c.value) };
+      if (c.kind === "macros")
+        return { ...was, map: await saveAulaHero84Macros(hid, c.value) };
+      const main = await applyAulaHero84(hid, c);
+      // Keys and macros belong to the profile.
+      return c.kind === "profile"
+        ? { main, ...(await hero84Keymap(hid)) }
+        : { ...was, main };
+    },
+    setAll,
   );
+  const map = all?.map ?? null;
   const t = s?.travel ?? null;
   const targets = picked ?? AULA_HERO84_KEYS;
   const sum = t && targets.length ? summarizeHero84(t, targets) : null;
@@ -1243,11 +1661,33 @@ export function AulaHero84Console({ device }: { device: Device }) {
           }
         />
       )}
+      {s && map && (
+        <Hero84Remap
+          map={map}
+          busy={k.busy}
+          onApply={(value, label) => k.apply({ kind: "remap", value }, label)}
+        />
+      )}
+      {s && map && map.macros && (
+        <Hero84Macros
+          map={map}
+          busy={k.busy}
+          onApply={(value) => k.apply({ kind: "macros", value }, "Macros")}
+        />
+      )}
+      {s && !map && all?.mapError && (
+        <p className="console-note">
+          {`The key layout could not be read (${all.mapError}), so key remapping and macros stay in the AULA driver.`}
+        </p>
+      )}
+      {s && map && !map.macros && map.macroNote && (
+        <p className="console-note">{map.macroNote}</p>
+      )}
       {s && (
         <p className="console-note">
           Not here yet: calibration mode and the live travel view (they touch
-          the stored sensor range), key remapping, macros, advanced keys and
-          rhythm lighting. Use the AULA driver for those.
+          the stored sensor range), macro recording, advanced keys and rhythm
+          lighting. Use the AULA driver for those.
         </p>
       )}
     </Shell>

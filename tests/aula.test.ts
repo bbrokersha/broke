@@ -24,6 +24,17 @@ import {
   type AulaHero84Hid,
   type AulaHero84State,
 } from "@/services/hardware/aulaHero84";
+import {
+  AULA_HERO84_FACTORY,
+  MACRO_KEY,
+  MACRO_MODIFIER,
+  encodeMacros,
+  macroAction,
+  readAulaHero84Keymap,
+  remapAulaHero84,
+  saveAulaHero84Macros,
+  type AulaHero84Macro,
+} from "@/services/hardware/aulaHero84Keymap";
 import { viaInterface } from "@/services/hardware/via";
 import { sinoProductFor } from "@/services/hardware/sinowealth";
 import { isRedragonM690 } from "@/services/hardware/redragonM690";
@@ -404,6 +415,14 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
     0x16: new Map(HERO84_KEYS.map((k) => [k, [0, 0, 0, 0, 1, 0]])),
     0x15: new Map(HERO84_KEYS.map((k) => [k, [8]])),
   };
+  /** Action per key, layers 0–2 (03 / 83). */
+  layers = [0, 1, 2].map(
+    () => new Map(HERO84_KEYS.map((k) => [k, AULA_HERO84_FACTORY[k]])),
+  );
+  /** Macro storage as 85 reads it and 05 writes it; erased is FF. */
+  flash = new Array<number>(512).fill(0xff);
+  /** No answer to 85, as AULA's HERO driver never sends it. */
+  macroSilent = false;
   writes: number[][] = [];
   /** Zones and commands whose writes are not kept. */
   ignore = new Set<number>();
@@ -421,8 +440,9 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
     expect(id).toBe(9);
     expect(data.length).toBe(63);
     expect(data[62]).toBe(check(data));
-    const [cmd, zone, , total, , length] = data;
-    expect(total).toBe(1);
+    const [cmd, zone, , total, idx, length] = data;
+    if (cmd !== 0x05 && cmd !== 0x85) expect(total).toBe(1);
+    expect(idx).toBeLessThan(total);
     const body = Array.from(data.subarray(6, 6 + length));
     const r = new Uint8Array(63);
     r.set([cmd, zone, 0, 1, 0]);
@@ -459,6 +479,36 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
             (body[i] << 8) | body[i + 1],
             body.slice(i + 2, i + size),
           );
+    } else if (cmd === 0x83) {
+      expect(length).toBeLessThanOrEqual(18);
+      const out: number[] = [];
+      for (let i = 0; i < length; i += 2) {
+        const a = this.layers[zone].get((body[i] << 8) | body[i + 1])!;
+        out.push(body[i], body[i + 1], a >>> 24, (a >> 16) & 255);
+        out.push((a >> 8) & 255, a & 255);
+      }
+      reply(out);
+    } else if (cmd === 0x03) {
+      expect(length % 6).toBe(0);
+      expect(length).toBeLessThanOrEqual(54);
+      this.writes.push([cmd, zone, ...body]);
+      for (let i = 0; i < length; i += 6) {
+        const [h, l, a, b, c, d] = body.slice(i, i + 6);
+        if (!this.ignore.has(cmd))
+          this.layers[zone].set(
+            (h << 8) | l,
+            ((a << 24) | (b << 16) | (c << 8) | d) >>> 0,
+          );
+      }
+    } else if (cmd === 0x85) {
+      if (this.macroSilent) return;
+      reply(this.flash.slice(idx * 56, idx * 56 + length));
+    } else if (cmd === 0x05) {
+      this.writes.push([cmd, total, idx, ...body]);
+      if (!this.ignore.has(cmd)) {
+        if (idx === 0) this.flash.fill(0xff);
+        this.flash.splice(idx * 56, length, ...body);
+      }
     } else throw new Error(`unexpected ${cmd}`);
     r[62] = check(r) ^ (this.corrupt ? 1 : 0);
     const event = new Event("inputreport") as Event & {
@@ -786,5 +836,202 @@ describe("AULA HERO84 HE", () => {
     ).rejects.toThrow(/did not confirm/);
     k.corrupt = true;
     await expect(readAulaHero84(k, 30)).rejects.toThrow(/did not answer/);
+  });
+});
+
+const press = (value: number, kind = MACRO_KEY, delay = 20) => [
+  { kind, value, down: true, delay },
+  { kind, value, down: false, delay },
+];
+const COPY: AulaHero84Macro = {
+  name: "Copy",
+  steps: [
+    press(224, MACRO_MODIFIER)[0],
+    ...press(6),
+    press(224, MACRO_MODIFIER)[1],
+  ],
+};
+
+describe("AULA HERO84 HE keys and macros", () => {
+  it("reads three layers, nine keys a request, and an empty macro store", async () => {
+    const k = new Hero84();
+    k.layers[1].set(2, 0x020000e2);
+    const m = await readAulaHero84Keymap(k, 50);
+    expect(m.layers).toHaveLength(3);
+    expect(m.layers[0][1]).toBe(0x29);
+    expect(m.layers[0][72]).toBe(0x0d000000);
+    expect(m.layers[1][2]).toBe(0x020000e2);
+    expect(Object.keys(m.layers[2])).toHaveLength(84);
+    expect(m.macros).toEqual([]);
+    expect(m.macroNote).toBeNull();
+    expect(k.writes).toEqual([]);
+  });
+
+  it("remaps a key on one layer and reads it back", async () => {
+    const k = new Hero84();
+    const m = await remapAulaHero84(
+      k,
+      { layer: 1, keys: { 2: 0x020000e2, 3: 0x00010600 } },
+      50,
+    );
+    expect(k.writes).toEqual([
+      [0x03, 1, 0, 2, 0x02, 0, 0, 0xe2, 0, 3, 0, 0x01, 0x06, 0],
+    ]);
+    expect(m.layers[1][2]).toBe(0x020000e2);
+    expect(m.layers[0][2]).toBe(0x3a);
+    await remapAulaHero84(
+      k,
+      { layer: 1, keys: { 2: AULA_HERO84_FACTORY[2] } },
+      50,
+    );
+    expect(k.layers[1].get(2)).toBe(0x3a);
+  });
+
+  it("writes many keys nine per report", async () => {
+    const k = new Hero84();
+    const picked = HERO84_KEYS.slice(0, 20);
+    const keys = Object.fromEntries(picked.map((p) => [p, 0x04]));
+    await remapAulaHero84(k, { layer: 0, keys }, 50);
+    expect(k.writes.map((w) => (w.length - 2) / 6)).toEqual([9, 9, 2]);
+    expect(picked.every((p) => k.layers[0].get(p) === 0x04)).toBe(true);
+  });
+
+  it("refuses actions, layers and keys it does not offer", async () => {
+    const k = new Hero84();
+    await expect(
+      remapAulaHero84(k, { layer: 0, keys: { 2: 0x12345678 } }, 50),
+    ).rejects.toThrow(/not offered/);
+    await expect(
+      remapAulaHero84(k, { layer: 3, keys: { 2: 0x04 } }, 50),
+    ).rejects.toThrow(/layer/);
+    await expect(
+      remapAulaHero84(k, { layer: 0, keys: { 78: 0x04 } }, 50),
+    ).rejects.toThrow(/keys of this keyboard/);
+    await expect(
+      remapAulaHero84(k, { layer: 0, keys: { 2: macroAction(0, 1, 1) } }, 50),
+    ).rejects.toThrow(/not offered/);
+    expect(k.writes).toEqual([]);
+    k.ignore.add(0x03);
+    await expect(
+      remapAulaHero84(k, { layer: 0, keys: { 2: 0x04 } }, 50),
+    ).rejects.toThrow(/did not confirm/);
+  });
+
+  it("writes the macro library as AULA's driver lays it out and reads it back", async () => {
+    const k = new Hero84();
+    const tab: AulaHero84Macro = {
+      name: "Tab3",
+      steps: press(0x2b, MACRO_KEY, 60000),
+    };
+    const m = await saveAulaHero84Macros(k, [COPY, tab], 50);
+    expect(m.macros).toEqual([COPY, tab]);
+    const blob = encodeMacros([COPY, tab]);
+    // Rows [offset, length] little-endian, then name length, name, events.
+    expect(blob.slice(0, 8)).toEqual([8, 0, 21, 0, 29, 0, 13, 0]);
+    expect(blob.slice(8, 13)).toEqual([4, 67, 111, 112, 121]);
+    expect(blob.slice(13, 17)).toEqual([0x10, 0, 20, 224]);
+    expect(blob.slice(17, 21)).toEqual([0x00, 0, 20, 6]);
+    expect(blob.slice(21, 25)).toEqual([0x80, 0, 20, 6]);
+    expect(blob.slice(25, 29)).toEqual([0x90, 0, 20, 224]);
+    expect(blob.slice(34, 38)).toEqual([0x00, 0xea, 0x60, 0x2b]);
+    expect(k.writes.filter((w) => w[0] === 0x05)).toEqual([
+      [0x05, 1, 0, ...blob],
+    ]);
+    expect(k.flash.slice(0, blob.length)).toEqual(blob);
+  });
+
+  it("splits a long library into 56-byte packets", async () => {
+    const k = new Hero84();
+    const long: AulaHero84Macro = {
+      name: "Long",
+      steps: Array.from({ length: 30 }, (_, i) => ({
+        kind: MACRO_KEY,
+        value: 4 + (i % 20),
+        down: i % 2 === 0,
+        delay: i,
+      })),
+    };
+    const m = await saveAulaHero84Macros(k, [long], 50);
+    expect(m.macros).toEqual([long]);
+    const parts = k.writes.filter((w) => w[0] === 0x05);
+    expect(parts.map((w) => [w[1], w[2], w.length - 3])).toEqual([
+      [3, 0, 56],
+      [3, 1, 56],
+      [3, 2, 17],
+    ]);
+  });
+
+  it("plays a macro from a key and keeps the library long enough", async () => {
+    const k = new Hero84();
+    await saveAulaHero84Macros(k, [COPY, { name: "B", steps: press(5) }], 50);
+    const act = macroAction(1, 1, 3);
+    expect(act).toBe(0x03010301);
+    const m = await remapAulaHero84(k, { layer: 0, keys: { 30: act } }, 50);
+    expect(m.layers[0][30]).toBe(act);
+    expect(k.writes.at(-1)).toEqual([0x03, 0, 0, 30, 3, 1, 3, 1]);
+    await expect(
+      remapAulaHero84(k, { layer: 0, keys: { 31: macroAction(2, 1, 1) } }, 50),
+    ).rejects.toThrow(/not offered/);
+    await expect(
+      remapAulaHero84(k, { layer: 0, keys: { 31: macroAction(0, 4, 2) } }, 50),
+    ).rejects.toThrow(/not offered/);
+    await expect(saveAulaHero84Macros(k, [COPY], 50)).rejects.toThrow(
+      /plays macro 2/,
+    );
+  });
+
+  it("checks macros before writing", async () => {
+    const k = new Hero84();
+    await expect(saveAulaHero84Macros(k, [], 50)).rejects.toThrow(/Keep 1/);
+    await expect(
+      saveAulaHero84Macros(k, [{ name: "Ключ", steps: press(4) }], 50),
+    ).rejects.toThrow(/Latin/);
+    await expect(saveAulaHero84Macros(k, [COPY, COPY], 50)).rejects.toThrow(
+      /differ/,
+    );
+    await expect(
+      saveAulaHero84Macros(
+        k,
+        [{ name: "Slow", steps: press(4, MACRO_KEY, 60001) }],
+        50,
+      ),
+    ).rejects.toThrow(/step BROKE does not offer/);
+    await expect(
+      saveAulaHero84Macros(k, [{ name: "Odd", steps: press(0x99) }], 50),
+    ).rejects.toThrow(/step BROKE does not offer/);
+    const big = Array.from({ length: 4 }, (_, i) => ({
+      name: `M${i}`,
+      steps: Array.from({ length: 18 }, () => press(4)[0]),
+    }));
+    await expect(saveAulaHero84Macros(k, big, 50)).rejects.toThrow(
+      /of 280 bytes/,
+    );
+    expect(k.writes).toEqual([]);
+    k.ignore.add(0x05);
+    await expect(saveAulaHero84Macros(k, [COPY], 50)).rejects.toThrow(
+      /did not confirm/,
+    );
+  });
+
+  it("offers no macros when the keyboard does not answer the macro read", async () => {
+    const k = new Hero84();
+    k.macroSilent = true;
+    const m = await readAulaHero84Keymap(k, 30);
+    expect(m.macros).toBeNull();
+    expect(m.macroNote).toMatch(/did not answer the macro read/);
+    await expect(saveAulaHero84Macros(k, [COPY], 30)).rejects.toThrow(
+      /Nothing was changed/,
+    );
+    expect(k.writes).toEqual([]);
+    const r = await remapAulaHero84(k, { layer: 0, keys: { 2: 0x04 } }, 30);
+    expect(r.layers[0][2]).toBe(0x04);
+  });
+
+  it("leaves a macro store it cannot read to AULA's driver", async () => {
+    const k = new Hero84();
+    k.flash.splice(0, 12, 4, 0, 4, 0, 2, 65, 66, 0x40, 0, 0, 4, 0);
+    const m = await readAulaHero84Keymap(k, 50);
+    expect(m.macros).toBeNull();
+    expect(m.macroNote).toMatch(/cannot read/);
   });
 });

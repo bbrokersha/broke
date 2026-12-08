@@ -237,7 +237,18 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
       1: [1, 0, 255, 255, 255, 20, 2],
       6: [3, 0, 255, 255, 255, 4, 2],
     };
-    const st = { writes: [] as number[], toggles: [] as number[][], keys };
+    // Actions per layer (03 / 83) and the macro store (05 / 85).
+    const layers = [0, 1, 2].map(
+      () => new Map(ids.map((k) => [k, k === 30 ? 0x1a : 0x04])),
+    );
+    const flash = new Array<number>(512).fill(0xff);
+    const st = {
+      writes: [] as number[],
+      toggles: [] as number[][],
+      keys,
+      layers,
+      flash,
+    };
     const check = (b: Uint8Array) => {
       let s = 9;
       for (let i = 0; i < 62; i++) s += b[i];
@@ -256,12 +267,31 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
         k.opened = false;
       },
       async sendReport(_id: number, p: Uint8Array) {
-        const [cmd, zone, , , , length] = p;
+        const [cmd, zone, , , idx, length] = p;
         const body = Array.from(p.subarray(6, 6 + length));
         const r = new Uint8Array(63);
         r.set([cmd, zone, 0, 1, 0]);
         let out: number[] = [];
-        if (cmd === 0x82) out = zone === 1 ? [0x11, 0, 0, 0, 0, 0x05] : [10];
+        if (cmd === 0x83)
+          for (let i = 0; i < length; i += 2) {
+            const a = layers[zone].get((body[i] << 8) | body[i + 1])!;
+            out.push(body[i], body[i + 1], a >>> 24, (a >> 16) & 255);
+            out.push((a >> 8) & 255, a & 255);
+          }
+        else if (cmd === 0x03)
+          for (let i = 0; i < length; i += 6) {
+            const [h, l, a, b, c, d] = body.slice(i, i + 6);
+            layers[zone].set(
+              (h << 8) | l,
+              ((a << 24) | (b << 16) | (c << 8) | d) >>> 0,
+            );
+          }
+        else if (cmd === 0x85) out = flash.slice(idx * 56, idx * 56 + length);
+        else if (cmd === 0x05) {
+          if (idx === 0) flash.fill(0xff);
+          flash.splice(idx * 56, length, ...body);
+        } else if (cmd === 0x82)
+          out = zone === 1 ? [0x11, 0, 0, 0, 0, 0x05] : [10];
         else if (cmd === 0x90) out = [0];
         else if (cmd === 0x84) out = zones[zone];
         else if (cmd === 0x04) {
@@ -356,7 +386,7 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
   await expect(panel.getByRole("region", { name: "Switch" })).toContainText(
     "Black King",
   );
-  const map = panel.getByRole("group", { name: "HERO84 keys" });
+  const map = panel.getByRole("group", { name: "HERO84 keys", exact: true });
   await panel.getByRole("radio", { name: "Individual settings" }).click();
   for (const key of ["W", "A", "S", "D"])
     await map.getByRole("button", { name: `Key ${key}`, exact: true }).click();
@@ -388,5 +418,58 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
   expect(await page.evaluate(() => (window as any).kbd.toggles)).toEqual([
     [21, 1],
   ]);
+
+  // Key remap: W on the Fn layer mutes.
+  const remap = panel.getByRole("region", { name: "Key remap" });
+  await remap.getByRole("radio", { name: "Fn layer", exact: true }).click();
+  await remap.getByRole("button", { name: "Remap Key W", exact: true }).click();
+  await expect(remap.getByRole("combobox", { name: "Key action" })).toHaveValue(
+    String(0x1a),
+  );
+  await remap
+    .getByRole("combobox", { name: "Key action" })
+    .selectOption({ label: "Mute" });
+  await remap.getByRole("button", { name: "Apply key action" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "W on the Fn layer applied and read back",
+    { timeout: 15000 },
+  );
+  const fnW = await page.evaluate(() =>
+    [0, 1].map((l) => (window as any).kbd.layers[l].get(30)),
+  );
+  expect(fnW).toEqual([0x1a, 0x020000e2]);
+
+  // Macros: a new one, renamed, stored, then played three times by W.
+  const macros = panel.getByRole("region", { name: "Macros" });
+  await expect(macros).toContainText("0 on the keyboard");
+  await macros.getByRole("button", { name: "New macro" }).click();
+  await macros.getByRole("textbox", { name: "Macro name" }).fill("Copy");
+  await macros.getByRole("button", { name: "Apply macros" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Macros applied and read back",
+    { timeout: 15000 },
+  );
+  await expect(macros).toContainText("1 on the keyboard");
+  const stored = await page.evaluate(() =>
+    (window as any).kbd.flash.slice(0, 17),
+  );
+  // One row [offset 4, length 13], "Copy", A pressed and released, 20 ms.
+  expect(stored).toEqual([
+    4, 0, 13, 0, 4, 67, 111, 112, 121, 0x00, 0, 20, 4, 0x80, 0, 20, 4,
+  ]);
+  await remap.getByRole("radio", { name: "Standard layer" }).click();
+  await remap
+    .getByRole("combobox", { name: "Key action" })
+    .selectOption({ label: "Copy" });
+  await remap.getByRole("spinbutton", { name: "Macro runs" }).fill("3");
+  await remap.getByRole("button", { name: "Apply key action" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "W on the Standard layer applied and read back",
+    { timeout: 15000 },
+  );
+  expect(await page.evaluate(() => (window as any).kbd.layers[0].get(30))).toBe(
+    0x03010300,
+  );
+  await expect(remap).toContainText("Copy (macro)");
   await panel.screenshot({ path: "outputs/broke-aula-hero84-panel.png" });
 });
