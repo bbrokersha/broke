@@ -28,6 +28,8 @@ import { isAmkette } from "@/services/hardware/amkette";
 import { AmketteConsole } from "@/components/controls/AmketteConsole";
 import { isLogitechG600 } from "@/services/hardware/logitechG600";
 import { LogitechG600Console } from "@/components/controls/LogitechG600Console";
+import { nxpModelFor } from "@/services/hardware/corsairNxp";
+import { CorsairNxpConsole } from "@/components/controls/CorsairNxpConsole";
 import { hidpp10ModelFor } from "@/services/hardware/logitechHidpp10";
 import { LogitechHidpp10Console } from "@/components/controls/LogitechHidpp10Console";
 import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
@@ -269,7 +271,8 @@ function DeviceSelection({
                 (kind === "mouse" && isRedragon(selected)) ||
                 (kind === "mouse" && isRedragonM690(selected)) ||
                 (kind === "mouse" && isAmkette(selected)) ||
-                (kind === "mouse" && isLogitechG600(selected))
+                (kind === "mouse" && isLogitechG600(selected)) ||
+                (kind === "mouse" && nxpModelFor(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -372,6 +375,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isLogitechG600(selected) && (
             <LogitechG600Console key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && nxpModelFor(selected) && (
+            <CorsairNxpConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -401,7 +407,8 @@ function DeviceSelection({
                 isRedragon(selected) ||
                 isRedragonM690(selected) ||
                 isAmkette(selected) ||
-                isLogitechG600(selected))
+                isLogitechG600(selected) ||
+                nxpModelFor(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

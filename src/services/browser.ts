@@ -20,6 +20,7 @@ import { isRedragon } from "./hardware/redragon";
 import { isRedragonM690 } from "./hardware/redragonM690";
 import { amketteInterface, isAmkette } from "./hardware/amkette";
 import { isLogitechG600 } from "./hardware/logitechG600";
+import { nxpModelFor } from "./hardware/corsairNxp";
 import { isZaunkoenig } from "./hardware/zaunkoenig";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
@@ -231,6 +232,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isRedragonM690(device) ||
             (isAmkette(device) && amketteInterface(device)) ||
             isLogitechG600(device) ||
+            nxpModelFor(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

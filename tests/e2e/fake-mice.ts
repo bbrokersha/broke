@@ -426,3 +426,99 @@ export async function fakeG500s(page: Page) {
     Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
   });
 }
+
+/**
+ * A Corsair M65 RGB on the NXP protocol, as ckb-next (e22eaf2, dpi.c) and
+ * OpenRGB talk to it: 64-byte frames without a report id, answered with an
+ * input report that repeats the request's first four bytes.
+ */
+export async function fakeM65(page: Page) {
+  await page.addInitScript(() => {
+    const m65 = {
+      mask: 0b000111,
+      stage: 1,
+      lift: 2,
+      snap: 0,
+      stages: [400, 800, 1600, 3200, 6400, 8200].map((dpi) => ({
+        dpi,
+        y: dpi,
+        color: [255, 255, 255],
+      })),
+      sets: [] as number[][],
+    };
+    const mouse: any = Object.assign(new EventTarget(), {
+      vendorId: 0x1b1c,
+      productId: 0x1b12,
+      productName: "M65 RGB Gaming Mouse",
+      opened: false,
+      collections: [{ usagePage: 0xffc2, usage: 2 }],
+      async open() {
+        mouse.opened = true;
+      },
+      async close() {
+        mouse.opened = false;
+      },
+      async sendReport(_id: number, p: Uint8Array) {
+        const q = [...p];
+        const d = new Uint8Array(64);
+        const reply = () =>
+          setTimeout(() =>
+            mouse.dispatchEvent(
+              Object.assign(new Event("inputreport"), {
+                reportId: 0,
+                data: new DataView(d.buffer),
+              }),
+            ),
+          );
+        const sub = q[2];
+        const isStage = sub >= 0xd0 && sub < 0xd6;
+        if (q[0] === 0x0e && q[1] === 0x01) {
+          d.set([0x0e, 0x01]);
+          d[0x14] = 0xc1;
+          return reply();
+        }
+        if (q[0] === 0x0e && q[1] === 0x13) {
+          d.set(q.slice(0, 4));
+          if (isStage) {
+            const s = m65.stages[sub & 0x0f];
+            d.set(
+              [s.dpi & 0xff, s.dpi >> 8, s.y & 0xff, s.y >> 8, ...s.color],
+              5,
+            );
+          } else
+            d[4] =
+              sub === 0x05
+                ? m65.mask
+                : sub === 0x02
+                  ? m65.stage
+                  : sub === 0x03
+                    ? m65.lift
+                    : m65.snap;
+          return reply();
+        }
+        if (q[0] === 0x07 && q[1] === 0x13) {
+          m65.sets.push(q.slice(0, 12));
+          if (isStage)
+            m65.stages[sub & 0x0f] = {
+              dpi: q[5] | (q[6] << 8),
+              y: q[7] | (q[8] << 8),
+              color: q.slice(9, 12),
+            };
+          if (sub === 0x05) m65.mask = q[4];
+          if (sub === 0x02) m65.stage = q[4];
+          if (sub === 0x03) m65.lift = q[4];
+          if (sub === 0x04) m65.snap = q[4];
+        }
+      },
+    });
+    (window as any).m65 = m65;
+    const all: any[] = ((window as any).fakeMice ??= []);
+    all.push(mouse);
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [...all]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+}
