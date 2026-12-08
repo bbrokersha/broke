@@ -22,6 +22,8 @@ import { isGearhub } from "@/services/hardware/gearhub";
 import { isEightBitDo } from "@/services/hardware/eightBitDo";
 import { isDareu } from "@/services/hardware/dareu";
 import { isRedragon } from "@/services/hardware/redragon";
+import { isRedragonM690 } from "@/services/hardware/redragonM690";
+import { RedragonM690Console } from "@/components/controls/RedragonM690Console";
 import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
@@ -258,7 +260,8 @@ function DeviceSelection({
                 (kind === "mouse" && isGearhub(selected)) ||
                 (kind === "mouse" && isEightBitDo(selected)) ||
                 (kind === "mouse" && isDareu(selected)) ||
-                (kind === "mouse" && isRedragon(selected))
+                (kind === "mouse" && isRedragon(selected)) ||
+                (kind === "mouse" && isRedragonM690(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -347,6 +350,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isRedragon(selected) && (
             <RedragonConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isRedragonM690(selected) && (
+            <RedragonM690Console key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -373,7 +379,8 @@ function DeviceSelection({
                 isGearhub(selected) ||
                 isEightBitDo(selected) ||
                 isDareu(selected) ||
-                isRedragon(selected))
+                isRedragon(selected) ||
+                isRedragonM690(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

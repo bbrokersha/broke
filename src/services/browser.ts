@@ -17,6 +17,7 @@ import { isGearhub } from "./hardware/gearhub";
 import { isEightBitDo } from "./hardware/eightBitDo";
 import { isDareu } from "./hardware/dareu";
 import { isRedragon } from "./hardware/redragon";
+import { isRedragonM690 } from "./hardware/redragonM690";
 import { isZaunkoenig } from "./hardware/zaunkoenig";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
@@ -223,6 +224,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isEightBitDo(device) ||
             isDareu(device) ||
             isRedragon(device) ||
+            isRedragonM690(device) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

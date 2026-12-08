@@ -121,7 +121,7 @@ const M724_ACTIONS: [string, number[]][] = [
   ["Mute", [0x8e, 0x01, 0xe2]],
 ];
 /** HID keyboard usages (page 0x07) offered for a single key. */
-const KEYS: [string, number][] = [
+export const REDRAGON_KEYS: [string, number][] = [
   ...Array.from({ length: 26 }, (_, i): [string, number] => [
     String.fromCharCode(65 + i),
     0x04 + i,
@@ -159,7 +159,7 @@ const MODS: [number, string][] = [
   [8, "Win"],
 ];
 /** RDCfg's named shortcuts (plus Undo/Redo), written as `8F mods usage`. */
-const SHORTCUTS: [string, number, string][] = [
+export const REDRAGON_SHORTCUTS: [string, number, string][] = [
   ["Copy", 1, "C"],
   ["Cut", 1, "X"],
   ["Paste", 1, "V"],
@@ -175,9 +175,10 @@ const SHORTCUTS: [string, number, string][] = [
   ["Show desktop", 8, "D"],
   ["Lock PC", 8, "L"],
 ];
-const usage = (key: string) => KEYS.find(([n]) => n === key)![1];
-const comboName = (mods: number, code: number) => {
-  const key = KEYS.find(([, c]) => c === code)?.[0];
+export const redragonKeyUsage = (key: string) =>
+  REDRAGON_KEYS.find(([n]) => n === key)![1];
+export const redragonComboName = (mods: number, code: number) => {
+  const key = REDRAGON_KEYS.find(([, c]) => c === code)?.[0];
   if (!key || mods & ~15) return null;
   return [...MODS.filter(([b]) => mods & b).map(([, n]) => n), key].join("+");
 };
@@ -187,8 +188,11 @@ export function redragonActions(m: RedragonModel): string[] {
   if (!m.buttons) return [];
   return [
     ...m.buttons.actions.map(([n]) => n),
-    ...SHORTCUTS.map(([n, mods, k]) => `${n} (${comboName(mods, usage(k))})`),
-    ...KEYS.map(([n]) => `Key ${n}`),
+    ...REDRAGON_SHORTCUTS.map(
+      ([n, mods, k]) =>
+        `${n} (${redragonComboName(mods, redragonKeyUsage(k))})`,
+    ),
+    ...REDRAGON_KEYS.map(([n]) => `Key ${n}`),
   ];
 }
 export function redragonEncodeAction(
@@ -198,12 +202,13 @@ export function redragonEncodeAction(
   if (!m.buttons) return null;
   const fixed = m.buttons.actions.find(([n]) => n === action);
   if (fixed) return pad(fixed[1]);
-  const sc = SHORTCUTS.find(
-    ([n, mods, k]) => `${n} (${comboName(mods, usage(k))})` === action,
+  const sc = REDRAGON_SHORTCUTS.find(
+    ([n, mods, k]) =>
+      `${n} (${redragonComboName(mods, redragonKeyUsage(k))})` === action,
   );
-  if (sc) return pad([0x8f, sc[1], usage(sc[2])]);
+  if (sc) return pad([0x8f, sc[1], redragonKeyUsage(sc[2])]);
   const key = action.startsWith("Key ")
-    ? KEYS.find(([n]) => n === action.slice(4))
+    ? REDRAGON_KEYS.find(([n]) => n === action.slice(4))
     : undefined;
   return key ? pad([...m.buttons.keyPrefix, key[1]]) : null;
 }
@@ -214,7 +219,7 @@ export function redragonDecodeAction(m: RedragonModel, bytes: number[]) {
   );
   if (named) return named;
   if (bytes[0] === 0x8f && bytes[3] === 0) {
-    const c = comboName(bytes[1], bytes[2]);
+    const c = redragonComboName(bytes[1], bytes[2]);
     if (c) return `Keys ${c}`;
   }
   return `Vendor action (${bytes.map((b) => b.toString(16).padStart(2, "0")).join(" ")})`;

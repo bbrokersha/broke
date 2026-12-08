@@ -155,3 +155,85 @@ export async function fakeM612(page: Page) {
     Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
   });
 }
+
+/**
+ * A Redragon M690 PRO over the cable, as OpenMouse (7b3b657,
+ * docs/redragon-m690-pro-testing.md) describes it: a command on report 5
+ * picks the block report 8 answers; report-5 reads stall, as in Chrome.
+ */
+export async function fakeM690(page: Page) {
+  await page.addInitScript(() => {
+    const config = new Array(154).fill(0);
+    config[0x09] = 0x13;
+    config[0x0a] = 0x03; // 500 Hz
+    config[0x0b] = 0x35; // stage 3 of 5
+    [2, 4, 8, 0x0c, 0x18].forEach((v, i) => (config[0x0d + 2 * i] = v));
+    config[0x45] = 2;
+    config[0x48] = 0x40;
+    config.splice(0x66, 3, 0xff, 0, 0);
+    config[152] = 0xa5;
+    const buttons = new Array(88).fill(0);
+    [
+      [0x11, 1],
+      [0x11, 2],
+      [0x11, 4],
+      [0x11, 8],
+      [0x11, 0x10],
+      [0x41, 1],
+      [0x41, 2],
+      [0x31, 1, 0x32, 3],
+    ].forEach((s, i) => buttons.splice(8 + 4 * i, s.length, ...s));
+    const banks: Record<number, number[]> = {
+      0x11: [8, 0x11, ...config.slice(2)],
+      0x12: [8, 0x12, ...buttons.slice(2)],
+    };
+    const writes: number[][] = [];
+    let selected = 0;
+    const mouse: any = {
+      vendorId: 0x258a,
+      productId: 0x002e,
+      productName: "M690-PRO",
+      opened: false,
+      collections: [
+        {
+          usagePage: 0xff00,
+          usage: 0x01,
+          featureReports: [
+            { reportId: 5, items: [] },
+            { reportId: 8, items: [] },
+          ],
+        },
+      ],
+      async open() {
+        this.opened = true;
+      },
+      async close() {
+        this.opened = false;
+      },
+      async sendFeatureReport(id: number, p: Uint8Array) {
+        if (id === 5) return void (selected = p[0]);
+        const full = [8, ...p];
+        const length = full[3] + 8;
+        writes.push(full.slice(0, 4));
+        const kept = full.slice(0, length);
+        kept[3] = banks[full[1]][3];
+        banks[full[1]] = kept;
+      },
+      async receiveFeatureReport(id: number) {
+        if (id !== 8) throw new Error("Failed to receive the feature report.");
+        const d = new Uint8Array(520);
+        d.set(banks[selected]);
+        return new DataView(d.buffer);
+      },
+    };
+    (window as any).m690 = { banks, writes };
+    const all: any[] = ((window as any).fakeMice ??= []);
+    all.push(mouse);
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [...all]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+}
