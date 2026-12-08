@@ -18,7 +18,19 @@ class Mouse extends EventTarget {
   productId = 0x1b12;
   productName = "M65 RGB Gaming Mouse";
   opened = false;
-  collections = [{ usagePage: 0xffc2, usage: 2 }];
+  collections: {
+    usagePage: number;
+    usage: number;
+    outputReports?: { reportId: number }[];
+    featureReports?: { reportId: number }[];
+  }[] = [
+    {
+      usagePage: 0xffc2,
+      usage: 4,
+      outputReports: [{ reportId: 0 }],
+      featureReports: [{ reportId: 0 }],
+    },
+  ];
   type = 0xc1;
   mask = 0b000111;
   stage = 1;
@@ -116,22 +128,140 @@ class Mouse extends EventTarget {
     return new DataView(new Uint8Array(d).buffer);
   }
 }
-const hid = (m: Mouse) => m as unknown as NxpHid;
+/**
+ * A NIGHTSWORD RGB (or wired IRONCLAW RGB) as OpenMouse recorded it
+ * (9ad3834, captures/corsair-nightsword, corsair-ironclaw-rgb): only feature
+ * reports answer, the stored profile (byte 3 = 1) reads as zeros, GET carries
+ * DPI big-endian and SET little-endian, a stage write to a slot whose mask bit
+ * is off is ignored, and on the IRONCLAW d4/d5 never keep a value.
+ */
+class LiveMouse extends EventTarget {
+  vendorId = 0x1b1c;
+  opened = false;
+  collections = [
+    { usagePage: 0xffc2, usage: 4, featureReports: [{ reportId: 0 }] },
+  ];
+  mask = 0x0f;
+  stage = 2;
+  lift = 5;
+  snap = 0;
+  stages = [400, 800, 2400, 5700, 0, 0].map((dpi, i) => ({
+    dpi,
+    y: dpi,
+    color: i === 0 ? [0xff, 0xff, 0] : i < 4 ? [0, 0xbf, 0xff] : [0, 0, 0],
+  }));
+  /** Hand back the previous buffer once, as seen in the wild. */
+  staleOnce = false;
+  /** Product id the firmware reply names, when it differs from the device. */
+  reportedId: number | null = null;
+  sets: number[][] = [];
+  inputs = 0;
+  private last = new Array(64).fill(0);
+  constructor(
+    public productId = 0x1b5c,
+    public slots = 6,
+  ) {
+    super();
+  }
+  async open() {
+    this.opened = true;
+  }
+  async close() {
+    this.opened = false;
+  }
+  async sendReport() {
+    // Accepted, but this firmware never answers on inputreport.
+    this.inputs++;
+  }
+  async sendFeatureReport(id: number, p: Uint8Array) {
+    expect(id).toBe(0);
+    expect(p.length).toBe(64);
+    const q = [...p];
+    const d = new Array(64).fill(0);
+    if (q[0] === 0x07) {
+      this.sets.push(q.slice(0, 12));
+      const sub = q[2];
+      if (q[3] !== 0) return;
+      if (sub >= 0xd0 && sub < 0xd6) {
+        const i = sub & 0x0f;
+        if (!(this.mask & (1 << i))) return;
+        this.stages[i] =
+          i < this.slots
+            ? {
+                dpi: q[5] | (q[6] << 8),
+                y: q[7] | (q[8] << 8),
+                color: q.slice(9, 12),
+              }
+            : { dpi: 0, y: 0, color: q.slice(9, 12) };
+      }
+      if (sub === 0x05) this.mask = q[4];
+      if (sub === 0x02) this.stage = q[4];
+      if (sub === 0x03) this.lift = q[4];
+      if (sub === 0x04) this.snap = q[4];
+      return; // No reply to a SET: the buffer keeps the last GET.
+    }
+    if (q[0] === 0x0e && q[1] === 0x01) {
+      d.splice(0, 17, 0x0e, 1, 0, 0, 1, 1, 0, 1, 0x41, 0x03, 0x08, 0x03);
+      const pid = this.reportedId ?? this.productId;
+      d.splice(12, 5, 0x1c, 0x1b, pid & 0xff, pid >> 8, 1);
+    } else if (q[0] === 0x0e && q[1] === 0x13) {
+      d.splice(0, 4, ...q.slice(0, 4));
+      const sub = q[2];
+      if (q[3] === 0) {
+        const be = (v: number) => [v >> 8, v & 0xff];
+        if (sub >= 0xd0 && sub < 0xd6) {
+          const s = this.stages[sub & 0x0f];
+          d.splice(5, 7, ...be(s.dpi), ...be(s.y), ...s.color);
+        } else if (sub === 0x02) {
+          const s = this.stages[this.stage];
+          d.splice(4, 5, this.stage, ...be(s.dpi), ...be(s.y));
+        } else
+          d[4] =
+            sub === 0x05
+              ? this.mask
+              : sub === 0x03
+                ? this.lift
+                : sub === 0x04
+                  ? this.snap
+                  : 0;
+      }
+    }
+    if (this.staleOnce) {
+      this.staleOnce = false;
+      return;
+    }
+    this.last = d;
+  }
+  async receiveFeatureReport() {
+    return new DataView(new Uint8Array(this.last).buffer);
+  }
+}
+const hid = (m: Mouse | LiveMouse) => m as unknown as NxpHid;
 
 describe("Corsair NXP mice", () => {
   it("claims only the listed NXP mice on the FFC2 interface", () => {
     expect(nxpModelFor({ vendorId: 0x1b1c, productId: 0x1b12 })?.max).toBe(
       8200,
     );
-    expect(nxpModelFor({ vendorId: 0x1b1c, productId: 0x1b74 })?.max).toBe(
-      16000,
-    );
-    // Bragi Ironclaw, and NXP models whose stored profile ckb-next never loads.
-    for (const productId of [0x1b4c, 0x1b34, 0x1b3e, 0x1b8b, 0x1b5a, 0x1b5d])
+    expect(nxpModelFor({ vendorId: 0x1b1c, productId: 0x1b5c })).toMatchObject({
+      live: true,
+      slots: 6,
+      max: 18000,
+    });
+    expect(nxpModelFor({ vendorId: 0x1b1c, productId: 0x1b5d })).toMatchObject({
+      live: true,
+      slots: 4,
+    });
+    // Bragi IRONCLAW WIRELESS; NXP models without a checked path, the Glaive
+    // RGB PRO included (same firmware generation as the NIGHTSWORD).
+    for (const productId of [0x1b4c, 0x1b34, 0x1b3e, 0x1b8b, 0x1b5a, 0x1b74])
       expect(nxpModelFor({ vendorId: 0x1b1c, productId })).toBeNull();
     expect(nxpModelFor({ vendorId: 0x046d, productId: 0x1b12 })).toBeNull();
     const m = new Mouse();
     expect(nxpInterface(hid(m))).toBe(true);
+    // The mouse interface's FFC2 collection (usage 3, input only) never answers.
+    m.collections = [{ usagePage: 0xffc2, usage: 3 }];
+    expect(nxpInterface(hid(m))).toBe(false);
     m.collections = [{ usagePage: 1, usage: 2 }];
     expect(nxpInterface(hid(m))).toBe(false);
   });
@@ -159,7 +289,7 @@ describe("Corsair NXP mice", () => {
     m.type = 0xc0;
     await expect(
       applyCorsairNxp(hid(m), { kind: "lift", value: 3 }),
-    ).rejects.toThrow("does not report itself as a Corsair mouse");
+    ).rejects.toThrow("does not report itself as this Corsair mouse");
     expect(m.sets).toEqual([]);
     expect(m.opened).toBe(false);
   });
@@ -207,7 +337,7 @@ describe("Corsair NXP mice", () => {
     const m = new Mouse();
     const bad = [
       [{ kind: "enabled", stage: 0, on: false }, "sniper stage is always on"],
-      [{ kind: "enabled", stage: 1, on: false }, "another stage the starting"],
+      [{ kind: "enabled", stage: 1, on: false }, "another stage the current"],
       [{ kind: "current", value: 0 }, "not the sniper stage"],
       [{ kind: "current", value: 4 }, "That stage is off"],
       [{ kind: "lift", value: 6 }, "Lift height is 1–5"],
@@ -261,5 +391,88 @@ describe("Corsair NXP mice", () => {
       applyCorsairNxp(hid(m), { kind: "lift", value: 4 }),
     ).rejects.toThrow("The mouse did not confirm the new value.");
     expect(m.opened).toBe(false);
+  });
+});
+
+describe("Corsair NXP mice with live settings (NIGHTSWORD, IRONCLAW)", () => {
+  it("reads live settings big-endian through feature reports only", async () => {
+    const m = new LiveMouse();
+    const s = await readCorsairNxp(hid(m));
+    expect(m.inputs).toBe(0);
+    expect(s).toMatchObject({
+      name: "Corsair NIGHTSWORD RGB",
+      live: true,
+      firmware: "3.41",
+      enabled: 0x0f,
+      current: 2,
+      lift: 5,
+      snap: false,
+    });
+    expect(s.stages.map((x) => x.dpi)).toEqual([400, 800, 2400, 5700, 0, 0]);
+    expect(s.stages[0].color).toEqual([0xff, 0xff, 0]);
+    expect(m.sets).toEqual([]);
+  });
+
+  it("writes DPI little-endian with the colour, on the live settings", async () => {
+    const m = new LiveMouse();
+    const s = await applyCorsairNxp(hid(m), {
+      kind: "dpi",
+      stage: 2,
+      value: 1600,
+    });
+    expect(m.sets).toEqual([
+      [0x07, 0x13, 0xd2, 0, 0, 0x40, 0x06, 0x40, 0x06, 0, 0xbf, 0xff],
+    ]);
+    expect(s.stages[2]).toEqual({ dpi: 1600, y: 1600, color: [0, 0xbf, 0xff] });
+  });
+
+  it("refuses DPI for a stage that is off, which the mouse would ignore", async () => {
+    const m = new LiveMouse();
+    await expect(
+      applyCorsairNxp(hid(m), { kind: "dpi", stage: 4, value: 1600 }),
+    ).rejects.toThrow("Turn it on first");
+    expect(m.sets).toEqual([]);
+  });
+
+  it("switches the current stage, lift and snapping with byte 3 = 0", async () => {
+    const m = new LiveMouse();
+    expect(
+      (await applyCorsairNxp(hid(m), { kind: "current", value: 1 })).current,
+    ).toBe(1);
+    expect(
+      (await applyCorsairNxp(hid(m), { kind: "lift", value: 3 })).lift,
+    ).toBe(3);
+    m.staleOnce = true;
+    expect(
+      (await applyCorsairNxp(hid(m), { kind: "snap", on: true })).snap,
+    ).toBe(true);
+    expect(m.sets.map((x) => x.slice(0, 5))).toEqual([
+      [0x07, 0x13, 0x02, 0, 1],
+      [0x07, 0x13, 0x03, 0, 3],
+      [0x07, 0x13, 0x04, 0, 1],
+    ]);
+  });
+
+  it("keeps the IRONCLAW to four slots and shows an unset lift", async () => {
+    const m = new LiveMouse(0x1b5d, 4);
+    m.lift = 0;
+    m.mask = 0x03;
+    m.stage = 1;
+    const s = await readCorsairNxp(hid(m));
+    expect(s.name).toBe("Corsair IRONCLAW RGB");
+    expect(s.stages).toHaveLength(4);
+    expect(s.lift).toBeNull();
+    await expect(
+      applyCorsairNxp(hid(m), { kind: "enabled", stage: 4, on: true }),
+    ).rejects.toThrow("Choose one of the listed stages");
+  });
+
+  it("writes nothing when the firmware names another product", async () => {
+    const m = new LiveMouse();
+    m.reportedId = 0x1b5d;
+    await expect(
+      applyCorsairNxp(hid(m), { kind: "lift", value: 3 }),
+    ).rejects.toThrow("does not report itself as this Corsair mouse");
+    expect(m.sets).toEqual([]);
   });
 });

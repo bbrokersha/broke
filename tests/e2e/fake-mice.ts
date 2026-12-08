@@ -451,7 +451,14 @@ export async function fakeM65(page: Page) {
       productId: 0x1b12,
       productName: "M65 RGB Gaming Mouse",
       opened: false,
-      collections: [{ usagePage: 0xffc2, usage: 2 }],
+      collections: [
+        {
+          usagePage: 0xffc2,
+          usage: 4,
+          outputReports: [{ reportId: 0 }],
+          featureReports: [{ reportId: 0 }],
+        },
+      ],
       async open() {
         mouse.opened = true;
       },
@@ -514,6 +521,128 @@ export async function fakeM65(page: Page) {
     (window as any).m65 = m65;
     const all: any[] = ((window as any).fakeMice ??= []);
     all.push(mouse);
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [...all]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+}
+
+/**
+ * A Corsair NIGHTSWORD RGB as OpenMouse recorded it (9ad3834,
+ * captures/corsair-nightsword): two interfaces, of which only the usage-4
+ * FFC2 collection answers, and only through feature reports. GET replies
+ * carry DPI big-endian, SET takes it little-endian, a SET gets no reply.
+ */
+export async function fakeNightsword(page: Page) {
+  await page.addInitScript(() => {
+    const ns = {
+      mask: 0x0f,
+      stage: 2,
+      lift: 5,
+      snap: 0,
+      stages: [400, 800, 2400, 5700, 0, 0].map((dpi, i) => ({
+        dpi,
+        y: dpi,
+        color: i === 0 ? [255, 255, 0] : i < 4 ? [0, 191, 255] : [0, 0, 0],
+      })),
+      sets: [] as number[][],
+      last: new Uint8Array(64),
+    };
+    const base = {
+      vendorId: 0x1b1c,
+      productId: 0x1b5c,
+      productName: "CORSAIR NIGHTSWORD RGB Gaming Mouse",
+      opened: false,
+    };
+    const config: any = Object.assign(new EventTarget(), base, {
+      collections: [
+        {
+          usagePage: 0xffc2,
+          usage: 4,
+          inputReports: [{ reportId: 0 }],
+          outputReports: [{ reportId: 0 }],
+          featureReports: [{ reportId: 0 }],
+        },
+      ],
+      async open() {
+        config.opened = true;
+      },
+      async close() {
+        config.opened = false;
+      },
+      async sendReport() {},
+      async sendFeatureReport(_id: number, p: Uint8Array) {
+        const q = [...p];
+        const sub = q[2];
+        const isStage = sub >= 0xd0 && sub < 0xd6;
+        if (q[0] === 0x07) {
+          ns.sets.push(q.slice(0, 12));
+          if (q[3] !== 0) return;
+          if (isStage && ns.mask & (1 << (sub & 0x0f)))
+            ns.stages[sub & 0x0f] = {
+              dpi: q[5] | (q[6] << 8),
+              y: q[7] | (q[8] << 8),
+              color: q.slice(9, 12),
+            };
+          if (sub === 0x05) ns.mask = q[4];
+          if (sub === 0x02) ns.stage = q[4];
+          if (sub === 0x03) ns.lift = q[4];
+          if (sub === 0x04) ns.snap = q[4];
+          return;
+        }
+        const d = new Uint8Array(64);
+        const be = (v: number) => [v >> 8, v & 0xff];
+        if (q[1] === 0x01)
+          d.set([
+            0x0e, 1, 0, 0, 1, 1, 0, 1, 0x41, 3, 8, 3, 0x1c, 0x1b, 0x5c, 0x1b, 1,
+          ]);
+        else if (q[1] === 0x13) {
+          d.set(q.slice(0, 4));
+          if (q[3] === 0) {
+            if (isStage) {
+              const s = ns.stages[sub & 0x0f];
+              d.set([...be(s.dpi), ...be(s.y), ...s.color], 5);
+            } else if (sub === 0x02) {
+              const s = ns.stages[ns.stage];
+              d.set([ns.stage, ...be(s.dpi), ...be(s.y)], 4);
+            } else
+              d[4] = sub === 0x05 ? ns.mask : sub === 0x03 ? ns.lift : ns.snap;
+          }
+        }
+        ns.last = d;
+      },
+      async receiveFeatureReport() {
+        return new DataView(ns.last.slice().buffer);
+      },
+    });
+    // The mouse interface: an FFC2 collection with one input report that
+    // never answers; a write to it fails the way Chrome fails it.
+    const mi0: any = Object.assign(new EventTarget(), base, {
+      collections: [
+        { usagePage: 0xffc2, usage: 3, inputReports: [{ reportId: 14 }] },
+      ],
+      async open() {
+        mi0.opened = true;
+      },
+      async close() {
+        mi0.opened = false;
+      },
+      async sendReport() {
+        throw new Error("NotAllowedError: Failed to write the report.");
+      },
+      async sendFeatureReport() {
+        throw new Error("NotAllowedError: Failed to write the feature report.");
+      },
+      async receiveFeatureReport() {
+        throw new Error("NotAllowedError");
+      },
+    });
+    (window as any).ns = ns;
+    const all: any[] = ((window as any).fakeMice ??= []);
+    all.push(mi0, config);
     let granted: any[] = [];
     const hid = Object.assign(new EventTarget(), {
       getDevices: async () => granted,

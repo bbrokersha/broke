@@ -88,7 +88,9 @@ export function CorsairNxpConsole({ device }: { device: Device }) {
         <div>
           <p className="console-kicker">
             <span className="console-led" data-on={s ? "" : undefined} />
-            Corsair · hardware profile
+            {s?.live
+              ? `Corsair · live settings${s.firmware ? ` · firmware ${s.firmware}` : ""}`
+              : "Corsair · hardware profile"}
           </p>
           <h2>{model?.name ?? "Corsair mouse"}</h2>
         </div>
@@ -98,12 +100,22 @@ export function CorsairNxpConsole({ device }: { device: Device }) {
           </button>
         )}
       </header>
-      <p className="console-note">
-        Changes go to the profile stored in the mouse, then are read back. Built
-        from ckb-next and OpenRGB; not yet checked by BROKE. Close Corsair iCUE
-        first: while it runs, it controls the mouse. Polling rate and lighting
-        stay in iCUE.
-      </p>
+      {model?.live ? (
+        <p className="console-note">
+          Changes go to the mouse&apos;s live settings, then are read back. They
+          last until the mouse is unplugged, and iCUE may replace them with its
+          own profile. Built from OpenMouse, which checked these writes on the
+          mouse; not yet checked by BROKE. Polling rate and lighting stay in
+          iCUE.
+        </p>
+      ) : (
+        <p className="console-note">
+          Changes go to the profile stored in the mouse, then are read back.
+          Built from ckb-next and OpenRGB; not yet checked by BROKE. Close
+          Corsair iCUE first: while it runs, it controls the mouse. Polling rate
+          and lighting stay in iCUE.
+        </p>
+      )}
 
       {s && cur && (
         <ConsoleModule
@@ -152,7 +164,11 @@ export function CorsairNxpConsole({ device }: { device: Device }) {
             from={String(cur.dpi)}
             to={dpi}
             label="Apply DPI"
-            changed={validDpi && (value !== cur.dpi || value !== cur.y)}
+            changed={
+              validDpi &&
+              (on || !s.live) &&
+              (value !== cur.dpi || value !== cur.y)
+            }
             busy={busy}
             onApply={() =>
               apply({ kind: "dpi", stage, value }, `${stageName(stage)} DPI`)
@@ -177,17 +193,21 @@ export function CorsairNxpConsole({ device }: { device: Device }) {
             <ApplyRow
               from={stageName(s.current)}
               to={stageName(stage).toLowerCase()}
-              label="Start at this stage"
+              label={s.live ? "Switch to this stage" : "Start at this stage"}
               changed={on && s.current !== stage}
               busy={busy}
               onApply={() =>
-                apply({ kind: "current", value: stage }, "Starting stage")
+                apply(
+                  { kind: "current", value: stage },
+                  s.live ? "Current stage" : "Starting stage",
+                )
               }
             />
           )}
           <p className="module-caption">
             {NXP_DPI_MIN}–{s.max} in steps of {NXP_DPI_STEP}; X and Y together.
             The sniper stage works while its button is held.
+            {s.live && " Turn a stage on before changing its DPI."}
           </p>
         </ConsoleModule>
       )}
@@ -196,12 +216,12 @@ export function CorsairNxpConsole({ device }: { device: Device }) {
           index={2}
           title="Lift height"
           part={SENSOR}
-          current={s.lift}
+          current={s.lift ?? 0}
           options={Array.from(
             { length: NXP_LIFT.max - NXP_LIFT.min + 1 },
             (_, i) => NXP_LIFT.min + i,
           )}
-          show={(v) => `Lift ${v}`}
+          show={(v) => (v ? `Lift ${v}` : "Not set")}
           label="Apply lift height"
           busy={busy}
           onApply={(v) => apply({ kind: "lift", value: v }, "Lift height")}
