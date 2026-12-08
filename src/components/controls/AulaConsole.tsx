@@ -33,6 +33,7 @@ import {
   AULA_HERO84_NO_COLOR,
   AULA_HERO84_NO_SPEED,
   AULA_HERO84_PROFILES,
+  AULA_HERO84_NAME_BYTES,
   AULA_HERO84_RATES,
   AULA_HERO84_RT_MODES,
   AULA_HERO84_SIDE_MODES,
@@ -884,6 +885,70 @@ const usedMacros = (map: AulaHero84Keymap) =>
   );
 
 /** BUTTON page of AULA's driver: one key's action on one layer. */
+/** Profile names, as AULA's driver renames its three profiles. */
+function Hero84Names({
+  names,
+  current,
+  busy,
+  onApply,
+}: {
+  names: (string | null)[];
+  current: number;
+  busy: boolean;
+  onApply: (profile: number, name: string) => void;
+}) {
+  const [profile, setProfile] = useState(current);
+  const now = names[profile] ?? "";
+  const [text, setText] = useState(now);
+  useEffect(() => setText(now), [now, profile]);
+  const name = text.trim();
+  const size = new TextEncoder().encode(name).length;
+  return (
+    <ConsoleModule
+      index="18"
+      title="Profile names"
+      part={PCB}
+      value={names[current] ?? `Profile ${current + 1}`}
+    >
+      <Segmented
+        label="Profile to name"
+        columns={3}
+        value={profile}
+        disabled={busy}
+        onChange={setProfile}
+        options={names.map((n, v) => ({
+          value: v,
+          label: n ?? `Profile ${v + 1}`,
+          name: `Name profile ${v + 1}`,
+          live: v === current,
+        }))}
+      />
+      <label className="setting-field">
+        {`Name of profile ${profile + 1} (${size} of ${AULA_HERO84_NAME_BYTES} bytes)`}
+        <input
+          type="text"
+          value={text}
+          disabled={busy}
+          aria-label="Profile name"
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <ApplyRow
+        from={now || "Unnamed"}
+        to={name || "Unnamed"}
+        label="Apply profile name"
+        changed={name !== now && size > 0 && size <= AULA_HERO84_NAME_BYTES}
+        busy={busy}
+        onApply={() => onApply(profile, name)}
+      />
+      <p className="module-caption">
+        The keyboard keeps a name for each of its three profiles; AULA&apos;s
+        driver shows it in the profile list.
+      </p>
+    </ConsoleModule>
+  );
+}
+
 /** Per-key Color lighting: AULA's custom light page. */
 function Hero84Colors({
   colors,
@@ -1901,11 +1966,18 @@ export function AulaHero84Console({ device }: { device: Device }) {
           part={PCB}
           current={s.profile}
           options={Array.from({ length: AULA_HERO84_PROFILES }, (_, i) => i)}
-          show={(v) => `Profile ${v + 1}`}
+          show={(v) =>
+            s.names?.[v] ? `${v + 1}: ${s.names[v]}` : `Profile ${v + 1}`
+          }
           label="Apply profile"
           busy={k.busy}
           onApply={(v) => k.apply({ kind: "profile", value: v }, "Profile")}
         />
+      )}
+      {s?.firmware != null && (
+        <p className="console-note">
+          {`Firmware 0x${s.firmware.toString(16).padStart(4, "0")}, as AULA's driver reads it.`}
+        </p>
       )}
       {s && !t && (
         <p className="console-note">
@@ -2272,6 +2344,19 @@ export function AulaHero84Console({ device }: { device: Device }) {
           busy={k.busy}
           onApply={(value, label) =>
             k.apply({ kind: "advanced", value }, label)
+          }
+        />
+      )}
+      {s?.names && (
+        <Hero84Names
+          names={s.names}
+          current={s.profile}
+          busy={k.busy}
+          onApply={(profile, value) =>
+            k.apply(
+              { kind: "profileName", profile, value },
+              `Profile ${profile + 1} name`,
+            )
           }
         />
       )}

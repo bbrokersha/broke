@@ -255,6 +255,7 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
       layers,
       flash,
       advanced,
+      names: [[255], [255], [255]] as number[][],
     };
     const check = (b: Uint8Array) => {
       let s = 9;
@@ -318,7 +319,14 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
           if (idx === 0) flash.fill(0xff);
           flash.splice(idx * 56, length, ...body);
         } else if (cmd === 0x82)
-          out = zone === 1 ? [0x11, 0, 0, 0, 0, 0x05] : [10];
+          out =
+            zone === 1
+              ? [0x11, 0, 0, 0, 0, 0x05]
+              : zone === 2
+                ? [0x22, 0x02]
+                : [10];
+        else if (cmd === 0x9a) out = st.names[zone];
+        else if (cmd === 0x1a) st.names[zone] = body.slice(0, body[0] + 1);
         else if (cmd === 0x90) out = [0];
         else if (cmd === 0x84) out = zones[zone];
         else if (cmd === 0x04) {
@@ -614,5 +622,20 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
   ]);
   await expect(colours).toContainText("2 of 84 keys lit");
   await colours.screenshot({ path: "outputs/broke-aula-hero84-colours.png" });
+
+  // Firmware and profile names.
+  await expect(panel.getByText("Firmware 0x0222")).toBeVisible();
+  const names = panel.getByRole("region", { name: "Profile names" });
+  await names.getByRole("radio", { name: "Name profile 2" }).click();
+  await names.getByRole("textbox", { name: "Profile name" }).fill("Work");
+  await names.getByRole("button", { name: "Apply profile name" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Profile 2 name applied and read back",
+    { timeout: 15000 },
+  );
+  expect(await page.evaluate(() => (window as any).kbd.names[1])).toEqual([
+    4, 87, 111, 114, 107,
+  ]);
+  await expect(panel.getByRole("radio", { name: "2: Work" })).toBeVisible();
   await panel.screenshot({ path: "outputs/broke-aula-hero84-panel.png" });
 });

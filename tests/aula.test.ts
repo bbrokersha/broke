@@ -438,6 +438,10 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
   /** Zones and commands whose writes are not kept. */
   ignore = new Set<number>();
   corrupt = false;
+  /** Firmware 0x0222 as [low, high] (82 / 2). */
+  firmware: number[] | null = [0x22, 0x02];
+  /** Profile names as 9A answers them; 255 is unnamed. */
+  names = [[255], [255], [255]];
   constructor(public productId = 0x103e) {
     super();
   }
@@ -464,7 +468,14 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
     if (cmd === 0x82 && zone === 1) reply(this.uuid);
     else if (cmd === 0x82 && zone === 8) reply([this.unit]);
     else if (cmd === 0x82 && zone === 6) reply([this.rtUnit]);
-    else if (cmd === 0x90) reply([this.profile]);
+    else if (cmd === 0x82 && zone === 2) {
+      if (!this.firmware) return;
+      reply(this.firmware);
+    } else if (cmd === 0x9a) reply(this.names[zone]);
+    else if (cmd === 0x1a) {
+      this.writes.push([cmd, zone, length, ...body.slice(0, body[0] + 1)]);
+      if (!this.ignore.has(cmd)) this.names[zone] = body.slice(0, body[0] + 1);
+    } else if (cmd === 0x90) reply([this.profile]);
     else if (cmd === 0x10) {
       this.writes.push([cmd, ...body]);
       if (!this.ignore.has(cmd)) this.profile = body[0];
@@ -891,6 +902,54 @@ describe("AULA HERO84 HE", () => {
     await expect(
       applyAulaHero84(k, { kind: "colors", value: { 1: [9, 9, 9] } }, 50),
     ).rejects.toThrow(/did not confirm/);
+  });
+
+  it("reads the firmware and names a profile, then reads the name back", async () => {
+    const k = new Hero84();
+    const s = await readAulaHero84(k, 50);
+    expect(s.firmware).toBe(0x0222);
+    expect(s.names).toEqual([null, null, null]);
+    const m = await applyAulaHero84(
+      k,
+      { kind: "profileName", profile: 1, value: "  Gaming é " },
+      50,
+    );
+    const bytes = Array.from(new TextEncoder().encode("Gaming é"));
+    expect(k.writes).toEqual([[0x1a, 1, 56, bytes.length, ...bytes]]);
+    expect(m.names).toEqual([null, "Gaming é", null]);
+    k.writes = [];
+    await expect(
+      applyAulaHero84(k, { kind: "profileName", profile: 0, value: " " }, 50),
+    ).rejects.toThrow(/1 to 55 bytes/);
+    await expect(
+      applyAulaHero84(
+        k,
+        { kind: "profileName", profile: 0, value: "x".repeat(56) },
+        50,
+      ),
+    ).rejects.toThrow(/1 to 55 bytes/);
+    await expect(
+      applyAulaHero84(k, { kind: "profileName", profile: 3, value: "A" }, 50),
+    ).rejects.toThrow(/Profile is 1 to 3/);
+    expect(k.writes).toEqual([]);
+    k.ignore.add(0x1a);
+    await expect(
+      applyAulaHero84(k, { kind: "profileName", profile: 0, value: "A" }, 50),
+    ).rejects.toThrow(/did not confirm/);
+  });
+
+  it("shows the rest when firmware and names are not answered", async () => {
+    const k = new Hero84();
+    k.firmware = null;
+    k.names = [[200], [255], [255]];
+    const s = await readAulaHero84(k, 50);
+    expect(s.firmware).toBeNull();
+    expect(s.names).toBeNull();
+    expect(s.profile).toBe(0);
+    await expect(
+      applyAulaHero84(k, { kind: "profileName", profile: 0, value: "A" }, 50),
+    ).rejects.toThrow(/Nothing was changed/);
+    expect(k.writes).toEqual([]);
   });
 
   it("refuses a board with another UUID", async () => {

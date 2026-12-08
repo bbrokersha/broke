@@ -223,6 +223,10 @@ export type AulaHero84State = {
    * Per-key Color, as AULA's HERO driver does; null otherwise.
    */
   colors: Record<number, [number, number, number]> | null;
+  /** Firmware version as AULA's driver reads it (82 / 2); null if silent. */
+  firmware: number | null;
+  /** Name of each profile, null where unnamed; null if not answered. */
+  names: (string | null)[] | null;
 } & Record<AulaHero84Toggle, boolean>;
 export type AulaHero84Change =
   | { kind: AulaHero84Toggle; value: boolean }
@@ -246,7 +250,8 @@ export type AulaHero84Change =
   | { kind: "switch"; value: number; keys?: number[] }
   | { kind: "keys" | "side"; value: AulaHero84Light }
   /** Colours of the given keys; only while the effect is Per-key Color. */
-  | { kind: "colors"; value: Record<number, [number, number, number]> };
+  | { kind: "colors"; value: Record<number, [number, number, number]> }
+  | { kind: "profileName"; profile: number; value: string };
 
 const sum = (b: Uint8Array) =>
   (0xff - ((REPORT + b.reduce((a, v) => a + v, 0)) & 0xff)) & 0xff;
@@ -467,7 +472,40 @@ async function readState(request: Request): Promise<AulaHero84State> {
   const side = light(await request(0x84, 6));
   const colors =
     keys.effect === AULA_HERO84_PER_KEY ? await readColors(request) : null;
-  return { profile, hertz, ...toggles, travel, keys, side, colors };
+  // Optional: a keyboard that does not answer still shows the rest.
+  const firmware = await request(0x82, 2, [0])
+    .then((d) => (d[1] << 8) | d[0])
+    .catch(() => null);
+  const names = await readNames(request).catch(() => null);
+  return {
+    profile,
+    hertz,
+    ...toggles,
+    travel,
+    keys,
+    side,
+    colors,
+    firmware,
+    names,
+  };
+}
+
+/**
+ * Profile names (fetch_profile_name / sync_profile_name in AULA's HERO
+ * driver): read 9A per profile, answer [length, UTF-8]; 255 is unnamed.
+ * Written with 1A, declared length 56, [length, UTF-8].
+ */
+export const AULA_HERO84_NAME_BYTES = 55;
+async function readNames(request: Request) {
+  const out: (string | null)[] = [];
+  for (let p = 0; p < AULA_HERO84_PROFILES; p++) {
+    const d = await request(0x9a, p, [0]);
+    const n = d[0];
+    if (n === 255 || n === 0) out.push(null);
+    else if (n > AULA_HERO84_NAME_BYTES) throw new Error("Unreadable name.");
+    else out.push(new TextDecoder().decode(d.slice(1, 1 + n)));
+  }
+  return out;
 }
 
 export const readAulaHero84 = (device: AulaHero84Hid, timeout = 1200) =>
@@ -547,7 +585,25 @@ export const applyAulaHero84 = (
           );
         return t;
       };
-      if (change.kind === "colors") {
+      if (change.kind === "profileName") {
+        if (!before.names)
+          throw new Error(
+            "The keyboard did not answer the profile name read. Nothing was changed.",
+          );
+        if (!within(change.profile, 0, AULA_HERO84_PROFILES - 1))
+          throw new Error("Profile is 1 to 3.");
+        const name = change.value.trim();
+        const bytes = Array.from(new TextEncoder().encode(name));
+        if (bytes.length === 0 || bytes.length > AULA_HERO84_NAME_BYTES)
+          throw new Error(
+            `A profile name is 1 to ${AULA_HERO84_NAME_BYTES} bytes.`,
+          );
+        await request(0x1a, change.profile, [bytes.length, ...bytes], 1, 0, {
+          len: 56,
+        });
+        const after = await readNames(request);
+        if (after[change.profile] !== name) throw new Error(NOT_HELD);
+      } else if (change.kind === "colors") {
         if (before.keys.effect !== AULA_HERO84_PER_KEY)
           throw new Error(
             "Set the key lighting to Per-key Color first. Nothing was changed.",
