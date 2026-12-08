@@ -9,6 +9,7 @@ import { isGWolves } from "./hardware/gwolves";
 import { isPulsarFamily } from "./hardware/pulsar";
 import { isMchose } from "./hardware/mchose";
 import { isMchoseV2 } from "./hardware/mchoseV2";
+import { isMchoseA5 } from "./hardware/mchoseA5";
 import { isEgg } from "./hardware/endgame";
 import { keychronModelFor } from "./hardware/keychronMouse";
 import { isVaxee } from "./hardware/vaxee";
@@ -79,6 +80,8 @@ export const chooserFilters: {
     { vendorId: 0x33e4 }, // G-Wolves
     { vendorId: 0x3710 }, // Pulsar
     { vendorId: 0x3837 }, // MCHOSE
+    { vendorId: 0x2023, productId: 0xf019 }, // MCHOSE A5 Pro Max cable
+    { vendorId: 0x2023, productId: 0xf013 }, // MCHOSE A5 Pro Max 1K receiver
     { vendorId: 0x3367 }, // Endgame Gear
     { vendorId: 0x3057 }, // VAXEE
     { vendorId: 0x0483, productId: 0xa462 }, // Zaunkoenig M3K
@@ -221,6 +224,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isPulsarFamily(device) ||
             isMchose(device) ||
             isMchoseV2(device) ||
+            isMchoseA5(device) ||
             isEgg(device) ||
             keychronModelFor(device) ||
             isVaxee(device) ||

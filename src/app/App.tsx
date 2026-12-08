@@ -42,6 +42,8 @@ import { MchoseConsole } from "@/components/controls/MchoseConsole";
 import { isMchose } from "@/services/hardware/mchose";
 import { isMchoseV2 } from "@/services/hardware/mchoseV2";
 import { MchoseV2Console } from "@/components/controls/MchoseV2Console";
+import { isMchoseA5 } from "@/services/hardware/mchoseA5";
+import { MchoseA5Console } from "@/components/controls/MchoseA5Console";
 import { EggConsole } from "@/components/controls/EggConsole";
 import { isEgg } from "@/services/hardware/endgame";
 import { KeychronMouseConsole } from "@/components/controls/KeychronMouseConsole";
@@ -262,6 +264,7 @@ function DeviceSelection({
                 (kind === "mouse" && isPulsarFamily(selected)) ||
                 (kind === "mouse" && isMchose(selected)) ||
                 (kind === "mouse" && isMchoseV2(selected)) ||
+                (kind === "mouse" && isMchoseA5(selected)) ||
                 (kind === "mouse" && isEgg(selected)) ||
                 (kind === "mouse" && keychronModelFor(selected)) ||
                 (kind === "mouse" && isVaxee(selected)) ||
@@ -333,6 +336,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isMchoseV2(selected) && (
             <MchoseV2Console key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isMchoseA5(selected) && (
+            <MchoseA5Console key={selected.id} device={selected} />
+          )}
           {kind === "mouse" && selected && keychronModelFor(selected) && (
             <KeychronMouseConsole key={selected.id} device={selected} />
           )}
@@ -402,6 +408,7 @@ function DeviceSelection({
                 isPulsarFamily(selected) ||
                 isMchose(selected) ||
                 isMchoseV2(selected) ||
+                isMchoseA5(selected) ||
                 isEgg(selected) ||
                 keychronModelFor(selected) ||
                 isVaxee(selected) ||

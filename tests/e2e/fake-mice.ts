@@ -738,3 +738,98 @@ export async function fakeMchoseV2(page: Page) {
     Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
   });
 }
+
+/**
+ * MCHOSE A5 Pro Max on its 1K receiver (2023:F013), first generation, as
+ * OpenMouse describes it (7b3b657): one 64-byte feature report on the 0xFFFF
+ * collection, replies with the report id in front, each one late by a read.
+ */
+export async function fakeMchoseA5(page: Page) {
+  await page.addInitScript(() => {
+    const a5 = {
+      profile: 1,
+      polling: 1,
+      table: [400, 800, 1600, 3200],
+      active: 2,
+      lod: 1,
+      toggles: { 4: 0, 9: 1, 10: 0 } as Record<number, number>,
+      debounce: 4,
+      sleep: 600,
+      writes: [] as number[][],
+      reply: [] as number[],
+      late: 0,
+    };
+    const mouse: any = Object.assign(new EventTarget(), {
+      vendorId: 0x2023,
+      productId: 0xf013,
+      productName: "2.4G Wireless Receiver",
+      opened: false,
+      collections: [
+        { usagePage: 0x0001, usage: 0x0002 },
+        {
+          usagePage: 0xffff,
+          usage: 0x0001,
+          featureReports: [
+            { reportId: 0, items: [{ reportSize: 8, reportCount: 64 }] },
+          ],
+        },
+      ],
+      async open() {
+        mouse.opened = true;
+      },
+      async close() {
+        mouse.opened = false;
+      },
+      async sendFeatureReport(_id: number, data: Uint8Array) {
+        const r = [...data];
+        const [, , , length, pg, cmd] = r;
+        const d = r.slice(6);
+        const key = (pg << 8) | cmd;
+        if (!(cmd & 0x80)) a5.writes.push(r.slice(0, 12));
+        if (key === 0x0100) a5.polling = d[0];
+        if (key === 0x0101)
+          a5.table = Array.from(
+            { length: d[1] },
+            (_, i) => (d[2 + i * 4] << 8) | d[3 + i * 4],
+          );
+        if (key === 0x0102) a5.active = d[1];
+        if (key === 0x0108) a5.lod = d[0];
+        if ([0x0104, 0x0109, 0x010a].includes(key)) a5.toggles[cmd] = d[0];
+        if (key === 0x0008) a5.debounce = d[1];
+        if (key === 0x0007) a5.sleep = (d[0] << 8) | d[1];
+        const out = [0xa1, 0, 2, length, pg, cmd];
+        if (key === 0x0081) out.push(1, 2, 3, 0);
+        if (key === 0x0083) out.push(0, 71);
+        if (key === 0x0085) out.push(a5.profile);
+        if (key === 0x0087) out.push(a5.sleep >> 8, a5.sleep & 255);
+        if (key === 0x0088) out.push(d[0], a5.debounce);
+        if (key === 0x0180) out.push(a5.polling);
+        if (key === 0x0181) {
+          out.push(d[0], a5.table.length);
+          for (const v of a5.table) out.push(v >> 8, v & 255, v >> 8, v & 255);
+        }
+        if (key === 0x0182) out.push(d[0], a5.active);
+        if (key === 0x0188) out.push(a5.lod);
+        if ([0x0184, 0x0189, 0x018a].includes(key))
+          out.push(a5.toggles[cmd & 0x7f]);
+        a5.reply = out;
+        a5.late = 1;
+      },
+      async receiveFeatureReport(id: number) {
+        const body = a5.late-- > 0 ? [0xa0] : a5.reply;
+        const d = [id, ...body];
+        while (d.length < 65) d.push(0);
+        return new DataView(new Uint8Array(d).buffer);
+      },
+    });
+    (window as any).a5 = a5;
+    const all: any[] = ((window as any).fakeMice ??= []);
+    all.push(mouse);
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [...all]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+}
