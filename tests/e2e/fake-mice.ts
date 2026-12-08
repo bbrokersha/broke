@@ -651,3 +651,90 @@ export async function fakeNightsword(page: Page) {
     Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
   });
 }
+
+/**
+ * An MCHOSE A7 V2 Ultra+ by cable, as OpenMouse recorded it (7b3b657,
+ * docs/mchose-protocol.md): feature reports 0x11 (20 bytes) and 0x12 (64),
+ * every byte inverted both ways; 0x57 writes the configuration back whole.
+ */
+export async function fakeMchoseV2(page: Page) {
+  await page.addInitScript(() => {
+    const a7 = {
+      config: [
+        0x00,
+        0x30,
+        0x20,
+        0x00,
+        0x40,
+        0x06,
+        0x20,
+        0x03,
+        0x40,
+        0x06,
+        0x80,
+        0x0c,
+        0x00,
+        0x19,
+        0x10,
+        0xa4,
+        0x02,
+        0x80,
+        0x08,
+        0x03,
+        ...Array.from({ length: 43 }, (_, i) => (i * 7 + 3) & 0xff),
+      ],
+      writes: [] as number[][],
+      buffer: [] as number[],
+    };
+    const report = (reportId: number, n: number) => ({
+      reportId,
+      items: [{ reportSize: 8, reportCount: n }],
+    });
+    const mouse: any = Object.assign(new EventTarget(), {
+      vendorId: 0x3837,
+      productId: 0x4021,
+      productName: "MCHOSE A7 V2 Ultra+",
+      opened: false,
+      collections: [
+        {
+          usagePage: 0xff01,
+          usage: 0x0001,
+          featureReports: [report(0x11, 20), report(0x12, 64)],
+        },
+      ],
+      async open() {
+        mouse.opened = true;
+      },
+      async close() {
+        mouse.opened = false;
+      },
+      async sendFeatureReport(_id: number, data: Uint8Array) {
+        const t = [...data].map((b) => b ^ 0xff);
+        const reply = (p: number[]) =>
+          (a7.buffer = [t[0], ...p].map((b) => b ^ 0xff));
+        if (t[0] === 0x57) {
+          a7.writes.push(t.slice(0, 21));
+          a7.config = t.slice(1, 64);
+        } else if (t[0] === 0x04)
+          reply([8, ...[..."5.46.2.4"].map((c) => c.charCodeAt(0))]);
+        else if (t[0] === 0x06)
+          reply([0x37, 0x38, 0x21, 0x40, 4, 2, 46, 5, 0x10, 64, 1]);
+        else if (t[0] === 0x67) reply(a7.config);
+      },
+      async receiveFeatureReport(id: number) {
+        const d = [id, ...a7.buffer];
+        while (d.length < (id === 0x11 ? 21 : 65)) d.push(0xff);
+        return new DataView(new Uint8Array(d).buffer);
+      },
+    });
+    (window as any).a7 = a7;
+    const all: any[] = ((window as any).fakeMice ??= []);
+    all.push(mouse);
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [...all]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+}

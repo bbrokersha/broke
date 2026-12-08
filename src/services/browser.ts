@@ -8,6 +8,7 @@ import { finalmouseModelFor } from "./hardware/finalmouse";
 import { isGWolves } from "./hardware/gwolves";
 import { isPulsarFamily } from "./hardware/pulsar";
 import { isMchose } from "./hardware/mchose";
+import { isMchoseV2 } from "./hardware/mchoseV2";
 import { isEgg } from "./hardware/endgame";
 import { keychronModelFor } from "./hardware/keychronMouse";
 import { isVaxee } from "./hardware/vaxee";
@@ -219,6 +220,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isGWolves(device) ||
             isPulsarFamily(device) ||
             isMchose(device) ||
+            isMchoseV2(device) ||
             isEgg(device) ||
             keychronModelFor(device) ||
             isVaxee(device) ||
