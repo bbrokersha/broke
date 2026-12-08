@@ -18,6 +18,7 @@ import { isEightBitDo } from "./hardware/eightBitDo";
 import { isDareu } from "./hardware/dareu";
 import { isRedragon } from "./hardware/redragon";
 import { isRedragonM690 } from "./hardware/redragonM690";
+import { amketteInterface, isAmkette } from "./hardware/amkette";
 import { isZaunkoenig } from "./hardware/zaunkoenig";
 import { viaInterface } from "./hardware/via";
 import { hidppInterface } from "./hardware/logitech";
@@ -99,6 +100,8 @@ export const chooserFilters: {
     { vendorId: 0x04d9, productId: 0xfc61 }, // Redragon Predator M612
     { vendorId: 0x04d9, productId: 0xfc7a }, // Redragon K1NG 1K M724
     { vendorId: 0x04d9, productId: 0xfc5e }, // Redragon M901 Perdition
+    { vendorId: 0x04f3, productId: 0x026e, usagePage: 0x0a }, // Amkette XS cable
+    { vendorId: 0x04f3, productId: 0x026f, usagePage: 0x0a }, // Amkette XS receiver
     { usagePage: 0x01, usage: 0x02 }, // any mouse
     { usagePage: 0x01, usage: 0x06 }, // any keyboard
   ],
@@ -225,6 +228,7 @@ export function normalizeHid(device: BrowserHidDevice): Device {
             isDareu(device) ||
             isRedragon(device) ||
             isRedragonM690(device) ||
+            (isAmkette(device) && amketteInterface(device)) ||
             usages.includes(2)
           ? "mouse"
           : usages.includes(6)

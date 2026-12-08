@@ -24,6 +24,8 @@ import { isDareu } from "@/services/hardware/dareu";
 import { isRedragon } from "@/services/hardware/redragon";
 import { isRedragonM690 } from "@/services/hardware/redragonM690";
 import { RedragonM690Console } from "@/components/controls/RedragonM690Console";
+import { isAmkette } from "@/services/hardware/amkette";
+import { AmketteConsole } from "@/components/controls/AmketteConsole";
 import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
@@ -261,7 +263,8 @@ function DeviceSelection({
                 (kind === "mouse" && isEightBitDo(selected)) ||
                 (kind === "mouse" && isDareu(selected)) ||
                 (kind === "mouse" && isRedragon(selected)) ||
-                (kind === "mouse" && isRedragonM690(selected))
+                (kind === "mouse" && isRedragonM690(selected)) ||
+                (kind === "mouse" && isAmkette(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -353,6 +356,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isRedragonM690(selected) && (
             <RedragonM690Console key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isAmkette(selected) && (
+            <AmketteConsole key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -380,7 +386,8 @@ function DeviceSelection({
                 isEightBitDo(selected) ||
                 isDareu(selected) ||
                 isRedragon(selected) ||
-                isRedragonM690(selected))
+                isRedragonM690(selected) ||
+                isAmkette(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&

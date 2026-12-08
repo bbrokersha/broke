@@ -237,3 +237,54 @@ export async function fakeM690(page: Page) {
     Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
   });
 }
+
+/**
+ * An Amkette XS Flow 2 Speed on its cable, as OpenMouse (7b3b657,
+ * docs/amkette-xs-flow-testing.md) recorded it: a read of feature report 5
+ * makes it send status on input report 4; commands go to feature report 6.
+ */
+export async function fakeXsSpeed(page: Page) {
+  await page.addInitScript(() => {
+    const status = [1, 2, 1, 100, 2, 0, 0, 1, 0x20];
+    const frames: number[][] = [];
+    const listeners = new Set<(e: unknown) => void>();
+    const mouse: any = {
+      vendorId: 0x04f3,
+      productId: 0x026e,
+      productName: "XS Speed",
+      opened: false,
+      collections: [{ usagePage: 0x0a, usage: 0x00 }],
+      async open() {
+        this.opened = true;
+      },
+      async close() {
+        this.opened = false;
+      },
+      addEventListener: (_: string, l: any) => listeners.add(l),
+      removeEventListener: (_: string, l: any) => listeners.delete(l),
+      async sendFeatureReport(_id: number, p: Uint8Array) {
+        frames.push([...p.slice(0, 8)]);
+        if (p[0] === 4) status[2] = p[4];
+        if (p[0] === 6) status[5] = p[5];
+      },
+      async receiveFeatureReport(id: number) {
+        if (id === 5)
+          setTimeout(() => {
+            const d = new Uint8Array(status);
+            for (const l of [...listeners])
+              l({ reportId: 4, data: new DataView(d.buffer) });
+          });
+        return new DataView(Uint8Array.from([id, 1]).buffer);
+      },
+    };
+    (window as any).xs = { status, frames };
+    const all: any[] = ((window as any).fakeMice ??= []);
+    all.push(mouse);
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [...all]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+}
