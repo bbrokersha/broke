@@ -33,6 +33,7 @@ import {
   AULA_HERO84_NO_COLOR,
   AULA_HERO84_NO_SPEED,
   AULA_HERO84_PROFILES,
+  AULA_HERO84_RATES,
   AULA_HERO84_RT_MODES,
   AULA_HERO84_SIDE_MODES,
   AULA_HERO84_SPEED,
@@ -1189,11 +1190,27 @@ export function AulaHero84Console({ device }: { device: Device }) {
           />
         </ConsoleModule>
       )}
+      {s && (
+        <Choice
+          index={7}
+          title="Response rate"
+          part={PCB}
+          current={s.hertz ?? 0}
+          options={AULA_HERO84_RATES}
+          columns={2}
+          show={(v) => (v ? `${v} Hz` : "Unknown")}
+          label="Apply response rate"
+          busy={k.busy}
+          onApply={(v) =>
+            k.apply({ kind: "polling", value: v }, "Response rate")
+          }
+        />
+      )}
       {s &&
         HERO84_TOGGLES.map((w, i) => (
           <Choice
             key={w.kind}
-            index={i + 7}
+            index={i + 8}
             title={w.title}
             part={PCB}
             current={Number(s[w.kind])}
@@ -1206,7 +1223,7 @@ export function AulaHero84Console({ device }: { device: Device }) {
         ))}
       {s && (
         <Lighting
-          index="11"
+          index="12"
           title="Key lighting"
           zone="keys"
           current={s.keys}
@@ -1216,7 +1233,7 @@ export function AulaHero84Console({ device }: { device: Device }) {
       )}
       {s && (
         <Lighting
-          index="12"
+          index="13"
           title="Side light bar"
           zone="side"
           current={s.side}
@@ -1228,10 +1245,9 @@ export function AulaHero84Console({ device }: { device: Device }) {
       )}
       {s && (
         <p className="console-note">
-          Not here yet: response rate (AULA&apos;s two drivers number its levels
-          in opposite orders), calibration mode and the live travel view (they
-          touch the stored sensor range), key remapping, macros, advanced keys
-          and rhythm lighting. Use the AULA driver for those.
+          Not here yet: calibration mode and the live travel view (they touch
+          the stored sensor range), key remapping, macros, advanced keys and
+          rhythm lighting. Use the AULA driver for those.
         </p>
       )}
     </Shell>

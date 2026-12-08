@@ -392,6 +392,7 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
   zones: Record<number, number[]> = {
     17: [0],
     21: [0],
+    23: [0],
     24: [1],
     25: [1],
     1: [3, 0x17, 255, 0, 0, 20, 2],
@@ -497,6 +498,7 @@ describe("AULA HERO84 HE", () => {
     });
     expect(s).toMatchObject({
       profile: 0,
+      hertz: 1000,
       mac: false,
       winLock: false,
       combo: true,
@@ -669,6 +671,22 @@ describe("AULA HERO84 HE", () => {
     await expect(
       applyAulaHero84(k, { kind: "switch", value: 99 }, 50),
     ).rejects.toThrow(/not offered/);
+  });
+
+  it("sets polling with the level numbers of AULA's HERO driver", async () => {
+    const k = new Hero84();
+    const s = await applyAulaHero84(k, { kind: "polling", value: 8000 }, 50);
+    expect(s.hertz).toBe(8000);
+    await applyAulaHero84(k, { kind: "polling", value: 125 }, 50);
+    expect(k.writes).toEqual([
+      [4, 23, 4],
+      [4, 23, 3],
+    ]);
+    await expect(
+      applyAulaHero84(k, { kind: "polling", value: 300 }, 50),
+    ).rejects.toThrow(/not offered/);
+    k.zones[23] = [9];
+    expect((await readAulaHero84(k, 50)).hertz).toBeNull();
   });
 
   it("switches profile and reads it back", async () => {

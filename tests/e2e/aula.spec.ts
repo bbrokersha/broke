@@ -231,6 +231,7 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
     const zones: Record<number, number[]> = {
       17: [0],
       21: [0],
+      23: [4],
       24: [0],
       25: [1],
       1: [1, 0, 255, 255, 255, 20, 2],
@@ -311,9 +312,9 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
     panel.getByRole("region", { name: "Automatic calibration" }),
   ).toContainText("On");
   await expect(panel.getByRole("region", { name: "Debounce" })).toBeVisible();
-  await expect(panel.getByRole("region", { name: "Polling rate" })).toHaveCount(
-    0,
-  );
+  await expect(
+    panel.getByRole("region", { name: "Response rate" }),
+  ).toContainText("8000 Hz");
   await expect(page.getByRole("region", { name: "VIA keyboard" })).toHaveCount(
     0,
   );

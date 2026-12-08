@@ -46,8 +46,13 @@ import type { BrowserHidDevice } from "../browser";
  *   "debounce" on its Device page.
  * Not taken: calibration (94) and live travel (98). Sources disagree on
  * whether 98 only reads, and 94 rewrites the stored sensor range.
- * Polling is left out: AULA's older driver numbers the levels from 125 Hz,
- * the current one from 8000 Hz, and nothing settles which this board uses.
+ * - Polling (zone 23) as AULA's HERO web driver hero.aulastar.com, the one
+ *   AULA offers for the HERO84 HE, reads and writes it: fetch_polling_level
+ *   / sync_polling_level in app-CPb3bToC.js (sha256 095af1923cf4406a…) and
+ *   the level table its Device page (KBFeatureV3) uses in chunk-wr_rX4CD.js
+ *   (sha256 be43a7afb4bde051…): 0 1000 Hz, 1 500, 2 250, 3 125, 4 8000,
+ *   5 4000, 6 2000. Read 2026-12-08 as text. AULA's newer hub driver
+ *   numbers the levels differently; BROKE follows the HERO driver.
  */
 export interface AulaHero84Hid extends BrowserHidDevice, EventTarget {
   opened: boolean;
@@ -61,6 +66,18 @@ const PRODUCTS = [0x103e, 0x1000, 0x106c];
 const REPORT = 9;
 const UUIDS = ["11 00 00 00 00 05", "12 00 00 00 00 15"];
 const ZONE = { mac: 17, winLock: 21, combo: 24, autoCalibration: 25 };
+const POLLING = 23;
+/** Level byte per rate, from AULA's HERO web driver. */
+const RATE_LEVEL: Record<number, number> = {
+  1000: 0,
+  500: 1,
+  250: 2,
+  125: 3,
+  8000: 4,
+  4000: 5,
+  2000: 6,
+};
+export const AULA_HERO84_RATES = [125, 250, 500, 1000, 2000, 4000, 8000];
 export type AulaHero84Toggle = keyof typeof ZONE;
 
 /** Positions of the 84 keys in AULA's key table. */
@@ -199,10 +216,13 @@ export type AulaHero84State = {
   travel: AulaHero84Travel | null;
   keys: AulaHero84Light;
   side: AulaHero84Light;
+  /** Polling rate in Hz; null for a level AULA's driver does not name. */
+  hertz: number | null;
 } & Record<AulaHero84Toggle, boolean>;
 export type AulaHero84Change =
   | { kind: AulaHero84Toggle; value: boolean }
   | { kind: "profile"; value: number }
+  | { kind: "polling"; value: number }
   | { kind: "actuation"; value: number; keys?: number[] }
   | {
       kind: "rapidTrigger";
@@ -401,8 +421,12 @@ async function readState(request: Request): Promise<AulaHero84State> {
     combo: await flag(ZONE.combo),
     autoCalibration: await flag(ZONE.autoCalibration),
   };
+  const level = (await request(0x84, POLLING, [0]))[0];
+  const hertz =
+    AULA_HERO84_RATES.find((hz) => RATE_LEVEL[hz] === level) ?? null;
   return {
     profile,
+    hertz,
     ...toggles,
     travel: await readTravel(request),
     keys: light(await request(0x84, 1)),
@@ -492,6 +516,13 @@ export const applyAulaHero84 = (
           throw new Error("Profile is 1 to 3.");
         await request(0x10, 0, [change.value]);
         if ((await request(0x90, 0, [0]))[0] !== change.value)
+          throw new Error(NOT_HELD);
+      } else if (change.kind === "polling") {
+        if (!AULA_HERO84_RATES.includes(change.value))
+          throw new Error("This polling rate is not offered.");
+        const level = RATE_LEVEL[change.value];
+        await request(0x04, POLLING, [level]);
+        if ((await request(0x84, POLLING, [0]))[0] !== level)
           throw new Error(NOT_HELD);
       } else if (change.kind in ZONE) {
         const { kind, value } = change as {
