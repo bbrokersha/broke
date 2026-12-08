@@ -28,6 +28,8 @@ import { isAmkette } from "@/services/hardware/amkette";
 import { AmketteConsole } from "@/components/controls/AmketteConsole";
 import { isLogitechG600 } from "@/services/hardware/logitechG600";
 import { LogitechG600Console } from "@/components/controls/LogitechG600Console";
+import { hidpp10ModelFor } from "@/services/hardware/logitechHidpp10";
+import { LogitechHidpp10Console } from "@/components/controls/LogitechHidpp10Console";
 import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
@@ -290,8 +292,13 @@ function DeviceSelection({
           {(kind === "mouse" || kind === "keyboard") && selected?.razer && (
             <RazerConsole key={selected.id} device={selected} />
           )}
-          {(kind === "mouse" || kind === "keyboard") && selected?.hidpp && (
-            <LogitechConsole key={selected.id} device={selected} />
+          {(kind === "mouse" || kind === "keyboard") &&
+            selected?.hidpp &&
+            !hidpp10ModelFor(selected) && (
+              <LogitechConsole key={selected.id} device={selected} />
+            )}
+          {kind === "mouse" && selected && hidpp10ModelFor(selected) && (
+            <LogitechHidpp10Console key={selected.id} device={selected} />
           )}
           {kind === "mouse" && selected && steelMouseSpecFor(selected) && (
             <SteelMouseConsole key={selected.id} device={selected} />

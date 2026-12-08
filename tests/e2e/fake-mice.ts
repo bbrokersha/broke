@@ -362,3 +362,67 @@ export async function fakeG600(page: Page) {
     Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
   });
 }
+
+/**
+ * A Logitech G500s on HID++ 1.0, as libratbag (f77322f, src/hidpp10.c)
+ * talks to it: register 0x63 is the current resolution (raw × 50 on this
+ * mouse), 0x64 the milliseconds between reports.
+ */
+export async function fakeG500s(page: Page) {
+  await page.addInitScript(() => {
+    const g5 = { raw: 16, interval: 2, sent: [] as [number, number[]][] };
+    const mouse: any = Object.assign(new EventTarget(), {
+      vendorId: 0x046d,
+      productId: 0xc24e,
+      productName: "G500s Laser Gaming Mouse",
+      opened: false,
+      collections: [
+        {
+          usagePage: 0xff00,
+          usage: 1,
+          outputReports: [{ reportId: 0x10 }, { reportId: 0x11 }],
+        },
+      ],
+      async open() {
+        mouse.opened = true;
+      },
+      async close() {
+        mouse.opened = false;
+      },
+      async sendReport(id: number, p: Uint8Array) {
+        g5.sent.push([id, [...p]]);
+        const [idx, sub, reg, a] = p;
+        const reply = (rid: number, bytes: number[]) => {
+          const d = new Uint8Array(rid === 0x10 ? 6 : 19);
+          d.set(bytes);
+          setTimeout(() =>
+            mouse.dispatchEvent(
+              Object.assign(new Event("inputreport"), {
+                reportId: rid,
+                data: new DataView(d.buffer),
+              }),
+            ),
+          );
+        };
+        if (reg === 0x63 && sub === 0x83)
+          return reply(0x11, [idx, sub, reg, g5.raw, 0, g5.raw, 0]);
+        if (reg === 0x63 && sub === 0x82) {
+          g5.raw = a;
+          return reply(0x11, [idx, sub, reg]);
+        }
+        if (reg === 0x64 && sub === 0x81)
+          return reply(0x10, [idx, sub, reg, g5.interval]);
+        reply(0x10, [idx, 0x8f, sub, reg, 0x02]);
+      },
+    });
+    (window as any).g5 = g5;
+    const all: any[] = ((window as any).fakeMice ??= []);
+    all.push(mouse);
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [...all]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+}
