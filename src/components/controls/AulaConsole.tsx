@@ -25,8 +25,18 @@ import {
   type AulaHeState,
 } from "@/services/hardware/aulaHe";
 import {
+  AULA_HERO84_BRIGHTNESS,
+  AULA_HERO84_EFFECTS,
+  AULA_HERO84_NO_COLOR,
+  AULA_HERO84_NO_SPEED,
+  AULA_HERO84_PROFILES,
+  AULA_HERO84_RT_MODES,
+  AULA_HERO84_SIDE_MODES,
+  AULA_HERO84_SPEED,
+  AULA_HERO84_TRAVEL,
   applyAulaHero84,
   aulaHero84Interface,
+  type AulaHero84Light,
   readAulaHero84,
   type AulaHero84Change,
   type AulaHero84Hid,
@@ -533,7 +543,12 @@ const HERO84_SWITCHES: {
 }[] = [
   { kind: "winLock", title: "Windows key lock", off: "Off", on: "Locked" },
   { kind: "mac", title: "System mode", off: "Windows", on: "Mac" },
-  { kind: "debounce", title: "Magnetic debounce", off: "Off", on: "On" },
+  {
+    kind: "combo",
+    title: "Key combination optimisation",
+    off: "Off",
+    on: "On",
+  },
   {
     kind: "autoCalibration",
     title: "Automatic calibration",
@@ -542,16 +557,203 @@ const HERO84_SWITCHES: {
   },
 ];
 
+/** µm as millimetres, 3 decimals when the unit is 5 µm. */
+const mmOf = (v: number | null, unit: number) =>
+  v === null
+    ? "Differs per key"
+    : `${(v / 1000).toFixed(unit < 10 ? 3 : 2)} mm`;
+
+function Distance({
+  label,
+  value,
+  min,
+  max,
+  unit,
+  busy,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  unit: number;
+  busy: boolean;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <label className="via-range">
+      {label} <b>{mmOf(value, unit)}</b>
+      <input
+        type="range"
+        className="dpi-slider"
+        min={min}
+        max={max}
+        step={unit}
+        value={value}
+        disabled={busy}
+        aria-label={label}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+    </label>
+  );
+}
+
+const lightText = (l: AulaHero84Light, names: string[], noColor: number[]) =>
+  `${names[l.effect] ?? `Other (${l.effect})`}${
+    noColor.includes(l.effect)
+      ? ""
+      : l.multicolor
+        ? ", palette"
+        : ` ${hex(l.color)}`
+  }, ${l.brightness}, speed ${l.speed}`;
+
+function Lighting({
+  index,
+  title,
+  zone,
+  current,
+  busy,
+  onApply,
+}: {
+  index: string;
+  title: string;
+  zone: "keys" | "side";
+  current: AulaHero84Light;
+  busy: boolean;
+  onApply: (l: AulaHero84Light) => void;
+}) {
+  const names = zone === "keys" ? AULA_HERO84_EFFECTS : AULA_HERO84_SIDE_MODES;
+  const noColor = AULA_HERO84_NO_COLOR[zone];
+  const noSpeed = AULA_HERO84_NO_SPEED[zone];
+  const max = AULA_HERO84_BRIGHTNESS[zone];
+  const [l, setL] = useState(current);
+  useEffect(() => setL(current), [current]);
+  const set = (p: Partial<AulaHero84Light>) => setL((x) => ({ ...x, ...p }));
+  const changed =
+    l.effect !== current.effect ||
+    l.multicolor !== current.multicolor ||
+    l.brightness !== current.brightness ||
+    l.speed !== current.speed ||
+    l.color.some((c, i) => c !== current.color[i]);
+  return (
+    <ConsoleModule
+      index={index}
+      title={title}
+      part={KEYS}
+      value={names[current.effect] ?? `Other (${current.effect})`}
+    >
+      <Segmented
+        label={`${title} effect`}
+        columns={2}
+        value={l.effect}
+        disabled={busy}
+        onChange={(effect) => set({ effect })}
+        options={names.map((name, i) => ({
+          value: i,
+          label: name,
+          name: `${title} ${name}`,
+          live: i === current.effect,
+        }))}
+      />
+      {!noColor.includes(l.effect) && zone === "keys" && (
+        <Segmented
+          label={`${title} colour source`}
+          columns={2}
+          value={l.multicolor ? 1 : 0}
+          disabled={busy}
+          onChange={(v) => set({ multicolor: v === 1 })}
+          options={[0, 1].map((v) => ({
+            value: v,
+            label: v ? "Palette" : "One colour",
+            name: `${title} ${v ? "palette" : "one colour"}`,
+            live: current.multicolor === (v === 1),
+          }))}
+        />
+      )}
+      {!noColor.includes(l.effect) && !(zone === "keys" && l.multicolor) && (
+        <label className="via-range">
+          Colour
+          <input
+            type="color"
+            value={hex(l.color)}
+            disabled={busy}
+            aria-label={`${title} colour`}
+            onChange={(e) => set({ color: rgbOf(e.target.value) })}
+          />
+        </label>
+      )}
+      <label className="via-range">
+        Brightness <b>{`${l.brightness} / ${max}`}</b>
+        <input
+          type="range"
+          className="dpi-slider"
+          min={0}
+          max={max}
+          value={l.brightness}
+          disabled={busy}
+          aria-label={`${title} brightness`}
+          onChange={(e) => set({ brightness: Number(e.target.value) })}
+        />
+      </label>
+      {!noSpeed.includes(l.effect) && (
+        <label className="via-range">
+          Speed <b>{`${l.speed} / ${AULA_HERO84_SPEED}`}</b>
+          <input
+            type="range"
+            className="dpi-slider"
+            min={0}
+            max={AULA_HERO84_SPEED}
+            value={l.speed}
+            disabled={busy}
+            aria-label={`${title} speed`}
+            onChange={(e) => set({ speed: Number(e.target.value) })}
+          />
+        </label>
+      )}
+      <ApplyRow
+        from={lightText(current, names, noColor)}
+        to={lightText(l, names, noColor)}
+        label={`Apply ${title.toLowerCase()}`}
+        changed={changed}
+        busy={busy}
+        onApply={() => onApply(l)}
+      />
+    </ConsoleModule>
+  );
+}
+
 /** AULA HERO84 HE by cable (aulaHero84.ts). */
 export function AulaHero84Console({ device }: { device: Device }) {
   const [s, setS] = useState<AulaHero84State | null>(null);
+  const [act, setAct] = useState(1500);
+  const [rt, setRt] = useState(0);
+  const [press, setPress] = useState(300);
+  const [release, setRelease] = useState(300);
+  const [top, setTop] = useState(0);
+  const [bottom, setBottom] = useState(0);
+  const adopt = (x: AulaHero84State) => {
+    setS(x);
+    const t = x.travel;
+    if (!t) return;
+    if (t.actuation !== null) setAct(t.actuation);
+    if (t.rtMode !== null) setRt(t.rtMode);
+    if (t.press) setPress(t.press);
+    if (t.release) setRelease(t.release);
+    if (t.deadTop !== null) setTop(t.deadTop);
+    if (t.deadBottom !== null) setBottom(t.deadBottom);
+  };
   const k = useKeyboard<AulaHero84State, AulaHero84Change>(
     device,
     aulaHero84Interface,
     (hid) => readAulaHero84(hid as AulaHero84Hid),
     (hid, c) => applyAulaHero84(hid as AulaHero84Hid, c),
-    setS,
+    adopt,
   );
+  const t = s?.travel ?? null;
+  const rtName = (m: number | null) =>
+    m === null
+      ? "Differs per key"
+      : (AULA_HERO84_RT_MODES[m] ?? `Other (${m})`);
   return (
     <Shell
       title="AULA HERO84 HE"
@@ -564,17 +766,173 @@ export function AulaHero84Console({ device }: { device: Device }) {
     >
       <p className="console-note">
         Connect by cable. BROKE first reads the keyboard&apos;s model code and
-        works only with the HERO84. The commands come from AULA&apos;s own web
-        driver, as decoded by OpenAula; nobody has run them on a HERO84 yet, so
-        BROKE keeps a change only if the keyboard reads it back.
+        works only with the HERO84. The commands are those of AULA&apos;s web
+        driver (hub.aulacn.com), as decoded by OpenAula; the lighting commands
+        were run on a real HERO84 by hero84-rgb-studio. BROKE has not run them
+        on a HERO84, so it keeps a change only if the keyboard reads it back.
       </p>
+      {s && (
+        <Choice
+          index={1}
+          title="Profile"
+          part={PCB}
+          current={s.profile}
+          options={Array.from({ length: AULA_HERO84_PROFILES }, (_, i) => i)}
+          show={(v) => `Profile ${v + 1}`}
+          label="Apply profile"
+          busy={k.busy}
+          onApply={(v) => k.apply({ kind: "profile", value: v }, "Profile")}
+        />
+      )}
+      {s && !t && (
+        <p className="console-note">
+          The keyboard reports a travel unit BROKE does not know, so actuation,
+          rapid trigger and dead zones stay in the AULA driver.
+        </p>
+      )}
+      {s && t && (
+        <p className="console-note">
+          Travel settings below apply to all 84 keys of profile {s.profile + 1}.
+          The keyboard counts travel in steps of {t.unit / 1000} mm.
+        </p>
+      )}
+      {s && t && (
+        <ConsoleModule
+          index="02"
+          title="Actuation point"
+          part={KEYS}
+          value={mmOf(t.actuation, t.unit)}
+        >
+          <Distance
+            label="Actuation, all keys"
+            value={act}
+            {...AULA_HERO84_TRAVEL.actuation}
+            unit={t.unit}
+            busy={k.busy}
+            onChange={setAct}
+          />
+          <ApplyRow
+            from={mmOf(t.actuation, t.unit)}
+            to={mmOf(act, t.unit)}
+            label="Apply actuation"
+            changed={t.actuation !== act}
+            busy={k.busy}
+            onApply={() =>
+              k.apply({ kind: "actuation", value: act }, "Actuation point")
+            }
+          />
+        </ConsoleModule>
+      )}
+      {s && t && (
+        <ConsoleModule
+          index="03"
+          title="Rapid trigger"
+          part={KEYS}
+          value={rtName(t.rtMode)}
+        >
+          <Segmented
+            label="Rapid trigger"
+            columns={3}
+            value={rt}
+            disabled={k.busy}
+            onChange={setRt}
+            options={AULA_HERO84_RT_MODES.map((name, v) => ({
+              value: v,
+              label: name,
+              name: `Rapid trigger ${name.toLowerCase()}`,
+              live: t.rtMode === v,
+            }))}
+          />
+          {rt !== 0 && (
+            <Distance
+              label="Press sensitivity"
+              value={press}
+              min={t.rtUnit}
+              max={AULA_HERO84_TRAVEL.rapidTrigger.max}
+              unit={t.rtUnit}
+              busy={k.busy}
+              onChange={setPress}
+            />
+          )}
+          {rt !== 0 && (
+            <Distance
+              label="Release sensitivity"
+              value={release}
+              min={t.rtUnit}
+              max={AULA_HERO84_TRAVEL.rapidTrigger.max}
+              unit={t.rtUnit}
+              busy={k.busy}
+              onChange={setRelease}
+            />
+          )}
+          <ApplyRow
+            from={`${rtName(t.rtMode)}${
+              t.rtMode
+                ? `, ${mmOf(t.press, t.rtUnit)} / ${mmOf(t.release, t.rtUnit)}`
+                : ""
+            }`}
+            to={`${rtName(rt)}${
+              rt
+                ? `, ${mmOf(press, t.rtUnit)} / ${mmOf(release, t.rtUnit)}`
+                : ""
+            }`}
+            label="Apply rapid trigger"
+            changed={
+              t.rtMode !== rt ||
+              (rt !== 0 && (t.press !== press || t.release !== release))
+            }
+            busy={k.busy}
+            onApply={() =>
+              k.apply(
+                { kind: "rapidTrigger", mode: rt, press, release },
+                "Rapid trigger",
+              )
+            }
+          />
+        </ConsoleModule>
+      )}
+      {s && t && (
+        <ConsoleModule
+          index="04"
+          title="Dead zones"
+          part={KEYS}
+          value={`${mmOf(t.deadTop, t.unit)} / ${mmOf(t.deadBottom, t.unit)}`}
+        >
+          <Distance
+            label="Top dead zone"
+            value={top}
+            {...AULA_HERO84_TRAVEL.deadZone}
+            unit={t.unit}
+            busy={k.busy}
+            onChange={setTop}
+          />
+          <Distance
+            label="Bottom dead zone"
+            value={bottom}
+            {...AULA_HERO84_TRAVEL.deadZone}
+            unit={t.unit}
+            busy={k.busy}
+            onChange={setBottom}
+          />
+          <ApplyRow
+            from={`${mmOf(t.deadTop, t.unit)} / ${mmOf(t.deadBottom, t.unit)}`}
+            to={`${mmOf(top, t.unit)} / ${mmOf(bottom, t.unit)}`}
+            label="Apply dead zones"
+            changed={t.deadTop !== top || t.deadBottom !== bottom}
+            busy={k.busy}
+            onApply={() =>
+              k.apply({ kind: "deadZone", top, bottom }, "Dead zones")
+            }
+          />
+        </ConsoleModule>
+      )}
       {s &&
         HERO84_SWITCHES.map((w, i) => (
           <Choice
             key={w.kind}
-            index={i + 1}
+            index={i + 5}
             title={w.title}
-            part={KEYS}
+            part={PCB}
             current={Number(s[w.kind])}
             options={[0, 1]}
             show={(v) => (v ? w.on : w.off)}
@@ -584,18 +942,32 @@ export function AulaHero84Console({ device }: { device: Device }) {
           />
         ))}
       {s && (
-        <ConsoleModule
-          index="05"
-          title="Polling rate"
-          part={PCB}
-          value={s.hertz ? `${s.hertz} Hz` : "Unknown"}
+        <Lighting
+          index="09"
+          title="Key lighting"
+          zone="keys"
+          current={s.keys}
+          busy={k.busy}
+          onApply={(value) => k.apply({ kind: "keys", value }, "Key lighting")}
+        />
+      )}
+      {s && (
+        <Lighting
+          index="10"
+          title="Side light bar"
+          zone="side"
+          current={s.side}
+          busy={k.busy}
+          onApply={(value) =>
+            k.apply({ kind: "side", value }, "Side light bar")
+          }
         />
       )}
       {s && (
         <p className="console-note">
-          Polling is shown only: AULA&apos;s driver has no command to change it
-          on this keyboard. Actuation and rapid trigger stay in the AULA driver
-          until their travel unit is known.
+          Polling rate is not offered: AULA&apos;s two drivers number its levels
+          in opposite orders, and nothing shows which one this keyboard uses.
+          Per-key values, macros and remapping stay in the AULA driver.
         </p>
       )}
     </Shell>

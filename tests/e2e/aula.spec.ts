@@ -202,18 +202,35 @@ test("an AULA MINI 60 HE PRO sets actuation and rapid trigger on every key and r
   await panel.screenshot({ path: "outputs/broke-aula-he-panel.png" });
 });
 
-test("an AULA HERO84 HE gets its own panel, not VIA; the Windows key lock is changed and read back", async ({
+test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger and the Windows key lock are changed and read back", async ({
   page,
 }) => {
   await page.addInitScript(() => {
-    const zones: Record<number, number> = {
-      0x17: 6,
-      17: 0,
-      21: 0,
-      24: 0,
-      25: 1,
+    const ids = [
+      ...Array.from({ length: 77 }, (_, i) => i + 1),
+      95,
+      98,
+      99,
+      100,
+      101,
+      102,
+      103,
+    ];
+    const size: Record<number, number> = { 0x13: 5, 0x19: 8, 0x16: 8 };
+    const keys: Record<number, Map<number, number[]>> = {
+      0x13: new Map(ids.map((k) => [k, [0, 150, 1]])),
+      0x19: new Map(ids.map((k) => [k, [0, 0, 0, 0, 0, 1]])),
+      0x16: new Map(ids.map((k) => [k, [0, 0, 0, 0, 1, 0]])),
     };
-    const st = { writes: [] as number[][], zones };
+    const zones: Record<number, number[]> = {
+      17: [0],
+      21: [0],
+      24: [0],
+      25: [1],
+      1: [1, 0, 255, 255, 255, 20, 2],
+      6: [3, 0, 255, 255, 255, 4, 2],
+    };
+    const st = { writes: [] as number[], toggles: [] as number[][], keys };
     const check = (b: Uint8Array) => {
       let s = 9;
       for (let i = 0; i < 62; i++) s += b[i];
@@ -232,15 +249,34 @@ test("an AULA HERO84 HE gets its own panel, not VIA; the Windows key lock is cha
         k.opened = false;
       },
       async sendReport(_id: number, p: Uint8Array) {
-        const [cmd, zone] = p;
+        const [cmd, zone, , , , length] = p;
+        const body = Array.from(p.subarray(6, 6 + length));
         const r = new Uint8Array(63);
         r.set([cmd, zone, 0, 1, 0]);
-        if (cmd === 0x82) r.set([0x11, 0, 0, 0, 0, 0x05], 6);
-        if (cmd === 0x84) r[6] = zones[zone];
-        if (cmd === 0x04) {
-          zones[zone] = p[6];
-          st.writes.push([zone, p[6]]);
+        let out: number[] = [];
+        if (cmd === 0x82) out = zone === 1 ? [0x11, 0, 0, 0, 0, 0x05] : [10];
+        else if (cmd === 0x90) out = [0];
+        else if (cmd === 0x84) out = zones[zone];
+        else if (cmd === 0x04) {
+          zones[zone] = body;
+          st.toggles.push([zone, ...body]);
+        } else if (cmd & 0x80) {
+          for (let i = 0; i < length; i += 2)
+            out.push(
+              body[i],
+              body[i + 1],
+              ...keys[cmd & 0x7f].get((body[i] << 8) | body[i + 1])!,
+            );
+        } else {
+          st.writes.push(cmd);
+          for (let i = 0; i < length; i += size[cmd])
+            keys[cmd].set(
+              (body[i] << 8) | body[i + 1],
+              body.slice(i + 2, i + size[cmd]),
+            );
         }
+        r[5] = out.length;
+        r.set(out, 6);
         r[62] = check(r);
         const e: any = new Event("inputreport");
         e.reportId = 9;
@@ -262,19 +298,53 @@ test("an AULA HERO84 HE gets its own panel, not VIA; the Windows key lock is cha
   const panel = page.getByRole("region", { name: "Keyboard controls" });
   await expect(
     panel.getByRole("heading", { name: "AULA HERO84 HE" }),
-  ).toBeVisible({
-    timeout: 15000,
-  });
-  await expect(
-    panel.getByRole("region", { name: "Polling rate" }),
-  ).toContainText("8000 Hz", { timeout: 15000 });
+  ).toBeVisible({ timeout: 15000 });
+  const act = panel.getByRole("region", { name: "Actuation point" });
+  await expect(act).toContainText("1.50 mm", { timeout: 15000 });
   await expect(
     panel.getByRole("region", { name: "Automatic calibration" }),
   ).toContainText("On");
-  expect(await page.evaluate(() => (window as any).kbd.writes)).toEqual([]);
+  await expect(
+    panel.getByRole("region", { name: "Key combination optimisation" }),
+  ).toBeVisible();
+  await expect(panel.getByRole("region", { name: "Polling rate" })).toHaveCount(
+    0,
+  );
   await expect(page.getByRole("region", { name: "VIA keyboard" })).toHaveCount(
     0,
   );
+  expect(await page.evaluate(() => (window as any).kbd.writes)).toEqual([]);
+
+  await act.getByRole("slider", { name: "Actuation, all keys" }).fill("800");
+  await act.getByRole("button", { name: "Apply actuation" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Actuation point applied and read back",
+    { timeout: 15000 },
+  );
+  await expect(act).toContainText("0.80 mm");
+
+  const rt = panel.getByRole("region", { name: "Rapid trigger" });
+  await rt.getByRole("radio", { name: "Continuous" }).click();
+  await rt.getByRole("slider", { name: "Press sensitivity" }).fill("150");
+  await rt.getByRole("slider", { name: "Release sensitivity" }).fill("200");
+  await rt.getByRole("button", { name: "Apply rapid trigger" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Rapid trigger applied and read back",
+    { timeout: 15000 },
+  );
+  const st = await page.evaluate(() => {
+    const s = (window as any).kbd;
+    return {
+      writes: s.writes,
+      act: s.keys[0x13].get(103),
+      rt: s.keys[0x19].get(1),
+    };
+  });
+  // 8 actuation reports of 11 keys, 14 rapid trigger reports of 6 keys.
+  expect(st.writes).toEqual([...Array(8).fill(0x13), ...Array(14).fill(0x19)]);
+  expect(st.act).toEqual([0, 80, 1]);
+  // Continuous mode, release 0.20 mm, press 0.15 mm.
+  expect(st.rt).toEqual([2, 0, 20, 0, 15, 1]);
 
   const lock = panel.getByRole("region", { name: "Windows key lock" });
   await lock.getByRole("radio", { name: "Locked" }).click();
@@ -283,7 +353,7 @@ test("an AULA HERO84 HE gets its own panel, not VIA; the Windows key lock is cha
     "Windows key lock applied and read back",
     { timeout: 15000 },
   );
-  expect(await page.evaluate(() => (window as any).kbd.writes)).toEqual([
+  expect(await page.evaluate(() => (window as any).kbd.toggles)).toEqual([
     [21, 1],
   ]);
   await panel.screenshot({ path: "outputs/broke-aula-hero84-panel.png" });
