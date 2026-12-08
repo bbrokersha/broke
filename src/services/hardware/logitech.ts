@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -201,7 +202,7 @@ export class LogiSession {
       throw new Error(
         "The Logitech HID++ interface is missing. Connect it again.",
       );
-    if (this.device.opened)
+    if (!(await released(this.device)))
       throw new Error(
         "The device connection is busy. Close Logitech G HUB / Options+ and try again.",
       );

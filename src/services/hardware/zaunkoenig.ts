@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -159,7 +160,7 @@ async function withZk<T>(
     throw new Error(
       "The mouse settings interface is unavailable. Connect it again.",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close Zaunkoenfigurator and try again.",
     );

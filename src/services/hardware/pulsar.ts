@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 import { atkPacket } from "./atk";
 import data from "./pulsarMice.json";
@@ -247,7 +248,7 @@ async function withPulsar<T>(
     throw new Error(
       "The mouse settings interface is unavailable. Connect it again by cable or its receiver.",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close the maker's software and other tools, then try again.",
     );

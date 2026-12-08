@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 import rows from "./keychronMice.json";
 
@@ -271,7 +272,7 @@ async function withMouse<T>(
     throw new Error(
       "The mouse settings interface is unavailable. Connect it by cable.",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close Keychron Launcher and try again.",
     );

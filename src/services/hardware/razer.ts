@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -130,7 +131,7 @@ export class RazerSession {
       throw new Error(
         "The Razer control interface is not available to the browser for this device.",
       );
-    if (this.device.opened)
+    if (!(await released(this.device)))
       throw new Error(
         "The device connection is busy. Close Razer Synapse and try again.",
       );

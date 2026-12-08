@@ -179,7 +179,7 @@ describe("Dareu A950 PRO Mg", () => {
     ).toBe(600);
   });
 
-  it("refuses bad values, a sleeping mouse, an unconfirmed write and a busy receiver", async () => {
+  it("refuses bad values, a sleeping mouse and an unconfirmed write", async () => {
     const m = new Tm265();
     await expect(
       applyDareu(hid(m), { kind: "dpi", stage: 4, value: 800 }),
@@ -197,7 +197,14 @@ describe("Dareu A950 PRO Mg", () => {
     ).rejects.toThrow("did not confirm");
     m.linked = 0;
     await expect(readDareu(hid(m))).rejects.toThrow("asleep");
+  });
+
+  it("waits for an earlier operation on the receiver instead of failing", async () => {
+    // Switching devices and straight back leaves the previous panel's
+    // read finishing; the new panel waits for it to close the receiver.
+    const m = new Tm265();
     m.opened = true;
-    await expect(readDareu(hid(m))).rejects.toThrow("busy");
+    setTimeout(() => (m.opened = false), 60);
+    expect((await readDareu(hid(m))).hertz).toBe(1000);
   });
 });

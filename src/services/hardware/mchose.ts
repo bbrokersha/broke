@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -188,7 +189,7 @@ async function withMchose<T>(
     throw new Error(
       "BROKE cannot tell which mouse is behind this receiver. Connect the mouse by cable.",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close M HUB and other tools, then try again.",
     );

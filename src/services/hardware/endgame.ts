@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -315,7 +316,7 @@ async function withMouse<T>(
   const m = eggModelFor(device);
   if (!m || !eggInterface(device))
     throw new Error("The mouse's configuration interface is not available.");
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close the maker's software and try again.",
     );

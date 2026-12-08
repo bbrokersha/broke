@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 import data from "./rivalcfg.json";
 
@@ -220,7 +221,7 @@ async function session<T>(
 ) {
   if (!steelMouseInterface(device))
     throw new Error("This SteelSeries mouse is not described in BROKE.");
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close SteelSeries GG and try again.",
     );

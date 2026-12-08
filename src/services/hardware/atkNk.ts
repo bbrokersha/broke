@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 import type { AtkHid } from "./atk";
 import { atkFf05, atkFf05Receivers } from "./atkDevices";
@@ -202,7 +203,7 @@ async function withNk<T>(
     throw new Error(
       "The mouse settings interface is unavailable. Connect it again by cable or its 2.4 GHz receiver (not Bluetooth).",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close ATK Hub and other tools, then try again.",
     );

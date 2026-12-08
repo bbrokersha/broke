@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 import data from "./asusMice.json";
 
@@ -149,7 +150,7 @@ class Session {
   async open() {
     if (!asusInterface(this.device))
       throw new Error("The mouse's control interface is not available.");
-    if (this.device.opened)
+    if (!(await released(this.device)))
       throw new Error(
         "The mouse connection is busy. Close Armoury Crate and try again.",
       );

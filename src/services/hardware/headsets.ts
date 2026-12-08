@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -499,7 +500,7 @@ export class HeadsetSession {
   async open() {
     if (!collectionOf(this.spec, this.device))
       throw new Error("The headset's control interface is not available.");
-    if (this.device.opened)
+    if (!(await released(this.device)))
       throw new Error(
         "The headset connection is busy. Close the maker's app and try again.",
       );

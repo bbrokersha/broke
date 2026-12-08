@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -118,7 +119,7 @@ async function withFinalmouse<T>(
     throw new Error(
       "The mouse settings interface is unavailable. Connect it again by cable or its dongle.",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close Xpanel and other configurators and try again.",
     );

@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 import type { BatteryHid } from "./maya";
 import catalog from "./xviMice.json";
@@ -310,7 +311,7 @@ async function withXvi<T>(
     throw new Error(
       "The mouse settings interface is unavailable. Connect it again by cable or its receiver (not Bluetooth).",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close other configurators and try again.",
     );

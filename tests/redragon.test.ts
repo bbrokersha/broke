@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   applyRedragon,
   isRedragon,
@@ -178,8 +178,13 @@ describe("Redragon Holtek mice", () => {
       applyRedragon(hid(m), { kind: "hertz", value: 125 }, 0),
     ).rejects.toThrow("did not confirm");
     expect(m.session).toBe(false);
+    // Held for longer than any operation takes: refused, not waited forever.
+    vi.useFakeTimers();
     m.opened = true;
-    await expect(readRedragon(hid(m), 0)).rejects.toThrow("busy");
+    const held = expect(readRedragon(hid(m), 0)).rejects.toThrow("busy");
+    await vi.advanceTimersByTimeAsync(5000);
+    await held;
+    vi.useRealTimers();
   });
 });
 

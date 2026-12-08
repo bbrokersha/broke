@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -442,7 +443,7 @@ async function withRedragon<T>(
     throw new Error(
       "The mouse settings interface is unavailable. Connect it again and choose its configuration interface.",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The mouse connection is busy. Close the Redragon software and try again.",
     );

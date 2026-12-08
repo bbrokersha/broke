@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -140,7 +141,7 @@ async function withDareu<T>(
     throw new Error(
       "The receiver's settings interface is unavailable. Connect it again.",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The receiver is busy. Close the Dareu software and try again.",
     );

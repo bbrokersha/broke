@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -98,7 +99,7 @@ async function withEightBitDo<T>(
     throw new Error(
       "The receiver's settings interface is unavailable. Connect it again.",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The receiver is busy. Close 8BitDo Ultimate Software and try again.",
     );

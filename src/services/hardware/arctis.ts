@@ -1,3 +1,4 @@
+import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 
 /**
@@ -174,7 +175,7 @@ async function withNova<T>(
     throw new Error(
       "The Arctis settings interface is unavailable. Connect the headset again.",
     );
-  if (device.opened)
+  if (!(await released(device)))
     throw new Error(
       "The headset connection is busy. Close SteelSeries GG or other tools and try again.",
     );
