@@ -288,3 +288,77 @@ export async function fakeXsSpeed(page: Page) {
     Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
   });
 }
+
+/**
+ * A Logitech G600 as libratbag (f77322f, driver-logitech-g600.c) reads it:
+ * F0 holds profile and stage, F3–F5 the 154-byte profiles, all in the
+ * vendor collection FF80. Writing the profile in use resets the stage.
+ */
+export async function fakeG600(page: Page) {
+  await page.addInitScript(() => {
+    const profile = (id: number) => {
+      const p = new Array(154).fill(0);
+      p[0] = id;
+      p.splice(1, 5, 0, 0x40, 0xff, 0, 4);
+      p[13] = 1;
+      p.splice(14, 4, 24, 32, 64, 0);
+      p.splice(31, 9, 1, 0, 0, 2, 0, 0, 3, 0, 0);
+      return p;
+    };
+    const g6 = {
+      profile: 0,
+      stage: 0,
+      profiles: [profile(0xf3), profile(0xf4), profile(0xf5)],
+      sent: [] as [number, number[]][],
+    };
+    const mouse: any = {
+      vendorId: 0x046d,
+      productId: 0xc24a,
+      productName: "G600 Gaming Mouse",
+      opened: false,
+      collections: [
+        {
+          usagePage: 0xff80,
+          usage: 0x80,
+          featureReports: [0xf0, 0xf3, 0xf4, 0xf5].map((reportId) => ({
+            reportId,
+          })),
+        },
+      ],
+      async open() {
+        this.opened = true;
+      },
+      async close() {
+        this.opened = false;
+      },
+      addEventListener() {},
+      removeEventListener() {},
+      async sendFeatureReport(id: number, data: Uint8Array) {
+        g6.sent.push([id, [...data]]);
+        if (id === 0xf0) {
+          if (data[0] & 0x80) g6.profile = (data[0] >> 4) & 7;
+          if (data[0] & 0x40) g6.stage = (data[0] >> 1) & 3;
+          return;
+        }
+        g6.profiles[id - 0xf3] = [id, ...data];
+        if (id - 0xf3 === g6.profile) g6.stage = data[12] - 1;
+      },
+      async receiveFeatureReport(id: number) {
+        const b =
+          id === 0xf0
+            ? [0xf0, (g6.profile << 4) | (g6.stage << 1), 0, 0]
+            : g6.profiles[id - 0xf3];
+        return new DataView(Uint8Array.from(b).buffer);
+      },
+    };
+    (window as any).g6 = g6;
+    const all: any[] = ((window as any).fakeMice ??= []);
+    all.push(mouse);
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [...all]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+}

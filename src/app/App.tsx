@@ -26,6 +26,8 @@ import { isRedragonM690 } from "@/services/hardware/redragonM690";
 import { RedragonM690Console } from "@/components/controls/RedragonM690Console";
 import { isAmkette } from "@/services/hardware/amkette";
 import { AmketteConsole } from "@/components/controls/AmketteConsole";
+import { isLogitechG600 } from "@/services/hardware/logitechG600";
+import { LogitechG600Console } from "@/components/controls/LogitechG600Console";
 import { zaunkoenigModelFor } from "@/services/hardware/zaunkoenig";
 import { finalmouseModelFor } from "@/services/hardware/finalmouse";
 import { GWolvesConsole } from "@/components/controls/GWolvesConsole";
@@ -264,7 +266,8 @@ function DeviceSelection({
                 (kind === "mouse" && isDareu(selected)) ||
                 (kind === "mouse" && isRedragon(selected)) ||
                 (kind === "mouse" && isRedragonM690(selected)) ||
-                (kind === "mouse" && isAmkette(selected))
+                (kind === "mouse" && isAmkette(selected)) ||
+                (kind === "mouse" && isLogitechG600(selected))
                   ? "Selected in BROKE. See configuration status below."
                   : "Selected in BROKE. Device settings are unchanged."}
               </span>
@@ -359,6 +362,9 @@ function DeviceSelection({
           {kind === "mouse" && selected && isAmkette(selected) && (
             <AmketteConsole key={selected.id} device={selected} />
           )}
+          {kind === "mouse" && selected && isLogitechG600(selected) && (
+            <LogitechG600Console key={selected.id} device={selected} />
+          )}
           {kind === "mouse" &&
             !(
               selected &&
@@ -387,7 +393,8 @@ function DeviceSelection({
                 isDareu(selected) ||
                 isRedragon(selected) ||
                 isRedragonM690(selected) ||
-                isAmkette(selected))
+                isAmkette(selected) ||
+                isLogitechG600(selected))
             ) && <MouseSettings />}
           {selected &&
             kind === "keyboard" &&
