@@ -27,8 +27,10 @@ import type { BrowserHidDevice } from "../browser";
  *   colour read from the mouse is written back unchanged.
  * - Polling is write-only and the mouse reconnects after a change, so it
  *   cannot be confirmed; BROKE leaves it alone.
- * - Models that save through files (Glaive, Scimitar PRO/Elite, M65 RGB
- *   Elite, Ironclaw, Nightsword, Dark Core) are not claimed.
+ * - Models in ckb-next's USES_FILE_HWSAVE list (Glaive, Scimitar PRO/Elite,
+ *   M65 RGB Elite, Ironclaw, Nightsword, Dark Core) are not claimed: ckb-next
+ *   never loads their stored profile, so reading it back is unconfirmed.
+ *   The Glaive RGB PRO is not on that list.
  */
 export interface NxpHid extends BrowserHidDevice, EventTarget {
   opened: boolean;
@@ -51,6 +53,9 @@ export const NXP_MICE: Record<number, { name: string; max: number }> = {
   0x1b3c: { name: "Corsair Harpoon RGB", max: 6000 },
   0x1b75: { name: "Corsair Harpoon RGB PRO", max: 12000 },
   0x1b22: { name: "Corsair Katar", max: 8000 },
+  // Not in ckb-next's file-save list, so its stored profile loads like the
+  // others; ckb-next sends the stage colour with every DPI write to it.
+  0x1b74: { name: "Corsair Glaive RGB PRO", max: 16000 },
 };
 type Ids = { vendorId: number | null; productId: number | null };
 export const nxpModelFor = (d: Ids) =>

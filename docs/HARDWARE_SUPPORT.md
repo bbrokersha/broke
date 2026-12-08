@@ -458,9 +458,9 @@ LAMZU перечисляет MAYA X как совместимую с Aurora: htt
 - Не взяты G7 (`C51A`, в libratbag нет таблицы DPI) и M570/M705 (в libratbag у них нет настроек DPI).
 - Источник: libratbag (MIT, `f77322f`): `src/hidpp10.c`, `src/hidpp10.h`, `src/hidpp-generic.h`, `src/driver-hidpp10.c` и файлы `data/devices` этих мышей, прочитаны как текст. Код свой. BROKE на железе не проверялся.
 
-## Corsair RGB на протоколе NXP: M65, M65 PRO, Sabre, Scimitar, Harpoon, Harpoon PRO, Katar — по источникам, физически не проверено BROKE (2026-12-08)
+## Corsair RGB на протоколе NXP: M65, M65 PRO, Sabre, Scimitar, Harpoon, Harpoon PRO, Katar, Glaive PRO — по источникам, физически не проверено BROKE (2026-12-08)
 
-- Это старые мыши Corsair, до протокола Bragi. Модели и id: M65 RGB `1B12` (до 8200 DPI), M65 PRO RGB `1B2E` (12000), Sabre RGB `1B14` и `1B32` (оптика, 6400), `1B19` (лазер, 8200), `1B2F` (10000), Scimitar RGB `1B1E` (12000), Harpoon RGB `1B3C` (6000), Harpoon RGB PRO `1B75` (12000), Katar `1B22` (8000). Пределы DPI взяты из списка ckb-next.
+- Это старые мыши Corsair, до протокола Bragi. Модели и id: M65 RGB `1B12` (до 8200 DPI), M65 PRO RGB `1B2E` (12000), Sabre RGB `1B14` и `1B32` (оптика, 6400), `1B19` (лазер, 8200), `1B2F` (10000), Scimitar RGB `1B1E` (12000), Harpoon RGB `1B3C` (6000), Harpoon RGB PRO `1B75` (12000), Katar `1B22` (8000), Glaive RGB PRO `1B74` (16000, добавлен позже в тот же день). Пределы DPI взяты из списка ckb-next.
 - Драйвер `src/services/hardware/corsairNxp.ts`, панель `CorsairNxpConsole.tsx`. Связь через интерфейс с usage page `FFC2`, как у OpenRGB: 64-байтный выходной отчёт без id, ответ приходит входным отчётом. Если входной отчёт не пришёл, BROKE повторяет через feature-отчёты, как делает OpenRGB.
 - Перед любой записью мышь опознаётся запросом прошивки (`0E 01`): байт `0x14` должен быть `C1` (мышь). Иначе ничего не пишется.
 - Что делает BROKE с профилем, который хранится в мыши (байт 3 = 1, как `hwload`/`hwsave` в ckb-next):
@@ -469,8 +469,8 @@ LAMZU перечисляет MAYA X как совместимую с Aurora: htt
   - стартовая ступень, только из включённых и не снайперская;
   - высота отрыва 1–5 и привязка углов.
   - После каждой записи всё читается заново и сверяется.
-- Не взято: частота опроса (её можно только записать, и после записи мышь переподключается, так что подтвердить нечем), подсветка и кнопки. Модели, которые ckb-next сохраняет через файлы (Glaive, Scimitar PRO/Elite, M65 RGB Elite, Ironclaw, Nightsword, Dark Core), и Katar PRO не заявлены. Пока работает iCUE, он управляет мышью: панель просит его закрыть.
-- Источники, прочитаны как текст: ckb-next (GPL-2.0, `e22eaf2`): `src/daemon/dpi.c`, `nxp_proto.h`, `usb.h`, `usb.c`, `devnode.c`, `device_mouse.c`, `usb_mac.c`, `src/gui/mperfwidget.cpp`; OpenRGB (GPL-2.0): `CorsairPeripheralControllerDetect.cpp`, `CorsairPeripheralController.cpp`. Код свой. BROKE на железе не проверялся.
+- Не взято: частота опроса (её можно только записать, и после записи мышь переподключается, так что подтвердить нечем), подсветка и кнопки. Не заявлены Glaive RGB `1B34`, Scimitar PRO `1B3E`, Scimitar Elite `1B8B`, M65 RGB Elite `1B5A`, Ironclaw `1B5D`, Nightsword `1B5C` и Dark Core: они в списке `USES_FILE_HWSAVE` ckb-next, и для них ckb-next выключает загрузку профиля из мыши (`device.c`), так что чтение этого профиля никем не проверено. Katar PRO говорит на Bragi. Пока работает iCUE, он управляет мышью: панель просит его закрыть.
+- Источники, прочитаны как текст: ckb-next (GPL-2.0, `e22eaf2`): `src/daemon/dpi.c`, `nxp_proto.h`, `usb.h`, `usb.c`, `device.c`, `profile_mouse.c`, `devnode.c`, `device_mouse.c`, `usb_mac.c`, `src/gui/mperfwidget.cpp`; OpenRGB (GPL-2.0): `CorsairPeripheralControllerDetect.cpp`, `CorsairPeripheralController.cpp`. Код свой. BROKE на железе не проверялся.
 
 ## Рассмотрено и не взято (2026-12-08, документы OpenMouse)
 

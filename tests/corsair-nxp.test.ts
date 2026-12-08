@@ -123,7 +123,12 @@ describe("Corsair NXP mice", () => {
     expect(nxpModelFor({ vendorId: 0x1b1c, productId: 0x1b12 })?.max).toBe(
       8200,
     );
-    expect(nxpModelFor({ vendorId: 0x1b1c, productId: 0x1b4c })).toBeNull();
+    expect(nxpModelFor({ vendorId: 0x1b1c, productId: 0x1b74 })?.max).toBe(
+      16000,
+    );
+    // Bragi Ironclaw, and NXP models whose stored profile ckb-next never loads.
+    for (const productId of [0x1b4c, 0x1b34, 0x1b3e, 0x1b8b, 0x1b5a, 0x1b5d])
+      expect(nxpModelFor({ vendorId: 0x1b1c, productId })).toBeNull();
     expect(nxpModelFor({ vendorId: 0x046d, productId: 0x1b12 })).toBeNull();
     const m = new Mouse();
     expect(nxpInterface(hid(m))).toBe(true);
