@@ -242,12 +242,17 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
       () => new Map(ids.map((k) => [k, k === 30 ? 0x1a : 0x04])),
     );
     const flash = new Array<number>(512).fill(0xff);
+    // Advanced keys (12 / 92): key id -> type and the bytes after byte 5.
+    const advanced = [0, 1, 2].map(
+      () => new Map<number, { type: number; data: number[] }>(),
+    );
     const st = {
       writes: [] as number[],
       toggles: [] as number[][],
       keys,
       layers,
       flash,
+      advanced,
     };
     const check = (b: Uint8Array) => {
       let s = 9;
@@ -272,7 +277,25 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
         const r = new Uint8Array(63);
         r.set([cmd, zone, 0, 1, 0]);
         let out: number[] = [];
-        if (cmd === 0x83)
+        if (cmd === 0x92) {
+          const map = advanced[zone];
+          if (length === 0)
+            out = [...map.keys()].flatMap((q) => [q >> 8, q & 255]);
+          else {
+            const a = map.get((body[0] << 8) | body[1]);
+            r[2] = a?.type ?? 0;
+            out = a?.data ?? [];
+          }
+        } else if (cmd === 0x12) {
+          const type = p[2];
+          const raw = Array.from(p.subarray(6, 6 + (type === 2 ? 12 : length)));
+          const map = advanced[zone];
+          if (type === 0) map.delete((raw[0] << 8) | raw[1]);
+          else if (type === 4)
+            for (const at of [1, 3])
+              map.set((raw[at] << 8) | raw[at + 1], { type, data: raw });
+          else map.set((raw[0] << 8) | raw[1], { type, data: raw });
+        } else if (cmd === 0x83)
           for (let i = 0; i < length; i += 2) {
             const a = layers[zone].get((body[i] << 8) | body[i + 1])!;
             out.push(body[i], body[i + 1], a >>> 24, (a >> 16) & 255);
@@ -471,5 +494,27 @@ test("an AULA HERO84 HE gets its own panel, not VIA; actuation, rapid trigger an
     0x03010300,
   );
   await expect(remap).toContainText("Copy (macro)");
+
+  // Advanced keys: Caps is Left Ctrl when held, Esc when tapped.
+  const adv = panel.getByRole("region", { name: "Advanced keys" });
+  await adv
+    .getByRole("button", { name: "Advanced Key Caps", exact: true })
+    .click();
+  await adv.getByRole("radio", { name: "Hold / tap (MT)" }).click();
+  await adv
+    .getByRole("combobox", { name: "When held" })
+    .selectOption({ label: "Left Ctrl" });
+  await adv
+    .getByRole("combobox", { name: "When tapped" })
+    .selectOption({ label: "Esc" });
+  await adv.getByRole("button", { name: "Apply advanced key" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Advanced key on Caps on the Standard layer applied and read back",
+    { timeout: 15000 },
+  );
+  expect(
+    await page.evaluate(() => (window as any).kbd.advanced[0].get(42)),
+  ).toEqual({ type: 2, data: [0, 42, 0, 1, 0, 0, 0, 0, 0, 0x29, 0, 200] });
+  await expect(adv).toContainText("Hold Left Ctrl after 200 ms, tap Esc");
   await panel.screenshot({ path: "outputs/broke-aula-hero84-panel.png" });
 });

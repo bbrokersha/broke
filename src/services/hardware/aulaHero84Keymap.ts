@@ -1,5 +1,6 @@
 import {
   AULA_HERO84_KEYS,
+  replyHead,
   withHero84,
   type AulaHero84Hid,
   type AulaHero84Request,
@@ -403,6 +404,8 @@ export type AulaHero84Keymap = {
   /** null when macros are not offered; macroNote says why. */
   macros: AulaHero84Macro[] | null;
   macroNote: string | null;
+  /** Advanced function per key, per layer; null when 92 is not answered. */
+  advanced: Record<number, AulaHero84Advanced>[] | null;
 };
 export type AulaHero84Remap = { layer: number; keys: Record<number, number> };
 
@@ -559,7 +562,8 @@ async function readKeymap(
   request: AulaHero84Request,
 ): Promise<AulaHero84Keymap> {
   const layers = await readLayers(request);
-  return { layers, ...(await readMacros(request)) };
+  const macros = await readMacros(request);
+  return { layers, ...macros, advanced: await readAllAdvanced(request) };
 }
 
 export const readAulaHero84Keymap = (device: AulaHero84Hid, timeout = 1200) =>
@@ -682,6 +686,209 @@ export const saveAulaHero84Macros = (
       if (!after.macros || encodeMacros(after.macros).join() !== blob.join())
         throw new Error(NOT_HELD);
       return after;
+    },
+    timeout,
+  );
+
+/*
+ * Advanced keys, as AULA's HERO driver (app-CPb3bToC.js) reads and writes
+ * them: _get_advanced_keys_all_pos / _get_advanced_keys_one (92) and
+ * _sync_advanced_keys_* (12), layer in byte 1, type in byte 2 of the write
+ * and of the answer. 92 with no data lists the keys of a layer that have
+ * one; 92 with a key id answers its settings. Types: 1 TGL, 2 MT, 3 DKS,
+ * 4 SOCD, 5 MPT, 6 END; 0 none, which a write of type 0 also removes.
+ * DKS and MPT carry travel distances whose unit AULA's code does not settle,
+ * so BROKE shows them and can remove them but does not write them.
+ */
+export const AULA_HERO84_SOCD_MODES = [
+  { id: 1, name: "Last input wins" },
+  { id: 3, name: "Key 1 wins" },
+  { id: 4, name: "Key 2 wins" },
+  { id: 0, name: "Neither when both" },
+];
+/** Hold time for TGL and MT, ms; AULA's driver defaults to 200. */
+export const AULA_HERO84_HOLD = { min: 0, max: 1000, default: 200 };
+export type AulaHero84Advanced =
+  | { type: "TGL"; action: number; hold: number }
+  | { type: "MT"; hold: number; held: number; tapped: number }
+  | { type: "END"; action: number }
+  | { type: "SOCD"; keys: [number, number]; mode: number }
+  | { type: "DKS" | "MPT" | "Other"; code: number };
+export type AulaHero84AdvancedChange = {
+  layer: number;
+  pos: number;
+  /** null removes the key's advanced function (both keys of a SOCD pair). */
+  set: Exclude<AulaHero84Advanced, { type: "DKS" | "MPT" | "Other" }> | null;
+};
+
+const u32 = (v: number) => [
+  v >>> 24,
+  (v >> 16) & 0xff,
+  (v >> 8) & 0xff,
+  v & 0xff,
+];
+const be32 = (d: Uint8Array, at: number) =>
+  ((d[at] << 24) | (d[at + 1] << 16) | (d[at + 2] << 8) | d[at + 3]) >>> 0;
+const be16 = (d: Uint8Array, at: number) => (d[at] << 8) | d[at + 1];
+const ADV_TYPES: Record<number, AulaHero84Advanced["type"]> = {
+  1: "TGL",
+  2: "MT",
+  3: "DKS",
+  4: "SOCD",
+  5: "MPT",
+  6: "END",
+};
+
+async function readAdvancedKey(
+  request: AulaHero84Request,
+  layer: number,
+  pos: number,
+): Promise<AulaHero84Advanced | null> {
+  const d = await request(0x92, layer, be(pos));
+  const code = replyHead(d)[2];
+  if (code === 0) return null;
+  const type = ADV_TYPES[code] ?? "Other";
+  if (type === "SOCD") {
+    if (d[0] !== 2) return { type: "Other", code };
+    return {
+      type,
+      keys: [be16(d, 1), be16(d, 3)],
+      mode: d[5],
+    };
+  }
+  if (be16(d, 0) !== pos)
+    throw new Error(
+      "The keyboard answered for another key. Nothing was changed.",
+    );
+  if (type === "TGL") return { type, action: be32(d, 2), hold: be16(d, 6) };
+  if (type === "MT")
+    return { type, held: be32(d, 2), tapped: be32(d, 6), hold: be16(d, 10) };
+  if (type === "END") return { type, action: be32(d, 2) };
+  return { type: type as "DKS" | "MPT" | "Other", code };
+}
+
+/** Advanced keys of one layer by key id; null when 92 is not answered. */
+async function readAdvanced(request: AulaHero84Request, layer: number) {
+  const list = await request(0x92, layer).catch(() => null);
+  if (!list) return null;
+  const n = replyHead(list)[5];
+  const out: Record<number, AulaHero84Advanced> = {};
+  for (let i = 0; i + 1 < n; i += 2) {
+    const pos = be16(list, i);
+    if (!AULA_HERO84_KEYS.includes(pos)) continue;
+    const a = await readAdvancedKey(request, layer, pos);
+    if (a) out[pos] = a;
+  }
+  return out;
+}
+
+async function readAllAdvanced(request: AulaHero84Request) {
+  const layers: Record<number, AulaHero84Advanced>[] = [];
+  for (let l = 0; l < AULA_HERO84_LAYERS.length; l++) {
+    const one = await readAdvanced(request, l);
+    if (!one) return null;
+    layers.push(one);
+  }
+  return layers;
+}
+
+export const readAulaHero84Advanced = (device: AulaHero84Hid, timeout = 1200) =>
+  withHero84(device, readAllAdvanced, timeout);
+
+const advancedText = (a: AulaHero84Advanced | null) => {
+  if (!a) return "none";
+  if (a.type === "TGL") return `TGL ${a.action} ${a.hold}`;
+  if (a.type === "MT") return `MT ${a.held} ${a.tapped} ${a.hold}`;
+  if (a.type === "END") return `END ${a.action}`;
+  if (a.type === "SOCD") return `SOCD ${a.keys.join(" ")} ${a.mode}`;
+  return `${a.type} ${a.code}`;
+};
+const sameAdvanced = (
+  a: AulaHero84Advanced | null,
+  b: AulaHero84Advanced | null,
+) => advancedText(a) === advancedText(b);
+
+/** Sets or removes one key's advanced function, then reads it back. */
+export const setAulaHero84Advanced = (
+  device: AulaHero84Hid,
+  change: AulaHero84AdvancedChange,
+  timeout = 1200,
+) =>
+  withHero84(
+    device,
+    async (request) => {
+      const { layer, pos, set } = change;
+      if (!within(layer, 0, AULA_HERO84_LAYERS.length - 1))
+        throw new Error("This layer is not offered.");
+      if (!AULA_HERO84_KEYS.includes(pos))
+        throw new Error("Pick a key of this keyboard.");
+      const now = await readAdvanced(request, layer);
+      if (!now)
+        throw new Error(
+          "The keyboard did not answer the advanced key read. Nothing was changed.",
+        );
+      const send = (b2: number, data: number[], len?: number) =>
+        request(0x12, layer, data, 1, 0, { b2, len });
+      const expect: [number, AulaHero84Advanced | null][] = [];
+      if (set === null) {
+        const old = now[pos];
+        if (!old) throw new Error("This key has no advanced function.");
+        const targets = old.type === "SOCD" ? old.keys : [pos];
+        for (const k of targets) {
+          await send(0, [...be(k), 0], 2);
+          expect.push([k, null]);
+        }
+      } else {
+        const targets = set.type === "SOCD" ? set.keys : [pos];
+        if (
+          set.type === "SOCD" &&
+          (set.keys[0] !== pos ||
+            set.keys[0] === set.keys[1] ||
+            !AULA_HERO84_KEYS.includes(set.keys[1]))
+        )
+          throw new Error("SOCD takes this key and one other key.");
+        const busy = targets.find((k) => now[k]);
+        if (busy !== undefined)
+          throw new Error(
+            "A key already has an advanced function. Remove it first. Nothing was changed.",
+          );
+        const action = (a: number) => {
+          if (!NAMES.has(a))
+            throw new Error("This action is not offered. Nothing was changed.");
+          return u32(a);
+        };
+        const hold = (ms: number) => {
+          if (!within(ms, AULA_HERO84_HOLD.min, AULA_HERO84_HOLD.max))
+            throw new Error("Hold time is 0 to 1000 ms.");
+          return be(ms);
+        };
+        if (set.type === "TGL")
+          await send(1, [...be(pos), ...action(set.action), ...hold(set.hold)]);
+        else if (set.type === "MT")
+          // AULA's driver declares 11 bytes for these 12.
+          await send(
+            2,
+            [
+              ...be(pos),
+              ...action(set.held),
+              ...action(set.tapped),
+              ...hold(set.hold),
+            ],
+            11,
+          );
+        else if (set.type === "END")
+          await send(6, [...be(pos), ...action(set.action)]);
+        else {
+          if (!AULA_HERO84_SOCD_MODES.some((m) => m.id === set.mode))
+            throw new Error("This SOCD mode is not offered.");
+          await send(4, [2, ...set.keys.flatMap(be), set.mode]);
+        }
+        for (const k of targets) expect.push([k, set]);
+      }
+      for (const [k, want] of expect)
+        if (!sameAdvanced(await readAdvancedKey(request, layer, k), want))
+          throw new Error(NOT_HELD);
+      return readKeymap(request);
     },
     timeout,
   );

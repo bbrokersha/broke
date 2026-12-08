@@ -244,15 +244,24 @@ export type AulaHero84Change =
 const sum = (b: Uint8Array) =>
   (0xff - ((REPORT + b.reduce((a, v) => a + v, 0)) & 0xff)) & 0xff;
 
-/** One packet of the transport; `total` and `idx` split a long transfer. */
+/**
+ * One packet of the transport; `total` and `idx` split a long transfer.
+ * `head` sets byte 2 and, where AULA's driver sends a length that differs
+ * from the data, byte 5. The answer is its data from byte 6; replyHead
+ * gives its first six bytes.
+ */
 export type AulaHero84Request = (
   cmd: number,
   zone: number,
   data?: number[],
   total?: number,
   idx?: number,
+  head?: { b2?: number; len?: number },
 ) => Promise<Uint8Array>;
 type Request = AulaHero84Request;
+/** Bytes 0–5 of the answer whose data `d` is. */
+export const replyHead = (d: Uint8Array) =>
+  new Uint8Array(d.buffer, d.byteOffset - 6, 6);
 
 export async function withHero84<T>(
   device: AulaHero84Hid,
@@ -292,11 +301,12 @@ export async function withHero84<T>(
     waiting = null;
     w.done(r.slice());
   };
-  const request: Request = (cmd, zone, data = [], total = 1, idx = 0) =>
+  const request: Request = (cmd, zone, data = [], total = 1, idx = 0, head) =>
     new Promise((resolve, reject) => {
       if (data.length > 56) throw new Error("A packet carries 56 bytes.");
       const packet = new Uint8Array(63);
-      packet.set([cmd, zone, 0, total, idx, data.length, ...data]);
+      const len = head?.len ?? data.length;
+      packet.set([cmd, zone, head?.b2 ?? 0, total, idx, len, ...data]);
       packet[62] = sum(packet.subarray(0, 62));
       const timer = setTimeout(() => {
         waiting = null;

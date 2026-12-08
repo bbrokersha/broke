@@ -55,7 +55,12 @@ import {
   AULA_HERO84_MACRO_KEYS,
   AULA_HERO84_MACRO_LIMITS,
   AULA_HERO84_MACRO_MODES,
+  AULA_HERO84_HOLD,
+  AULA_HERO84_SOCD_MODES,
   MACRO_KEY,
+  setAulaHero84Advanced,
+  type AulaHero84Advanced,
+  type AulaHero84AdvancedChange,
   actionName,
   encodeMacros,
   macroAction,
@@ -1215,7 +1220,259 @@ type Hero84All = {
 type Hero84Any =
   | AulaHero84Change
   | { kind: "remap"; value: AulaHero84Remap }
-  | { kind: "macros"; value: AulaHero84Macro[] };
+  | { kind: "macros"; value: AulaHero84Macro[] }
+  | { kind: "advanced"; value: AulaHero84AdvancedChange };
+
+type AdvancedKind = "TGL" | "MT" | "END" | "SOCD";
+const ADVANCED_KINDS: { type: AdvancedKind; name: string; note: string }[] = [
+  {
+    type: "TGL",
+    name: "Toggle (TGL)",
+    note: "A tap keeps the action held until the next tap; holding the key past the hold time works as a normal press.",
+  },
+  {
+    type: "MT",
+    name: "Hold / tap (MT)",
+    note: "One action when the key is held past the hold time, another when it is tapped.",
+  },
+  {
+    type: "END",
+    name: "On release (END)",
+    note: "The key sends the action when it is released.",
+  },
+  {
+    type: "SOCD",
+    name: "SOCD pair",
+    note: "Pairs this key with another and decides what is sent while both are down.",
+  },
+];
+
+/** Catalog actions only, as AULA's advanced key editor takes them. */
+function ActionSelect({
+  label,
+  value,
+  busy,
+  onChange,
+}: {
+  label: string;
+  value: number;
+  busy: boolean;
+  onChange: (v: number) => void;
+}) {
+  return (
+    <label className="setting-field">
+      {label}
+      <select
+        value={listed(value) ? String(value) : ""}
+        disabled={busy}
+        aria-label={label}
+        onChange={(e) => onChange(Number(e.target.value))}
+      >
+        {!listed(value) && <option value="">Pick an action</option>}
+        {AULA_HERO84_ACTIONS.map((g) => (
+          <optgroup key={g.group} label={g.group}>
+            {g.items.map(([n, v]) => (
+              <option key={v} value={String(v)}>
+                {n}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const advancedText = (a: AulaHero84Advanced | null) => {
+  if (!a) return "None";
+  if (a.type === "TGL") return `Toggle ${actionName(a.action)}, ${a.hold} ms`;
+  if (a.type === "MT")
+    return `Hold ${actionName(a.held)} after ${a.hold} ms, tap ${actionName(a.tapped)}`;
+  if (a.type === "END") return `On release ${actionName(a.action)}`;
+  if (a.type === "SOCD")
+    return `SOCD ${keyLabel(a.keys[0])} + ${keyLabel(a.keys[1])}, ${
+      AULA_HERO84_SOCD_MODES.find((m) => m.id === a.mode)?.name ??
+      `mode ${a.mode}`
+    }`;
+  return `${a.type === "Other" ? `Type ${a.code}` : a.type}, set in AULA's driver`;
+};
+
+/** Advanced Keys page of AULA's driver: TGL, MT, END and SOCD. */
+function Hero84Advanced({
+  map,
+  busy,
+  onApply,
+}: {
+  map: AulaHero84Keymap;
+  busy: boolean;
+  onApply: (c: AulaHero84AdvancedChange, label: string) => void;
+}) {
+  const adv = map.advanced!;
+  const [layer, setLayer] = useState(0);
+  const [pos, setPos] = useState(1);
+  const [type, setType] = useState<AdvancedKind>("MT");
+  const [first, setFirst] = useState(0x00010000);
+  const [second, setSecond] = useState(0x29);
+  const [hold, setHold] = useState(AULA_HERO84_HOLD.default);
+  const [other, setOther] = useState(45);
+  const [mode, setMode] = useState(1);
+  const cur = adv[layer][pos] ?? null;
+  const where = `${keyLabel(pos)} on the ${AULA_HERO84_LAYERS[layer]} layer`;
+  const draft: AulaHero84AdvancedChange["set"] =
+    type === "TGL"
+      ? { type, action: first, hold }
+      : type === "MT"
+        ? { type, held: first, tapped: second, hold }
+        : type === "END"
+          ? { type, action: first }
+          : { type, keys: [pos, other], mode };
+  const ready =
+    listed(first) &&
+    (type !== "MT" || listed(second)) &&
+    (type !== "SOCD" || (other !== pos && !adv[layer][other]));
+  const kind = ADVANCED_KINDS.find((x) => x.type === type)!;
+  const used = Object.keys(adv[layer]).length;
+  return (
+    <ConsoleModule
+      index="16"
+      title="Advanced keys"
+      part={KEYS}
+      value={`${used} on the ${AULA_HERO84_LAYERS[layer]} layer`}
+    >
+      <Segmented
+        label="Advanced key layer"
+        columns={3}
+        value={layer}
+        disabled={busy}
+        onChange={setLayer}
+        options={AULA_HERO84_LAYERS.map((n, v) => ({
+          value: v,
+          label: n,
+          name: `Advanced keys on the ${n} layer`,
+          live: false,
+        }))}
+      />
+      <Hero84Map
+        prefix="Advanced "
+        picked={[pos]}
+        busy={busy}
+        onToggle={setPos}
+      />
+      <p className="console-note">{`${where}: ${advancedText(cur)}.`}</p>
+      {cur ? (
+        <ApplyRow
+          from={advancedText(cur)}
+          to="None"
+          label="Remove advanced key"
+          changed
+          busy={busy}
+          onApply={() =>
+            onApply({ layer, pos, set: null }, `Advanced key on ${where}`)
+          }
+        />
+      ) : (
+        <>
+          <Segmented
+            label="Advanced key type"
+            columns={2}
+            value={ADVANCED_KINDS.indexOf(kind)}
+            disabled={busy}
+            onChange={(i) => setType(ADVANCED_KINDS[i].type)}
+            options={ADVANCED_KINDS.map((x, i) => ({
+              value: i,
+              label: x.name,
+              name: x.name,
+              live: false,
+            }))}
+          />
+          <p className="module-caption">{kind.note}</p>
+          {type !== "SOCD" && (
+            <ActionSelect
+              label={type === "MT" ? "When held" : "Action"}
+              value={first}
+              busy={busy}
+              onChange={setFirst}
+            />
+          )}
+          {type === "MT" && (
+            <ActionSelect
+              label="When tapped"
+              value={second}
+              busy={busy}
+              onChange={setSecond}
+            />
+          )}
+          {(type === "MT" || type === "TGL") && (
+            <label className="via-range">
+              Hold time <b>{`${hold} ms`}</b>
+              <input
+                type="range"
+                className="dpi-slider"
+                min={AULA_HERO84_HOLD.min}
+                max={AULA_HERO84_HOLD.max}
+                step={10}
+                value={hold}
+                disabled={busy}
+                aria-label="Hold time"
+                onChange={(e) => setHold(Number(e.target.value))}
+              />
+            </label>
+          )}
+          {type === "SOCD" && (
+            <>
+              <label className="setting-field">
+                {`Second key (key 1 is ${keyLabel(pos)})`}
+                <select
+                  value={other}
+                  disabled={busy}
+                  aria-label="Second key"
+                  onChange={(e) => setOther(Number(e.target.value))}
+                >
+                  {HERO84_ROWS.flat()
+                    .filter(([, p]) => p !== pos)
+                    .map(([n, p]) => (
+                      <option key={p} value={p}>
+                        {n}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <Segmented
+                label="When both are down"
+                columns={2}
+                value={mode}
+                disabled={busy}
+                onChange={setMode}
+                options={AULA_HERO84_SOCD_MODES.map((m) => ({
+                  value: m.id,
+                  label: m.name,
+                  name: `SOCD ${m.name.toLowerCase()}`,
+                  live: false,
+                }))}
+              />
+            </>
+          )}
+          <ApplyRow
+            from="None"
+            to={advancedText(draft)}
+            label="Apply advanced key"
+            changed={ready}
+            busy={busy}
+            onApply={() =>
+              onApply({ layer, pos, set: draft }, `Advanced key on ${where}`)
+            }
+          />
+        </>
+      )}
+      <p className="module-caption">
+        A key takes one advanced function; remove it before setting another. DKS
+        and MPT depend on travel depths whose unit AULA&apos;s code does not
+        settle, so BROKE shows them and can remove them, but sets them only in
+        AULA&apos;s driver.
+      </p>
+    </ConsoleModule>
+  );
+}
 
 /** Keymap read on its own, so the other settings work when it fails. */
 async function hero84Keymap(hid: AulaHero84Hid) {
@@ -1259,6 +1516,8 @@ export function AulaHero84Console({ device }: { device: Device }) {
         return { ...was, map: await remapAulaHero84(hid, c.value) };
       if (c.kind === "macros")
         return { ...was, map: await saveAulaHero84Macros(hid, c.value) };
+      if (c.kind === "advanced")
+        return { ...was, map: await setAulaHero84Advanced(hid, c.value) };
       const main = await applyAulaHero84(hid, c);
       // Keys and macros belong to the profile.
       return c.kind === "profile"
@@ -1675,6 +1934,21 @@ export function AulaHero84Console({ device }: { device: Device }) {
           onApply={(value) => k.apply({ kind: "macros", value }, "Macros")}
         />
       )}
+      {s && map && map.advanced && (
+        <Hero84Advanced
+          map={map}
+          busy={k.busy}
+          onApply={(value, label) =>
+            k.apply({ kind: "advanced", value }, label)
+          }
+        />
+      )}
+      {s && map && !map.advanced && (
+        <p className="console-note">
+          The keyboard did not answer the advanced key read, so advanced keys
+          stay in the AULA driver.
+        </p>
+      )}
       {s && !map && all?.mapError && (
         <p className="console-note">
           {`The key layout could not be read (${all.mapError}), so key remapping and macros stay in the AULA driver.`}
@@ -1686,7 +1960,7 @@ export function AulaHero84Console({ device }: { device: Device }) {
       {s && (
         <p className="console-note">
           Not here yet: calibration mode and the live travel view (they touch
-          the stored sensor range), macro recording, advanced keys and rhythm
+          the stored sensor range), macro recording, DKS and MPT keys and rhythm
           lighting. Use the AULA driver for those.
         </p>
       )}

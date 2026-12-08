@@ -33,6 +33,7 @@ import {
   readAulaHero84Keymap,
   remapAulaHero84,
   saveAulaHero84Macros,
+  setAulaHero84Advanced,
   type AulaHero84Macro,
 } from "@/services/hardware/aulaHero84Keymap";
 import { viaInterface } from "@/services/hardware/via";
@@ -423,6 +424,11 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
   flash = new Array<number>(512).fill(0xff);
   /** No answer to 85, as AULA's HERO driver never sends it. */
   macroSilent = false;
+  /** Advanced keys per layer (12 / 92): type and the bytes after byte 5. */
+  advanced = [0, 1, 2].map(
+    () => new Map<number, { type: number; data: number[] }>(),
+  );
+  advancedSilent = false;
   writes: number[][] = [];
   /** Zones and commands whose writes are not kept. */
   ignore = new Set<number>();
@@ -508,6 +514,29 @@ class Hero84 extends EventTarget implements AulaHero84Hid {
       if (!this.ignore.has(cmd)) {
         if (idx === 0) this.flash.fill(0xff);
         this.flash.splice(idx * 56, length, ...body);
+      }
+    } else if (cmd === 0x92) {
+      if (this.advancedSilent) return;
+      const map = this.advanced[zone];
+      if (length === 0)
+        reply([...map.keys()].flatMap((p) => [p >> 8, p & 255]));
+      else {
+        const a = map.get((body[0] << 8) | body[1]);
+        r[2] = a?.type ?? 0;
+        reply(a?.data ?? []);
+      }
+    } else if (cmd === 0x12) {
+      const type = data[2];
+      // MT is declared as 11 bytes; the firmware takes its fixed 12.
+      const raw = Array.from(data.subarray(6, 6 + (type === 2 ? 12 : length)));
+      this.writes.push([cmd, zone, type, length, ...raw]);
+      const map = this.advanced[zone];
+      if (!this.ignore.has(cmd)) {
+        if (type === 0) map.delete((raw[0] << 8) | raw[1]);
+        else if (type === 4)
+          for (const at of [1, 3])
+            map.set((raw[at] << 8) | raw[at + 1], { type, data: raw });
+        else map.set((raw[0] << 8) | raw[1], { type, data: raw });
       }
     } else throw new Error(`unexpected ${cmd}`);
     r[62] = check(r) ^ (this.corrupt ? 1 : 0);
@@ -1033,5 +1062,175 @@ describe("AULA HERO84 HE keys and macros", () => {
     const m = await readAulaHero84Keymap(k, 50);
     expect(m.macros).toBeNull();
     expect(m.macroNote).toMatch(/cannot read/);
+  });
+});
+
+describe("AULA HERO84 HE advanced keys", () => {
+  const CTRL = 0x00010000;
+  const ESC = 0x29;
+  const at = (layer = 0) => ({ layer });
+
+  it("reads the keys of each layer that have one", async () => {
+    const k = new Hero84();
+    k.advanced[0].set(42, {
+      type: 2,
+      data: [0, 42, 0, 1, 0, 0, 0, 0, 0, 0x29, 0, 200],
+    });
+    k.advanced[1].set(5, { type: 3, data: [0, 5, ...new Array(40).fill(0)] });
+    const m = await readAulaHero84Keymap(k, 50);
+    expect(m.advanced![0]).toEqual({
+      42: { type: "MT", held: CTRL, tapped: ESC, hold: 200 },
+    });
+    expect(m.advanced![1]).toEqual({ 5: { type: "DKS", code: 3 } });
+    expect(m.advanced![2]).toEqual({});
+    expect(k.writes).toEqual([]);
+  });
+
+  it("sets hold / tap as AULA's driver lays it out and reads it back", async () => {
+    const k = new Hero84();
+    const m = await setAulaHero84Advanced(
+      k,
+      {
+        ...at(),
+        pos: 42,
+        set: { type: "MT", held: CTRL, tapped: ESC, hold: 200 },
+      },
+      50,
+    );
+    // cmd, layer, type, declared length, then the 12 bytes.
+    expect(k.writes).toEqual([
+      [0x12, 0, 2, 11, 0, 42, 0, 1, 0, 0, 0, 0, 0, 0x29, 0, 200],
+    ]);
+    expect(m.advanced![0][42]).toEqual({
+      type: "MT",
+      held: CTRL,
+      tapped: ESC,
+      hold: 200,
+    });
+  });
+
+  it("sets toggle and on-release keys", async () => {
+    const k = new Hero84();
+    await setAulaHero84Advanced(
+      k,
+      { ...at(1), pos: 2, set: { type: "TGL", action: 0x04, hold: 350 } },
+      50,
+    );
+    const m = await setAulaHero84Advanced(
+      k,
+      { ...at(1), pos: 3, set: { type: "END", action: 0x020000e2 } },
+      50,
+    );
+    expect(k.writes).toEqual([
+      [0x12, 1, 1, 8, 0, 2, 0, 0, 0, 4, 1, 94],
+      [0x12, 1, 6, 6, 0, 3, 2, 0, 0, 0xe2],
+    ]);
+    expect(m.advanced![1]).toEqual({
+      2: { type: "TGL", action: 4, hold: 350 },
+      3: { type: "END", action: 0x020000e2 },
+    });
+  });
+
+  it("pairs two keys for SOCD and removes both", async () => {
+    const k = new Hero84();
+    const set = {
+      type: "SOCD" as const,
+      keys: [43, 45] as [number, number],
+      mode: 1,
+    };
+    const m = await setAulaHero84Advanced(k, { ...at(), pos: 43, set }, 50);
+    expect(k.writes).toEqual([[0x12, 0, 4, 6, 2, 0, 43, 0, 45, 1]]);
+    expect(m.advanced![0][43]).toEqual(set);
+    expect(m.advanced![0][45]).toEqual(set);
+    const off = await setAulaHero84Advanced(
+      k,
+      { ...at(), pos: 45, set: null },
+      50,
+    );
+    expect(k.writes.slice(1)).toEqual([
+      [0x12, 0, 0, 2, 0, 43],
+      [0x12, 0, 0, 2, 0, 45],
+    ]);
+    expect(off.advanced![0]).toEqual({});
+  });
+
+  it("removes a DKS key it cannot write", async () => {
+    const k = new Hero84();
+    k.advanced[0].set(5, { type: 3, data: [0, 5, ...new Array(40).fill(0)] });
+    const m = await setAulaHero84Advanced(
+      k,
+      { ...at(), pos: 5, set: null },
+      50,
+    );
+    expect(k.writes).toEqual([[0x12, 0, 0, 2, 0, 5]]);
+    expect(m.advanced![0]).toEqual({});
+  });
+
+  it("refuses what it does not offer and writes that did not hold", async () => {
+    const k = new Hero84();
+    const mt = { type: "MT" as const, held: CTRL, tapped: ESC, hold: 200 };
+    await expect(
+      setAulaHero84Advanced(
+        k,
+        { ...at(), pos: 42, set: { ...mt, held: 0x12345678 } },
+        50,
+      ),
+    ).rejects.toThrow(/not offered/);
+    await expect(
+      setAulaHero84Advanced(
+        k,
+        { ...at(), pos: 42, set: { ...mt, hold: 1001 } },
+        50,
+      ),
+    ).rejects.toThrow(/Hold time/);
+    await expect(
+      setAulaHero84Advanced(
+        k,
+        { ...at(), pos: 43, set: { type: "SOCD", keys: [43, 43], mode: 1 } },
+        50,
+      ),
+    ).rejects.toThrow(/one other key/);
+    await expect(
+      setAulaHero84Advanced(
+        k,
+        { ...at(), pos: 43, set: { type: "SOCD", keys: [43, 45], mode: 2 } },
+        50,
+      ),
+    ).rejects.toThrow(/SOCD mode/);
+    await expect(
+      setAulaHero84Advanced(k, { ...at(), pos: 42, set: null }, 50),
+    ).rejects.toThrow(/no advanced function/);
+    await expect(
+      setAulaHero84Advanced(k, { ...at(3), pos: 42, set: mt }, 50),
+    ).rejects.toThrow(/layer/);
+    expect(k.writes).toEqual([]);
+    await setAulaHero84Advanced(k, { ...at(), pos: 42, set: mt }, 50);
+    await expect(
+      setAulaHero84Advanced(
+        k,
+        { ...at(), pos: 42, set: { ...mt, hold: 300 } },
+        50,
+      ),
+    ).rejects.toThrow(/Remove it first/);
+    k.ignore.add(0x12);
+    await expect(
+      setAulaHero84Advanced(k, { ...at(), pos: 2, set: mt }, 50),
+    ).rejects.toThrow(/did not confirm/);
+  });
+
+  it("offers no advanced keys when the keyboard does not answer", async () => {
+    const k = new Hero84();
+    k.advancedSilent = true;
+    const m = await readAulaHero84Keymap(k, 30);
+    expect(m.advanced).toBeNull();
+    expect(m.layers[0][1]).toBe(0x29);
+    await expect(
+      setAulaHero84Advanced(
+        k,
+        { ...at(), pos: 42, set: { type: "END", action: ESC } },
+        30,
+      ),
+    ).rejects.toThrow(/Nothing was changed/);
+    expect(k.writes).toEqual([]);
   });
 });
