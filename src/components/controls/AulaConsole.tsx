@@ -24,12 +24,21 @@ import {
   type AulaHeHid,
   type AulaHeState,
 } from "@/services/hardware/aulaHe";
+import {
+  applyAulaHero84,
+  aulaHero84Interface,
+  readAulaHero84,
+  type AulaHero84Change,
+  type AulaHero84Hid,
+  type AulaHero84State,
+  type AulaHero84Toggle,
+} from "@/services/hardware/aulaHero84";
 import type { Device } from "@/types/device";
 
 const KEYS = "B03_GRP_KEYCAPS";
 const PCB = "B03_GRP_PCB";
 
-/** Read, apply and status handling shared by both AULA panels. */
+/** Read, apply and status handling shared by the AULA panels. */
 function useKeyboard<S, C>(
   device: Device,
   iface: (d: BrowserHidDevice) => boolean,
@@ -511,6 +520,83 @@ export function AulaHeConsole({ device }: { device: Device }) {
             }
           />
         </ConsoleModule>
+      )}
+    </Shell>
+  );
+}
+
+const HERO84_SWITCHES: {
+  kind: AulaHero84Toggle;
+  title: string;
+  off: string;
+  on: string;
+}[] = [
+  { kind: "winLock", title: "Windows key lock", off: "Off", on: "Locked" },
+  { kind: "mac", title: "System mode", off: "Windows", on: "Mac" },
+  { kind: "debounce", title: "Magnetic debounce", off: "Off", on: "On" },
+  {
+    kind: "autoCalibration",
+    title: "Automatic calibration",
+    off: "Off",
+    on: "On",
+  },
+];
+
+/** AULA HERO84 HE by cable (aulaHero84.ts). */
+export function AulaHero84Console({ device }: { device: Device }) {
+  const [s, setS] = useState<AulaHero84State | null>(null);
+  const k = useKeyboard<AulaHero84State, AulaHero84Change>(
+    device,
+    aulaHero84Interface,
+    (hid) => readAulaHero84(hid as AulaHero84Hid),
+    (hid, c) => applyAulaHero84(hid as AulaHero84Hid, c),
+    setS,
+  );
+  return (
+    <Shell
+      title="AULA HERO84 HE"
+      kicker="AULA · magnetic switches"
+      live={!!s}
+      busy={k.busy}
+      error={k.error}
+      done={k.done}
+      onRetry={k.load}
+    >
+      <p className="console-note">
+        Connect by cable. BROKE first reads the keyboard&apos;s model code and
+        works only with the HERO84. The commands come from AULA&apos;s own web
+        driver, as decoded by OpenAula; nobody has run them on a HERO84 yet, so
+        BROKE keeps a change only if the keyboard reads it back.
+      </p>
+      {s &&
+        HERO84_SWITCHES.map((w, i) => (
+          <Choice
+            key={w.kind}
+            index={i + 1}
+            title={w.title}
+            part={KEYS}
+            current={Number(s[w.kind])}
+            options={[0, 1]}
+            show={(v) => (v ? w.on : w.off)}
+            label={`Apply ${w.title.toLowerCase()}`}
+            busy={k.busy}
+            onApply={(v) => k.apply({ kind: w.kind, value: v === 1 }, w.title)}
+          />
+        ))}
+      {s && (
+        <ConsoleModule
+          index="05"
+          title="Polling rate"
+          part={PCB}
+          value={s.hertz ? `${s.hertz} Hz` : "Unknown"}
+        />
+      )}
+      {s && (
+        <p className="console-note">
+          Polling is shown only: AULA&apos;s driver has no command to change it
+          on this keyboard. Actuation and rapid trigger stay in the AULA driver
+          until their travel unit is known.
+        </p>
       )}
     </Shell>
   );

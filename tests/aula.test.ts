@@ -15,6 +15,14 @@ import {
   readAulaHe,
   type AulaHeHid,
 } from "@/services/hardware/aulaHe";
+import {
+  applyAulaHero84,
+  aulaHero84Interface,
+  isAulaHero84,
+  readAulaHero84,
+  type AulaHero84Hid,
+} from "@/services/hardware/aulaHero84";
+import { viaInterface } from "@/services/hardware/via";
 import { sinoProductFor } from "@/services/hardware/sinowealth";
 import { isRedragonM690 } from "@/services/hardware/redragonM690";
 
@@ -335,5 +343,123 @@ describe("AULA MINI 60 HE PRO", () => {
     await expect(
       applyAulaHe(k, { kind: "hertz", value: 300 }, 50),
     ).rejects.toThrow(/not offered/);
+  });
+});
+
+/**
+ * A HERO84 HE as shizunavn/OpenAula (87446a8, hero68/codec.ts) describes
+ * it: report 9, 63 bytes, checksum in the last byte, replies with the same
+ * command and zone, data from byte 6.
+ */
+const check = (b: Uint8Array) =>
+  (0xff - ((9 + b.subarray(0, 62).reduce((a, v) => a + v, 0)) & 0xff)) & 0xff;
+class Hero84 extends EventTarget implements AulaHero84Hid {
+  vendorId = 0x372e;
+  productName = "HERO 84 HE";
+  opened = false;
+  collections = [
+    { usagePage: 0x0001, usage: 0x0006 },
+    { usagePage: 0xff60, usage: 0x0061 },
+  ];
+  uuid = [0x11, 0, 0, 0, 0, 0x05];
+  zones: Record<number, number> = { 0x17: 5, 17: 0, 21: 0, 24: 1, 25: 1 };
+  writes: number[][] = [];
+  /** Zones whose writes are not kept. */
+  ignore = new Set<number>();
+  /** Answer with a broken checksum. */
+  corrupt = false;
+  constructor(public productId = 0x103e) {
+    super();
+  }
+  async open() {
+    this.opened = true;
+  }
+  async close() {
+    this.opened = false;
+  }
+  async sendReport(id: number, data: Uint8Array) {
+    expect(id).toBe(9);
+    expect(data.length).toBe(63);
+    expect(data[62]).toBe(check(data));
+    const [cmd, zone, , total, , length] = data;
+    expect(total).toBe(1);
+    const r = new Uint8Array(63);
+    r.set([cmd, zone, 0, 1, 0]);
+    if (cmd === 0x82 && zone === 1) r.set(this.uuid, 6);
+    else if (cmd === 0x84) {
+      r[5] = 1;
+      r[6] = this.zones[zone];
+    } else if (cmd === 0x04) {
+      expect(length).toBe(1);
+      this.writes.push([zone, data[6]]);
+      if (!this.ignore.has(zone)) this.zones[zone] = data[6];
+    } else throw new Error(`unexpected ${cmd}`);
+    r[62] = check(r) ^ (this.corrupt ? 1 : 0);
+    const event = new Event("inputreport") as Event & {
+      reportId: number;
+      data: DataView;
+    };
+    event.reportId = 9;
+    event.data = new DataView(r.buffer);
+    queueMicrotask(() => this.dispatchEvent(event));
+  }
+}
+
+describe("AULA HERO84 HE", () => {
+  it("matches its ids on the VIA-shaped interface", () => {
+    const k = new Hero84();
+    expect(isAulaHero84(k)).toBe(true);
+    expect(aulaHero84Interface(k)).toBe(true);
+    // Same usage as VIA: the app must route it to its own panel.
+    expect(viaInterface(k)).toBe(true);
+    expect(isAulaHero84({ vendorId: 0x372e, productId: 0x2000 })).toBe(false);
+  });
+
+  it("reads polling and the four switches without writing", async () => {
+    const k = new Hero84();
+    expect(await readAulaHero84(k, 50)).toEqual({
+      hertz: 4000,
+      mac: false,
+      winLock: false,
+      debounce: true,
+      autoCalibration: true,
+    });
+    expect(k.writes).toEqual([]);
+    expect(k.opened).toBe(false);
+  });
+
+  it("refuses a board with another UUID", async () => {
+    const k = new Hero84();
+    k.uuid = [0x11, 0, 0, 0, 0, 0x01];
+    await expect(
+      applyAulaHero84(k, { kind: "winLock", value: true }, 50),
+    ).rejects.toThrow(/not a HERO84/);
+    expect(k.writes).toEqual([]);
+  });
+
+  it("writes one switch and reads it back", async () => {
+    const k = new Hero84();
+    const s = await applyAulaHero84(k, { kind: "winLock", value: true }, 50);
+    expect(s.winLock).toBe(true);
+    const t = await applyAulaHero84(k, { kind: "mac", value: true }, 50);
+    expect(t.mac).toBe(true);
+    await applyAulaHero84(k, { kind: "debounce", value: false }, 50);
+    await applyAulaHero84(k, { kind: "autoCalibration", value: false }, 50);
+    expect(k.writes).toEqual([
+      [21, 1],
+      [17, 1],
+      [24, 0],
+      [25, 0],
+    ]);
+  });
+
+  it("reports a write that did not hold and ignores broken answers", async () => {
+    const k = new Hero84();
+    k.ignore.add(21);
+    await expect(
+      applyAulaHero84(k, { kind: "winLock", value: true }, 50),
+    ).rejects.toThrow(/did not confirm/);
+    k.corrupt = true;
+    await expect(readAulaHero84(k, 30)).rejects.toThrow(/did not answer/);
   });
 });

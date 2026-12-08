@@ -62,9 +62,11 @@ import { RazerKeyboardConsole } from "@/components/controls/RazerKeyboardConsole
 import { razerKeyboardModel } from "@/services/hardware/razerKeyboard";
 import { isAulaF75 } from "@/services/hardware/aulaF75";
 import { isAulaHe } from "@/services/hardware/aulaHe";
+import { isAulaHero84 } from "@/services/hardware/aulaHero84";
 import {
   AulaF75Console,
   AulaHeConsole,
+  AulaHero84Console,
 } from "@/components/controls/AulaConsole";
 import { HeadsetSpecConsole } from "@/components/controls/HeadsetSpecConsole";
 import { SteelMouseConsole } from "@/components/controls/SteelMouseConsole";
@@ -443,12 +445,16 @@ function DeviceSelection({
           {kind === "keyboard" && selected && isAulaHe(selected) && (
             <AulaHeConsole key={selected.id} device={selected} />
           )}
+          {kind === "keyboard" && selected && isAulaHero84(selected) && (
+            <AulaHero84Console key={selected.id} device={selected} />
+          )}
           {selected &&
             kind === "keyboard" &&
             !selected.hidpp &&
             !selected.razer &&
             !isAulaF75(selected) &&
             !isAulaHe(selected) &&
+            !isAulaHero84(selected) &&
             (selected.via && !isK3Pro(selected) ? (
               <ViaConsole key={selected.id} device={selected} />
             ) : (

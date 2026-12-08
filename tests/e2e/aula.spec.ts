@@ -201,3 +201,90 @@ test("an AULA MINI 60 HE PRO sets actuation and rapid trigger on every key and r
   expect(st.rt.slice(1 * 8, 2 * 8)).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
   await panel.screenshot({ path: "outputs/broke-aula-he-panel.png" });
 });
+
+test("an AULA HERO84 HE gets its own panel, not VIA; the Windows key lock is changed and read back", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const zones: Record<number, number> = {
+      0x17: 6,
+      17: 0,
+      21: 0,
+      24: 0,
+      25: 1,
+    };
+    const st = { writes: [] as number[][], zones };
+    const check = (b: Uint8Array) => {
+      let s = 9;
+      for (let i = 0; i < 62; i++) s += b[i];
+      return (0xff - (s & 0xff)) & 0xff;
+    };
+    const k: any = Object.assign(new EventTarget(), {
+      vendorId: 0x372e,
+      productId: 0x103e,
+      productName: "HERO 84 HE",
+      opened: false,
+      collections: [{ usagePage: 0xff60, usage: 0x61 }],
+      async open() {
+        k.opened = true;
+      },
+      async close() {
+        k.opened = false;
+      },
+      async sendReport(_id: number, p: Uint8Array) {
+        const [cmd, zone] = p;
+        const r = new Uint8Array(63);
+        r.set([cmd, zone, 0, 1, 0]);
+        if (cmd === 0x82) r.set([0x11, 0, 0, 0, 0, 0x05], 6);
+        if (cmd === 0x84) r[6] = zones[zone];
+        if (cmd === 0x04) {
+          zones[zone] = p[6];
+          st.writes.push([zone, p[6]]);
+        }
+        r[62] = check(r);
+        const e: any = new Event("inputreport");
+        e.reportId = 9;
+        e.data = new DataView(r.buffer);
+        setTimeout(() => k.dispatchEvent(e), 0);
+      },
+    });
+    (window as any).kbd = st;
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [k]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+  await page.goto("/");
+  await connectButton(page).click();
+  await expect(page).toHaveURL(/#keyboard$/, { timeout: 15000 });
+  const panel = page.getByRole("region", { name: "Keyboard controls" });
+  await expect(
+    panel.getByRole("heading", { name: "AULA HERO84 HE" }),
+  ).toBeVisible({
+    timeout: 15000,
+  });
+  await expect(
+    panel.getByRole("region", { name: "Polling rate" }),
+  ).toContainText("8000 Hz", { timeout: 15000 });
+  await expect(
+    panel.getByRole("region", { name: "Automatic calibration" }),
+  ).toContainText("On");
+  expect(await page.evaluate(() => (window as any).kbd.writes)).toEqual([]);
+  await expect(page.getByRole("region", { name: "VIA keyboard" })).toHaveCount(
+    0,
+  );
+
+  const lock = panel.getByRole("region", { name: "Windows key lock" });
+  await lock.getByRole("radio", { name: "Locked" }).click();
+  await lock.getByRole("button", { name: "Apply windows key lock" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Windows key lock applied and read back",
+    { timeout: 15000 },
+  );
+  expect(await page.evaluate(() => (window as any).kbd.writes)).toEqual([
+    [21, 1],
+  ]);
+  await panel.screenshot({ path: "outputs/broke-aula-hero84-panel.png" });
+});
