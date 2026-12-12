@@ -41,6 +41,20 @@ class Receiver extends EventTarget {
   name = "G PRO X SUPERLIGHT";
   dpi = 800;
   dpiY = 800;
+  ledHost = 0;
+  ledReadable = 1;
+  /** zone 0 keys (offered effect ids by index), zone 1 logo */
+  ledEffects = [
+    [0x00, 0x01, 0x03, 0x04, 0x0a],
+    [0x00, 0x01],
+  ];
+  ledCurrent = [
+    { idx: 1, params: [0xff, 0x80, 0x00, 0, 0, 0, 0, 0, 0, 0] },
+    { idx: 0, params: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] },
+  ];
+  brightness = 500;
+  brightnessOn = 1;
+  blocked = 0;
   lod = 1;
   rateIndex = 3; // 1000 Hz
   shift = [2, 12]; // ratchet, threshold 12
@@ -122,6 +136,47 @@ class Receiver extends EventTarget {
           this.dpiY = (a[3] << 8) | a[4];
           this.lod = a[5];
         }
+        return ok([]);
+      }
+    }
+    if (feature === 0x8070) {
+      if (fn === 0) return ok([2, 0, 0, 0, this.ledReadable]);
+      if (fn === 1)
+        return ok([a[0], 0, a[0] === 0 ? 1 : 2, this.ledEffects[a[0]].length]);
+      if (fn === 2) {
+        const id = this.ledEffects[a[0]][a[1]];
+        return ok([a[0], a[1], id >> 8, id & 0xff, 0, 0, 0x13, 0x88]);
+      }
+      if (fn === 3) {
+        this.ledCurrent[a[0]] = { idx: a[1], params: a.slice(2, 12) };
+        return ok([]);
+      }
+      if (fn === 7) return ok([this.ledHost]);
+      if (fn === 8) {
+        this.ledHost = a[0];
+        return ok([]);
+      }
+      if (fn === 14)
+        return ok([this.ledCurrent[a[0]].idx, ...this.ledCurrent[a[0]].params]);
+    }
+    if (feature === 0x8040) {
+      if (fn === 0) return ok([0x03, 0xe8, 0x04, 0x04, 0x00, 0x0a]);
+      if (fn === 1) return ok([this.brightness >> 8, this.brightness & 0xff]);
+      if (fn === 2) {
+        this.brightness = (a[0] << 8) | a[1];
+        return ok([]);
+      }
+      if (fn === 3) return ok([this.brightnessOn]);
+      if (fn === 4) {
+        this.brightnessOn = a[0];
+        return ok([]);
+      }
+    }
+    if (feature === 0x4521) {
+      if (fn === 0) return ok([0x1f]);
+      if (fn === 1) return ok([this.blocked]);
+      if (fn === 2) {
+        this.blocked = a[0];
         return ok([]);
       }
     }
@@ -285,4 +340,109 @@ it("refuses lift-off distance where the mouse has none and never claims an ignor
   await expect(applyLogi(hid(r), { kind: "lod", value: 0 })).rejects.toThrow(
     "host mode",
   );
+});
+
+const KEYBOARD = [0x0000, 0x0005, 0x1004, 0x8070, 0x8040, 0x4521];
+const keyboard = () => {
+  const r = new Receiver();
+  r.features = KEYBOARD;
+  return r;
+};
+it("reads lighting zones, the current effect, brightness and key blocking", async () => {
+  const s = await readLogi(hid(keyboard()));
+  expect(s.lighting?.host).toBe(false);
+  expect(s.lighting?.zones).toHaveLength(2);
+  expect(s.lighting?.zones[0].effects.map((e) => e.name)).toEqual([
+    "Off",
+    "Static",
+    "Cycle",
+    "Wave",
+    "Breathe",
+  ]);
+  expect(s.lighting?.zones[0].current).toEqual({
+    id: 0x01,
+    values: { color: 0xff8000 },
+  });
+  expect(s.brightness).toEqual({ value: 500, min: 10, max: 1000, onOff: true });
+  expect(s.keyBlock).toEqual({ options: [1, 2, 4, 8, 16], mask: 0 });
+});
+it("sets an effect under host control with exact packets and confirms it by reading", async () => {
+  const r = keyboard();
+  const f = KEYBOARD.indexOf(0x8070);
+  const after = await applyLogi(hid(r), {
+    kind: "ledEffect",
+    zone: 0,
+    id: 0x01,
+    values: { color: 0x112233 },
+  });
+  expect(r.ledHost).toBe(1); // host control switched on first
+  expect(after.lighting?.zones[0].current?.values.color).toBe(0x112233);
+  const writes = r.sent.filter((p) => p[1] === f && p[2] >> 4 === 3);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].slice(3, 16)).toEqual([
+    0, 1, 0x11, 0x22, 0x33, 0, 0, 0, 0, 0, 0, 0, 0,
+  ]);
+  // Wave on a G512-style keyboard: period split low/high, direction at 7.
+  await applyLogi(hid(r), {
+    kind: "ledEffect",
+    zone: 0,
+    id: 0x04,
+    values: { period: 3000, direction: 2 },
+  });
+  expect(r.ledCurrent[0]).toEqual({
+    idx: 3,
+    params: [0, 0, 0, 0, 0, 0, 0xb8, 2, 0x64, 0x0b],
+  });
+  const wave = (await readLogi(hid(r))).lighting!.zones[0].current;
+  expect(wave).toEqual({ id: 0x04, values: { period: 3000, direction: 2 } });
+});
+it("refuses lighting it cannot confirm or that is out of range", async () => {
+  const r = keyboard();
+  await expect(
+    applyLogi(hid(r), {
+      kind: "ledEffect",
+      zone: 0,
+      id: 0x0a,
+      values: { period: 50 },
+    }),
+  ).rejects.toThrow("period must be");
+  await expect(
+    applyLogi(hid(r), { kind: "ledEffect", zone: 1, id: 0x03, values: {} }),
+  ).rejects.toThrow("not offered");
+  r.ledReadable = 0;
+  r.sent = [];
+  await expect(
+    applyLogi(hid(r), { kind: "ledEffect", zone: 0, id: 0x01, values: {} }),
+  ).rejects.toThrow("does not report its lighting");
+  const led = KEYBOARD.indexOf(0x8070);
+  expect(
+    r.sent.some((p) => p[1] === led && (p[2] >> 4 === 3 || p[2] >> 4 === 8)),
+  ).toBe(false);
+});
+it("writes brightness, including the on/off switch, and key blocking", async () => {
+  const r = keyboard();
+  const b = KEYBOARD.indexOf(0x8040);
+  const k = KEYBOARD.indexOf(0x4521);
+  expect(
+    (await applyLogi(hid(r), { kind: "brightness", value: 250 })).brightness
+      ?.value,
+  ).toBe(250);
+  expect(r.brightness).toBe(250);
+  r.sent = [];
+  expect(
+    (await applyLogi(hid(r), { kind: "brightness", value: 0 })).brightness
+      ?.value,
+  ).toBe(0);
+  expect(r.brightnessOn).toBe(0);
+  expect(r.sent.some((p) => p[1] === b && p[2] >> 4 === 2)).toBe(false);
+  await expect(
+    applyLogi(hid(r), { kind: "brightness", value: 5000 }),
+  ).rejects.toThrow("0 to 1000");
+  expect(
+    (await applyLogi(hid(r), { kind: "keyBlock", mask: 0x10 })).keyBlock?.mask,
+  ).toBe(0x10);
+  expect(r.sent.filter((p) => p[1] === k && p[2] >> 4 === 2)[0][3]).toBe(0x10);
+  await expect(
+    applyLogi(hid(r), { kind: "keyBlock", mask: 0x20 }),
+  ).rejects.toThrow("cannot block");
 });

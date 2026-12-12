@@ -1,5 +1,18 @@
 import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
+import {
+  readBrightness,
+  readKeyBlock,
+  readLighting,
+  writeBrightness,
+  writeKeyBlock,
+  writeLedEffect,
+  writeLedHost,
+  type FieldKey,
+  type LogiBrightness,
+  type LogiKeyBlock,
+  type LogiLighting,
+} from "./logitechLighting";
 
 /**
  * Logitech HID++ 2.0 mice and keyboards (wired, Bluetooth, or through a
@@ -87,6 +100,9 @@ export type LogiState = {
   } | null;
   wheel: { hires: boolean; invert: boolean; canInvert: boolean } | null;
   onboard: { onboard: boolean } | null;
+  lighting: LogiLighting | null;
+  brightness: LogiBrightness | null;
+  keyBlock: LogiKeyBlock | null;
 };
 export type LogiChange =
   | { kind: "dpi"; value: number }
@@ -94,7 +110,16 @@ export type LogiChange =
   | { kind: "rate"; hz: number }
   | { kind: "smartShift"; freespin: boolean; threshold: number }
   | { kind: "wheel"; hires: boolean; invert: boolean }
-  | { kind: "onboard"; onboard: boolean };
+  | { kind: "onboard"; onboard: boolean }
+  | { kind: "ledHost"; on: boolean }
+  | {
+      kind: "ledEffect";
+      zone: number;
+      id: number;
+      values: Partial<Record<FieldKey, number>>;
+    }
+  | { kind: "brightness"; value: number }
+  | { kind: "keyBlock"; mask: number };
 
 /** Expand a DPI list reply: values, with 0xE000|step meaning "every step up to the next value". */
 export function parseDpiList(bytes: number[]) {
@@ -393,6 +418,9 @@ async function snapshot(s: LogiSession): Promise<LogiState> {
     smartShift: await readSmartShift(s),
     wheel: await readWheel(s),
     onboard: await readOnboard(s),
+    lighting: await readLighting(s).catch(() => null),
+    brightness: await readBrightness(s).catch(() => null),
+    keyBlock: await readKeyBlock(s).catch(() => null),
   };
 }
 export const readLogi = (device: LogiHid) => withLogi(device, snapshot);
@@ -458,9 +486,35 @@ export function applyLogi(device: LogiHid, change: LogiChange) {
       const next =
         (mode & ~0x06) | (change.hires ? 0x02 : 0) | (change.invert ? 0x04 : 0);
       await s.call(f, 2, [next]);
-    } else {
+    } else if (change.kind === "onboard") {
       if (!before.onboard) throw new Error("No onboard profiles.");
       await s.call(await s.feature(F.ONBOARD), 1, [change.onboard ? 1 : 2]);
+    } else if (change.kind === "ledHost") {
+      if (!before.lighting)
+        throw new Error("No lighting control on this device.");
+      await writeLedHost(s, change.on);
+    } else if (change.kind === "ledEffect") {
+      if (!before.lighting)
+        throw new Error("No lighting control on this device.");
+      if (!before.lighting.readable)
+        throw new Error(
+          "This device does not report its lighting, so BROKE could not confirm a change.",
+        );
+      // Effects only take hold under host control.
+      if (!before.lighting.host) await writeLedHost(s, true);
+      await writeLedEffect(
+        s,
+        before.lighting,
+        change.zone,
+        change.id,
+        change.values,
+      );
+    } else if (change.kind === "brightness") {
+      if (!before.brightness) throw new Error("No brightness control.");
+      await writeBrightness(s, before.brightness, change.value);
+    } else {
+      if (!before.keyBlock) throw new Error("No key blocking on this device.");
+      await writeKeyBlock(s, before.keyBlock, change.mask);
     }
     const after = await snapshot(s);
     const ok =
@@ -477,7 +531,15 @@ export function applyLogi(device: LogiHid, change: LogiChange) {
               : change.kind === "wheel"
                 ? after.wheel?.hires === change.hires &&
                   after.wheel?.invert === change.invert
-                : after.onboard?.onboard === change.onboard;
+                : change.kind === "onboard"
+                  ? after.onboard?.onboard === change.onboard
+                  : change.kind === "ledHost"
+                    ? after.lighting?.host === change.on
+                    : change.kind === "ledEffect"
+                      ? ledConfirmed(after, change)
+                      : change.kind === "brightness"
+                        ? after.brightness?.value === change.value
+                        : after.keyBlock?.mask === change.mask;
     if (!ok)
       throw new Error(
         change.kind === "dpi" || change.kind === "lod" || change.kind === "rate"
@@ -486,4 +548,18 @@ export function applyLogi(device: LogiHid, change: LogiChange) {
       );
     return after;
   });
+}
+
+/** The zone now reports the requested effect with every value that was sent. */
+function ledConfirmed(
+  after: LogiState,
+  change: Extract<LogiChange, { kind: "ledEffect" }>,
+) {
+  const now = after.lighting?.zones.find(
+    (z) => z.index === change.zone,
+  )?.current;
+  if (!now || now.id !== change.id || !after.lighting?.host) return false;
+  return Object.entries(change.values).every(
+    ([k, v]) => now.values[k as FieldKey] === v,
+  );
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ApplyRow, ConsoleModule, Segmented } from "./console";
+import { LogitechKeyboardModules } from "./LogitechKeyboardModules";
 import { findGrantedHid } from "@/services/browser";
 import {
   applyLogi,
@@ -387,6 +388,9 @@ export function LogitechConsole({ device }: { device: Device }) {
             }
           />
         </ConsoleModule>
+      )}
+      {s && (
+        <LogitechKeyboardModules s={s} busy={busy} apply={apply} idx={idx} />
       )}
       <div
         className="console-status"
