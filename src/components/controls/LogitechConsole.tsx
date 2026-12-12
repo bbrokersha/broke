@@ -22,6 +22,7 @@ export function LogitechConsole({ device }: { device: Device }) {
   const busyRef = useRef(false);
   const [s, setS] = useState<LogiState | null>(null);
   const [dpi, setDpi] = useState(0);
+  const [lod, setLod] = useState(0);
   const [hz, setHz] = useState(0);
   const [freespin, setFreespin] = useState(0);
   const [threshold, setThreshold] = useState(10);
@@ -33,7 +34,10 @@ export function LogitechConsole({ device }: { device: Device }) {
   const [done, setDone] = useState("");
   const adopt = (x: LogiState) => {
     setS(x);
-    if (x.dpi) setDpi(x.dpi.value);
+    if (x.dpi) {
+      setDpi(x.dpi.value);
+      if (x.dpi.lod !== null) setLod(x.dpi.lod);
+    }
     if (x.rate) setHz(x.rate.hz);
     if (x.smartShift) {
       setFreespin(+x.smartShift.freespin);
@@ -150,6 +154,33 @@ export function LogitechConsole({ device }: { device: Device }) {
             busy={busy}
             onApply={() => apply({ kind: "dpi", value: dpi }, "DPI")}
           />
+          {s.dpi.lod !== null && (
+            <>
+              <Segmented
+                label="Lift-off distance"
+                columns={3}
+                value={lod}
+                disabled={busy}
+                onChange={setLod}
+                options={["Low", "Medium", "High"].map((label, value) => ({
+                  value,
+                  label,
+                  name: `${label} lift-off distance`,
+                  live: value === s.dpi!.lod,
+                }))}
+              />
+              <ApplyRow
+                from={["Low", "Medium", "High"][s.dpi.lod]}
+                to={["Low", "Medium", "High"][lod]}
+                label="Apply lift-off distance"
+                changed={lod !== s.dpi.lod}
+                busy={busy}
+                onApply={() =>
+                  apply({ kind: "lod", value: lod }, "Lift-off distance")
+                }
+              />
+            </>
+          )}
         </ConsoleModule>
       )}
       {s?.rate && (
@@ -187,7 +218,7 @@ export function LogitechConsole({ device }: { device: Device }) {
         <ConsoleModule
           index={idx()}
           title="SmartShift"
-          part="B02_GROUP_ScrollWheel"
+          part="B02_GROUP_Wheel"
           value={
             s.smartShift.freespin
               ? "Free spin"
@@ -253,7 +284,7 @@ export function LogitechConsole({ device }: { device: Device }) {
         <ConsoleModule
           index={idx()}
           title="Scroll wheel"
-          part="B02_GROUP_ScrollWheel"
+          part="B02_GROUP_Wheel"
           value={s.wheel.hires ? "High resolution" : "Standard"}
         >
           <Segmented

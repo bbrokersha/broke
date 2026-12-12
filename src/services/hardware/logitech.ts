@@ -50,6 +50,7 @@ export const F = {
   SMART_SHIFT_ENHANCED: 0x2111,
   HIRES_WHEEL: 0x2121,
   DPI: 0x2201,
+  EXT_DPI: 0x2202,
   REPORT_RATE: 0x8060,
   EXT_REPORT_RATE: 0x8061,
   ONBOARD: 0x8100,
@@ -70,7 +71,14 @@ export const extRates = [125, 250, 500, 1000, 2000, 4000, 8000];
 export type LogiState = {
   name: string;
   battery: LogiBattery | null;
-  dpi: { value: number; choices: number[] } | null;
+  dpi: {
+    value: number;
+    choices: number[];
+    /** 0x2202: X and Y can differ; BROKE keeps them equal. */
+    extended: boolean;
+    /** Lift-off distance: 0 low, 1 medium, 2 high (0x2202 only). */
+    lod: number | null;
+  } | null;
   rate: { hz: number; choices: number[]; extended: boolean } | null;
   smartShift: {
     freespin: boolean;
@@ -82,6 +90,7 @@ export type LogiState = {
 };
 export type LogiChange =
   | { kind: "dpi"; value: number }
+  | { kind: "lod"; value: number }
   | { kind: "rate"; hz: number }
   | { kind: "smartShift"; freespin: boolean; threshold: number }
   | { kind: "wheel"; hires: boolean; invert: boolean }
@@ -277,7 +286,45 @@ async function readBattery(s: LogiSession): Promise<LogiBattery | null> {
   }
   return null;
 }
+/**
+ * Extended adjustable DPI (0x2202, Solaar `ExtendedAdjustableDpi`): one
+ * sensor, a list per axis, and a lift-off distance. The reply to function 5 is
+ * [sensor, X, X default, Y, Y default, LOD]; function 6 writes the same
+ * layout. A current value of 0 means "use the default".
+ */
+async function readExtDpi(s: LogiSession, f: number) {
+  const caps = (await s.call(f, 1, [0]))[2];
+  const hasY = !!(caps & 0x01);
+  const hasLod = !!(caps & 0x02);
+  const list = async (axis: number) => {
+    const bytes: number[] = [];
+    for (let i = 0; i < 256; i++) {
+      const r = await s.call(f, 2, [0, axis, i]);
+      bytes.push(...r.slice(3));
+      if (bytes.length >= 2 && !bytes.at(-1) && !bytes.at(-2)) break;
+    }
+    return parseDpiList(bytes);
+  };
+  const choices = await list(0);
+  const r = await s.call(f, 5);
+  const pick = (a: number, b: number) =>
+    (r[a] << 8) | r[a + 1] || (r[b] << 8) | r[b + 1];
+  const x = pick(1, 3);
+  if (!choices.includes(x))
+    throw new Error("The mouse reported a DPI it does not list.");
+  if (hasY) {
+    const y = pick(5, 7);
+    if (!(await list(1)).includes(y))
+      throw new Error("The mouse reported a Y DPI it does not list.");
+  }
+  const lod = hasLod ? r[9] : null;
+  if (lod !== null && lod > 2)
+    throw new Error("The mouse reported an unknown lift-off distance.");
+  return { value: x, choices, extended: true, lod };
+}
 async function readDpi(s: LogiSession) {
+  const ext = await s.feature(F.EXT_DPI);
+  if (ext) return readExtDpi(s, ext);
   const f = await s.feature(F.DPI);
   if (!f) return null;
   const bytes: number[] = [];
@@ -293,7 +340,7 @@ async function readDpi(s: LogiSession) {
   const r = await s.call(f, 2, [0]);
   let value = (r[1] << 8) | r[2];
   if (!value) value = (r[3] << 8) | r[4]; // 0 = use the default
-  return { value, choices };
+  return { value, choices, extended: false, lod: null };
 }
 async function readRate(s: LogiSession) {
   const ext = await s.feature(F.EXT_REPORT_RATE);
@@ -354,11 +401,34 @@ export const readLogi = (device: LogiHid) => withLogi(device, snapshot);
 export function applyLogi(device: LogiHid, change: LogiChange) {
   return withLogi(device, async (s) => {
     const before = await snapshot(s);
-    if (change.kind === "dpi") {
-      if (!before.dpi?.choices.includes(change.value))
+    if (change.kind === "dpi" || change.kind === "lod") {
+      if (!before.dpi) throw new Error("No DPI control on this device.");
+      if (change.kind === "lod" && before.dpi.lod === null)
+        throw new Error("This mouse has no lift-off distance setting.");
+      if (change.kind === "lod" && ![0, 1, 2].includes(change.value))
+        throw new Error("Lift-off distance is low, medium or high.");
+      if (change.kind === "dpi" && !before.dpi.choices.includes(change.value))
         throw new Error("This DPI value is not offered by the device.");
-      const f = await s.feature(F.DPI);
-      await s.call(f, 3, [0, change.value >> 8, change.value & 0xff]);
+      const dpi = change.kind === "dpi" ? change.value : before.dpi.value;
+      if (before.dpi.extended) {
+        const f = await s.feature(F.EXT_DPI);
+        const lod =
+          change.kind === "lod" ? change.value : (before.dpi.lod ?? 0);
+        const caps = (await s.call(f, 1, [0]))[2];
+        // A mouse with a Y axis gets the same value on both, as G HUB does.
+        const y = caps & 0x01 ? dpi : 0;
+        await s.call(f, 6, [
+          0,
+          dpi >> 8,
+          dpi & 0xff,
+          y >> 8,
+          y & 0xff,
+          caps & 0x02 ? lod : 0,
+        ]);
+      } else {
+        const f = await s.feature(F.DPI);
+        await s.call(f, 3, [0, dpi >> 8, dpi & 0xff]);
+      }
     } else if (change.kind === "rate") {
       if (!before.rate?.choices.includes(change.hz))
         throw new Error("This report rate is not offered by the device.");
@@ -396,19 +466,21 @@ export function applyLogi(device: LogiHid, change: LogiChange) {
     const ok =
       change.kind === "dpi"
         ? after.dpi?.value === change.value
-        : change.kind === "rate"
-          ? after.rate?.hz === change.hz
-          : change.kind === "smartShift"
-            ? after.smartShift?.freespin === change.freespin &&
-              (change.freespin ||
-                after.smartShift?.threshold === change.threshold)
-            : change.kind === "wheel"
-              ? after.wheel?.hires === change.hires &&
-                after.wheel?.invert === change.invert
-              : after.onboard?.onboard === change.onboard;
+        : change.kind === "lod"
+          ? after.dpi?.lod === change.value
+          : change.kind === "rate"
+            ? after.rate?.hz === change.hz
+            : change.kind === "smartShift"
+              ? after.smartShift?.freespin === change.freespin &&
+                (change.freespin ||
+                  after.smartShift?.threshold === change.threshold)
+              : change.kind === "wheel"
+                ? after.wheel?.hires === change.hires &&
+                  after.wheel?.invert === change.invert
+                : after.onboard?.onboard === change.onboard;
     if (!ok)
       throw new Error(
-        change.kind === "dpi" || change.kind === "rate"
+        change.kind === "dpi" || change.kind === "lod" || change.kind === "rate"
           ? "The device did not confirm the change. If onboard memory is on, switch it to host mode first."
           : "The device did not confirm the change. Read it again before retrying.",
       );

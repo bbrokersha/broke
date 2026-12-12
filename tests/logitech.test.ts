@@ -36,9 +36,12 @@ class Receiver extends EventTarget {
       ],
     },
   ];
+  features = FEATURES;
   slot = 2;
   name = "G PRO X SUPERLIGHT";
   dpi = 800;
+  dpiY = 800;
+  lod = 1;
   rateIndex = 3; // 1000 Hz
   shift = [2, 12]; // ratchet, threshold 12
   wheel = 0x01; // target bit set, hires off, normal
@@ -75,10 +78,10 @@ class Receiver extends EventTarget {
     }
     const ok = (params: number[]) =>
       this.reply(0x11, [slot, index, address, ...params]);
-    const feature = FEATURES[index];
+    const feature = this.features[index];
     if (index === 0 && fn === 0) {
       const id = (a[0] << 8) | a[1];
-      return ok([Math.max(0, FEATURES.indexOf(id))]);
+      return ok([Math.max(0, this.features.indexOf(id))]);
     }
     if (index === 0 && fn === 1) return ok([4, 2, a[2]]);
     if (feature === 0x0005) {
@@ -94,6 +97,32 @@ class Receiver extends EventTarget {
         if (!(this.hostOnly && this.onboard === 1))
           this.dpi = (a[1] << 8) | a[2];
         return ok([0, a[1], a[2]]);
+      }
+    }
+    if (feature === 0x2202) {
+      if (fn === 1) return ok([0, 0, 0x03]); // Y axis and lift-off distance
+      if (fn === 2)
+        return ok([0, a[1], a[2], 0x00, 0x64, 0xe0, 0x32, 0x63, 0x9c, 0, 0]);
+      if (fn === 5)
+        return ok([
+          0,
+          this.dpi >> 8,
+          this.dpi & 0xff,
+          0x03,
+          0x20,
+          this.dpi >> 8,
+          this.dpi & 0xff,
+          0x03,
+          0x20,
+          this.lod,
+        ]);
+      if (fn === 6) {
+        if (!(this.hostOnly && this.onboard === 1)) {
+          this.dpi = (a[1] << 8) | a[2];
+          this.dpiY = (a[3] << 8) | a[4];
+          this.lod = a[5];
+        }
+        return ok([]);
       }
     }
     if (feature === 0x8061) {
@@ -200,4 +229,60 @@ it("talks to a wired / Bluetooth device at index 0xFF", async () => {
   r.slot = 0xff;
   expect((await readLogi(hid(r))).dpi?.value).toBe(800);
   expect(r.sent.every((p) => p[0] === 0xff)).toBe(true);
+});
+
+const EXT_FEATURES = [0x0000, 0x0005, 0x1004, 0x2121, 0x2202, 0x8061, 0x8100];
+it("reads extended DPI (0x2202) with a lift-off distance, as the Superlight 2 reports it", async () => {
+  const r = new Receiver();
+  r.features = EXT_FEATURES;
+  const s = await readLogi(hid(r));
+  expect(s.dpi).toMatchObject({ value: 800, extended: true, lod: 1 });
+  expect(s.dpi?.choices[0]).toBe(100);
+  expect(s.dpi?.choices.at(-1)).toBe(25500);
+});
+it("writes extended DPI and lift-off distance in one exact call each and reads them back", async () => {
+  const r = new Receiver();
+  r.features = EXT_FEATURES;
+  const f = EXT_FEATURES.indexOf(0x2202);
+  await applyLogi(hid(r), { kind: "onboard", onboard: false });
+  r.sent = [];
+  const a = await applyLogi(hid(r), { kind: "dpi", value: 1600 });
+  expect(a.dpi).toMatchObject({ value: 1600, lod: 1 });
+  expect(r.dpi).toBe(1600);
+  expect(r.dpiY).toBe(1600);
+  const writes = r.sent.filter((p) => p[1] === f && p[2] >> 4 === 6);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].slice(0, 10)).toEqual([
+    2,
+    f,
+    0x6b,
+    0,
+    0x06,
+    0x40,
+    0x06,
+    0x40,
+    1,
+    0,
+  ]);
+  r.sent = [];
+  const b = await applyLogi(hid(r), { kind: "lod", value: 2 });
+  expect(b.dpi).toMatchObject({ value: 1600, lod: 2 });
+  expect(
+    r.sent.filter((p) => p[1] === f && p[2] >> 4 === 6)[0].slice(3, 9),
+  ).toEqual([0, 0x06, 0x40, 0x06, 0x40, 2]);
+});
+it("refuses lift-off distance where the mouse has none and never claims an ignored write", async () => {
+  const plain = new Receiver();
+  await expect(
+    applyLogi(hid(plain), { kind: "lod", value: 2 }),
+  ).rejects.toThrow("no lift-off");
+  const r = new Receiver();
+  r.features = EXT_FEATURES;
+  await expect(applyLogi(hid(r), { kind: "lod", value: 7 })).rejects.toThrow(
+    "low, medium or high",
+  );
+  r.hostOnly = true;
+  await expect(applyLogi(hid(r), { kind: "lod", value: 0 })).rejects.toThrow(
+    "host mode",
+  );
 });
