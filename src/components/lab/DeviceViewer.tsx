@@ -42,7 +42,7 @@ export type SplitStage = { card: ViewRect; panel: ViewRect; open: boolean };
 // `yaw`/`lift` swing the camera around the device while it zooms in.
 const SPLIT = {
   headphones: { zoom: 0.66, shift: 0.2, open: 1.05, yaw: -0.55, lift: 0.1 },
-  mouse: { zoom: 0.62, shift: 0.16, open: 1.15, yaw: 0.7, lift: 0.18 },
+  mouse: { zoom: 1.0, shift: 0.16, open: 1.15, yaw: 0.7, lift: 0.18 },
   keyboard: { zoom: 0.8, shift: 0.2, open: 1.0, yaw: -0.45, lift: 0.22 },
 } as const;
 const OPEN_SECONDS = 1.6;
