@@ -1,5 +1,6 @@
 import { isMayaX } from "./hardware/maya";
 import { isArctisNova5 } from "./hardware/arctis";
+import { isCenturionHeadset } from "./hardware/logitechCenturion";
 import { isAtkMouse } from "./hardware/atk";
 import { isAtkNk } from "./hardware/atkNk";
 import { xviModelFor } from "./hardware/xvi";
@@ -219,7 +220,9 @@ export function normalizeHid(device: BrowserHidDevice): Device {
     .filter((c) => c.usagePage === 1)
     .map((c) => c.usage);
   const category: Category =
-    isArctisNova5(device) || headsetSpecFor(device)
+    isArctisNova5(device) ||
+    headsetSpecFor(device) ||
+    isCenturionHeadset(device)
       ? "headset"
       : k3Variant(device)
         ? "keyboard"

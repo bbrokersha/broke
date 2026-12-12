@@ -1,5 +1,7 @@
 import { MouseConsole } from "@/components/controls/MouseConsole";
 import { HeadsetConsole } from "@/components/controls/HeadsetConsole";
+import { LogitechHeadsetConsole } from "@/components/controls/LogitechHeadsetConsole";
+import { isCenturionProduct } from "@/services/hardware/logitechCenturion";
 import { AtkConsole } from "@/components/controls/AtkConsole";
 import { AtkNkConsole } from "@/components/controls/AtkNkConsole";
 import { XviConsole } from "@/components/controls/XviConsole";
@@ -308,6 +310,11 @@ function DeviceSelection({
           {kind === "headphones" && selected && isArctisNova5(selected) && (
             <HeadsetConsole key={selected.id} device={selected} />
           )}
+          {kind === "headphones" &&
+            selected &&
+            isCenturionProduct(selected) && (
+              <LogitechHeadsetConsole key={selected.id} device={selected} />
+            )}
           {(kind === "mouse" || kind === "keyboard") &&
             selected?.razer &&
             !(kind === "keyboard" && razerKeyboardModel(selected)) && (
