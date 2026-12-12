@@ -414,3 +414,211 @@ test("a Logitech G PRO X 2 headset: sidetone, auto sleep and the equaliser are r
   ]);
   await expect(eq).toContainText("Bass Boost");
 });
+
+test("a Logitech mouse: onboard profiles are read, a DPI stage and a button are changed, and the stored profile is checked", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const FEATURES = [0x0000, 0x0005, 0x2201, 0x8060, 0x8100];
+    const SIZE = 255;
+    const crc16 = (b: Uint8Array, n: number) => {
+      let crc = 0xffff;
+      for (let i = 0; i < n; i++) {
+        crc ^= b[i] << 8;
+        for (let k = 0; k < 8; k++)
+          crc =
+            crc & 0x8000 ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+      }
+      return crc;
+    };
+    const make = (name: string, dpis: number[]) => {
+      const b = new Uint8Array(SIZE).fill(0xff);
+      b[0] = 1;
+      b[1] = 1;
+      b[2] = 3;
+      dpis.forEach((v, i) => {
+        b[3 + i * 2] = v & 0xff;
+        b[4 + i * 2] = v >> 8;
+      });
+      b.fill(0, 13, 32);
+      [
+        [0x80, 1, 0, 1],
+        [0x80, 1, 0, 2],
+        [0x80, 1, 0, 4],
+        [0x80, 1, 0, 8],
+        [0x80, 1, 0, 0x10],
+      ].forEach((x, i) => b.set(x, 32 + i * 4));
+      b.fill(0xff, 160, 208);
+      [...name].forEach((c, i) => {
+        b[160 + i * 2] = c.charCodeAt(0);
+        b[161 + i * 2] = 0;
+      });
+      b.fill(0, 160 + name.length * 2, 162 + name.length * 2);
+      const crc = crc16(b, SIZE - 2);
+      b[SIZE - 2] = crc >> 8;
+      b[SIZE - 1] = crc & 0xff;
+      return b;
+    };
+    const control = new Uint8Array(SIZE).fill(0xff);
+    control.set([0, 1, 1, 0, 0, 2, 1, 0, 0xff, 0xff, 0, 0], 0);
+    const st: any = {
+      sectors: {
+        0: control,
+        1: make("Work", [400, 800, 1600, 3200, 6400]),
+        2: make("FPS", [800, 1600, 3200, 6400, 400]),
+      },
+      active: 1,
+      mode: 1,
+      writes: 0,
+    };
+    let pending: any = null;
+    const mouse: any = Object.assign(new EventTarget(), {
+      vendorId: 0x046d,
+      productId: 0xc09b,
+      productName: "G305",
+      opened: false,
+      collections: [
+        {
+          usagePage: 0xff00,
+          usage: 2,
+          outputReports: [
+            { reportId: 0x11, items: [{ reportSize: 8, reportCount: 19 }] },
+          ],
+        },
+      ],
+      async open() {
+        this.opened = true;
+      },
+      async close() {
+        this.opened = false;
+      },
+      async sendReport(_id: number, p: Uint8Array) {
+        const [slot, index, address, ...a] = p;
+        const fn = address >> 4;
+        const send = (id: number, bytes: number[]) => {
+          const d = new Uint8Array(id === 0x10 ? 6 : 19);
+          d.set(bytes);
+          queueMicrotask(() =>
+            mouse.dispatchEvent(
+              Object.assign(new Event("inputreport"), {
+                reportId: id,
+                data: new DataView(d.buffer),
+              }),
+            ),
+          );
+        };
+        const ok = (x: number[]) => send(0x11, [slot, index, address, ...x]);
+        const f = FEATURES[index];
+        if (index === 0 && fn === 0)
+          return ok([Math.max(0, FEATURES.indexOf((a[0] << 8) | a[1]))]);
+        if (index === 0 && fn === 1) return ok([4, 2, a[2]]);
+        if (f === 0x0005)
+          return fn === 0
+            ? ok([4])
+            : ok([..."G305"].map((c) => c.charCodeAt(0)));
+        if (f === 0x2201) {
+          if (fn === 1)
+            return ok([0, 0x00, 0x64, 0xe0, 0x32, 0x19, 0x00, 0, 0]);
+          if (fn === 2) return ok([0, 0x03, 0x20, 0, 0]);
+        }
+        if (f === 0x8060) {
+          if (fn === 0) return ok([0x8b]);
+          if (fn === 1) return ok([1]);
+        }
+        if (f === 0x8100) {
+          if (fn === 0)
+            return ok([1, 3, 0, 2, 0, 5, 16, SIZE >> 8, SIZE & 0xff, 0]);
+          if (fn === 1) {
+            st.mode = a[0];
+            return ok([]);
+          }
+          if (fn === 2) return ok([st.mode]);
+          if (fn === 3) {
+            st.active = (a[0] << 8) | a[1];
+            return ok([]);
+          }
+          if (fn === 4) return ok([st.active >> 8, st.active & 0xff, 0]);
+          if (fn === 5) {
+            const mem =
+              st.sectors[(a[0] << 8) | a[1]] ?? new Uint8Array(SIZE).fill(0xff);
+            const o = (a[2] << 8) | a[3];
+            return ok(Array.from({ length: 16 }, (_, i) => mem[o + i] ?? 0xff));
+          }
+          if (fn === 6) {
+            pending = {
+              sector: (a[0] << 8) | a[1],
+              size: (a[4] << 8) | a[5],
+              data: [],
+            };
+            return ok([]);
+          }
+          if (fn === 7) {
+            pending.data.push(...a.slice(0, 16));
+            return ok([]);
+          }
+          if (fn === 8) {
+            st.sectors[pending.sector] = Uint8Array.from(
+              pending.data.slice(0, pending.size),
+            );
+            st.writes++;
+            pending = null;
+            return ok([]);
+          }
+        }
+        send(0x11, [slot, 0xff, index, address, 2]);
+      },
+    });
+    (window as any).prof = st;
+    (window as any).profCrc = crc16;
+    let granted: any[] = [];
+    Object.defineProperty(navigator, "hid", {
+      value: Object.assign(new EventTarget(), {
+        getDevices: async () => granted,
+        requestDevice: async () => (granted = [mouse]),
+      }),
+      configurable: true,
+    });
+  });
+  await page.goto("/");
+  await connectButton(page).click();
+  await expect(page).toHaveURL(/#mouse$/, { timeout: 15000 });
+  const panel = page.getByRole("region", { name: "Logitech controls" });
+  const module = panel.getByRole("region", { name: "Onboard profiles" });
+  await expect(module).toBeVisible({ timeout: 15000 });
+  await module.getByRole("button", { name: "Read profiles" }).click();
+  await expect(
+    module.getByRole("radio", { name: "Profile 2 FPS" }),
+  ).toBeVisible();
+  // Profile 1 is the active one: stage 2 from 800 to 1600 = index (1600-100)/50 = 30.
+  await module.getByLabel("DPI stage 2").fill("30");
+  await module.getByLabel("Button 4 action").selectOption("fn:3");
+  await module.getByRole("button", { name: "Apply profile" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Profile written and read back",
+    { timeout: 15000 },
+  );
+  const result = await page.evaluate(() => {
+    const w = window as any;
+    const b: Uint8Array = w.prof.sectors[1];
+    return {
+      dpi2: b[5] | (b[6] << 8),
+      button4: Array.from(b.slice(44, 48)),
+      crcOk: ((b[253] << 8) | b[254]) === w.profCrc(b, 253),
+      writes: w.prof.writes,
+    };
+  });
+  expect(result).toEqual({
+    dpi2: 1600,
+    button4: [0x90, 3, 0xff, 0],
+    crcOk: true,
+    writes: 1,
+  });
+  await module.getByRole("radio", { name: "Profile 2 FPS" }).click();
+  await module
+    .getByRole("button", { name: "Make this profile active" })
+    .click();
+  await expect(panel.getByRole("status")).toContainText("Active profile", {
+    timeout: 15000,
+  });
+  expect(await page.evaluate(() => (window as any).prof.active)).toBe(2);
+});

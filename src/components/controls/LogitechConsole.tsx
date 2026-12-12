@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApplyRow, ConsoleModule, Segmented } from "./console";
 import { LogitechKeyboardModules } from "./LogitechKeyboardModules";
+import { LogitechProfilesModule } from "./LogitechProfilesModule";
 import { findGrantedHid } from "@/services/browser";
 import {
   applyLogi,
@@ -10,6 +11,12 @@ import {
   type LogiHid,
   type LogiState,
 } from "@/services/hardware/logitech";
+import {
+  applyProfile,
+  readProfiles,
+  type LogiProfiles,
+  type ProfileChange,
+} from "@/services/hardware/logitechProfiles";
 import type { Device } from "@/types/device";
 
 const PART = "B02_GROUP_MainPCB";
@@ -22,6 +29,7 @@ const onOff = (v: boolean) => (v ? "On" : "Off");
 export function LogitechConsole({ device }: { device: Device }) {
   const busyRef = useRef(false);
   const [s, setS] = useState<LogiState | null>(null);
+  const [profiles, setProfiles] = useState<LogiProfiles | null>(null);
   const [dpi, setDpi] = useState(0);
   const [lod, setLod] = useState(0);
   const [hz, setHz] = useState(0);
@@ -83,6 +91,20 @@ export function LogitechConsole({ device }: { device: Device }) {
         setS(null);
         throw e;
       }
+    });
+  const loadProfiles = () =>
+    void run(async () => setProfiles(await readProfiles(await raw())));
+  const applyP = (change: ProfileChange, label: string) =>
+    void run(async () => {
+      const limits = {
+        dpis: s?.dpi?.choices ?? [],
+        ratesMs: (s?.rate?.choices ?? [])
+          .filter((hz) => 1000 % hz === 0)
+          .map((hz) => 1000 / hz),
+      };
+      const next = await applyProfile(await raw(), change, limits);
+      setProfiles(next);
+      setDone(`${label} written and read back from the mouse.`);
     });
   useEffect(() => {
     read();
@@ -388,6 +410,16 @@ export function LogitechConsole({ device }: { device: Device }) {
             }
           />
         </ConsoleModule>
+      )}
+      {s?.onboard && (
+        <LogitechProfilesModule
+          s={s}
+          profiles={profiles}
+          busy={busy}
+          index={idx()}
+          load={loadProfiles}
+          apply={applyP}
+        />
       )}
       {s && (
         <LogitechKeyboardModules s={s} busy={busy} apply={apply} idx={idx} />
