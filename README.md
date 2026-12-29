@@ -1,82 +1,153 @@
-# BROKE Web
+<div align="center">
 
-A minimal website for choosing headphones, a mouse or a keyboard. Built with React, TypeScript, Vite, Zustand and Motion. No sidebar, tabs, dashboard or desktop installation.
+<h1>BROKE</h1>
 
-See [release status and hardware blockers](docs/RELEASE_STATUS.md). This is not yet a fully verified hardware configurator.
+<p><b>Set up your mouse, keyboard and headset from a browser tab.</b><br>
+No vendor app, no account, no backend.</p>
 
-## Run
+<p><a href="https://bbrokersha.github.io/broke/"><b>Open BROKE →</b></a></p>
 
-From this checkout, using Node.js 22.14 or newer:
+<p>
+<a href="https://github.com/bbrokersha/broke/actions/workflows/web.yml"><img alt="Web quality checks" src="https://github.com/bbrokersha/broke/actions/workflows/web.yml/badge.svg?branch=main"></a>
+<a href="https://github.com/bbrokersha/broke/actions/workflows/pages.yml"><img alt="Publish site to GitHub Pages" src="https://github.com/bbrokersha/broke/actions/workflows/pages.yml/badge.svg?branch=main"></a>
+<a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-555"></a>
+</p>
+
+<a href="https://bbrokersha.github.io/broke/"><img alt="The BROKE home page: a glass mouse turns solid, comes apart next to its settings page, then goes back together" src="docs/images/opening.gif" width="100%"></a>
+
+</div>
+
+## How it works
+
+1. Plug the device in by cable or its 2.4 GHz receiver and close the vendor's app.
+2. Press **Add device** and pick it in the browser's own dialog.
+3. BROKE recognises the model, reads its settings and opens the matching controls.
+
+The 3D model opens on the left and highlights the part you are changing. The settings stay on the right.
+
+|                          Magnetic keyboard                           |                                  Wireless headset                                  |
+| :------------------------------------------------------------------: | :--------------------------------------------------------------------------------: |
+| ![AULA HERO84 HE actuation settings](docs/images/keyboard-panel.png) | ![Logitech G PRO X 2 battery and sidetone settings](docs/images/headset-panel.png) |
+
+_Both panels are shown with an emulated device from the test suite._
+
+## Supported devices
+
+> [!IMPORTANT]
+> Only two drivers have been run against real hardware so far: **LAMZU MAYA X** and **SteelSeries Arctis Nova 5**, mostly through a Node adapter rather than the browser. All the others are written from open-source projects and vendors' web configurators, and tested only against emulated devices. If you own one, a report of what worked helps a lot.
+
+What you can change depends on the model. The exact models, product IDs, sources and known gaps are in [HARDWARE_SUPPORT.md](docs/HARDWARE_SUPPORT.md) (in Russian).
+
+<details open>
+<summary><b>Mice</b></summary>
+
+| Brand                | Models                                                                                             |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| Logitech             | HID++ 2.0 mice, including onboard profiles; G600; G5, G9, G9x, G500, G500s, G700, G700s            |
+| Razer                | Mice from the OpenRazer list: DeathAdder, Viper, Basilisk, Naga, Cobra and others                  |
+| SteelSeries          | Rival, Sensei, Aerox and Prime models described by rivalcfg                                        |
+| ASUS                 | ROG Chakram, Gladius II, Keris, Harpe, Pugio, Spatha X, Strix; TUF M3 Gen II, M4 Air               |
+| Corsair              | M65, Sabre, Scimitar, Harpoon, Katar, Nightsword, Ironclaw                                         |
+| LAMZU                | MAYA X, Atlantis, Mini, Thorn, Maya, Paro and newer models                                         |
+| ATK / VXE            | R1, MAD R, Dragonfly F1, A9, X1, U2, Z1 and others                                                 |
+| Pulsar, Scyrox       | Pulsar mice on the main configurator; Scyrox V6, V8, V8S                                           |
+| WLmouse, Hitscan     | Models from their web configurators                                                                |
+| Rapoo                | VT series                                                                                          |
+| MCHOSE               | A5, A7, K5, K7, L7, G3, V7 and R7 variants                                                         |
+| Endgame Gear         | OP1 8K, XM2 8K and their v2 versions                                                               |
+| VAXEE, Zaunkoenig    | XE, AX, NP-01, Sora, E1; M2K, M3K                                                                  |
+| Finalmouse, G-Wolves | Ultralight X, Starlight X; G-Wolves mice on the 16-byte protocol                                   |
+| Glorious             | Model O, Model D, Model O Eternal, Model I                                                         |
+| Keychron             | M, G and other wired mice from Keychron Launcher                                                   |
+| Redragon             | M612, M690 PRO, M724, M901                                                                         |
+| Others               | Zaopin Z1 and Z2, AJAZZ, Attack Shark, 8BitDo Retro R8, Dareu A950 PRO Mg, LUNA33, Amkette XS Flow |
+
+</details>
+
+<details>
+<summary><b>Keyboards</b></summary>
+
+| Brand     | Models                                         | Settings                                                                               |
+| --------- | ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| VIA / QMK | Keyboards in the VIA catalogue                 | Key remapping and the model's own menus                                                |
+| Keychron  | K3 Pro                                         | Key remapping on four layers                                                           |
+| AULA      | HERO84 HE                                      | Actuation, rapid trigger, dead zones, per-key colour, remapping, macros, DKS, profiles |
+| AULA      | MINI 60 HE PRO                                 | Actuation, rapid trigger, polling rate                                                 |
+| AULA      | F75 (wired)                                    | Lighting effect, brightness, speed                                                     |
+| Logitech  | HID++ 2.0 keyboards such as the G512           | Lighting effects, brightness, key blocking                                             |
+| Razer     | BlackWidow, Huntsman and others from OpenRazer | Game mode, brightness, polling rate on some models                                     |
+
+</details>
+
+<details>
+<summary><b>Headsets</b></summary>
+
+| Brand       | Models                                                     | Settings                                                    |
+| ----------- | ---------------------------------------------------------- | ----------------------------------------------------------- |
+| SteelSeries | Arctis Nova 5                                              | Battery, ChatMix, 10-band EQ, microphone, sidetone, limiter |
+| SteelSeries | Arctis 1, 7, 7+, Pro; Arctis Nova 3, 7, Pro Wireless       | Sidetone, auto-off, lighting or EQ, depending on the model  |
+| Logitech    | G PRO X 2 LIGHTSPEED                                       | Battery, sidetone, auto sleep, 5-band EQ                    |
+| HyperX      | Cloud Alpha Wireless, Cloud II Wireless, Cloud III (wired) | Battery, sidetone or auto-off, depending on the model       |
+| Corsair     | Void wireless family                                       | Battery, lighting                                           |
+
+</details>
+
+## Safe by design
+
+- **Nothing changes until you apply it.** Opening a panel only reads the device.
+- **Changes are read back.** BROKE says "applied" only when the device returns the new value. If a device cannot report a setting, the panel says the change was sent but not confirmed.
+- **No guessed commands.** If the protocol is unknown, the control is not there. BROKE never flashes firmware.
+- **Your data stays with you.** There is no telemetry. The browser keeps a short list of devices you opened (name and model ID, no serial numbers), and you can remove entries from it. For VIA keyboards, the model ID is sent to usevia.app to fetch the key layout.
+
+## Browser support
+
+You need a desktop browser with [WebHID](https://developer.mozilla.org/en-US/docs/Web/API/WebHID_API#browser_compatibility), such as Chrome or Edge. Without WebHID the site still opens, but it cannot connect to devices.
+
+Most of these devices do not expose their settings over Bluetooth, so use a cable or the receiver.
+
+## Run it locally
+
+You need Node.js 22.14 or newer.
 
 ```sh
-cd "/Users/admin/Library/Mobile Documents/com~apple~CloudDocs/code/BROKE-device"
+git clone https://github.com/bbrokersha/broke.git
+cd broke
 npm ci
 npm run dev
 ```
 
-Open the Local URL printed by Vite, normally http://127.0.0.1:5173. If dependencies are already installed, skip `npm ci`.
+Then open http://127.0.0.1:5173.
 
-## Interface
+| Command                | What it does                                |
+| ---------------------- | ------------------------------------------- |
+| `npm run check`        | Type check, production build and unit tests |
+| `npm run test:e2e`     | Playwright tests with emulated devices      |
+| `npm run format:check` | Prettier check                              |
+| `npm run preview`      | Serve the production build                  |
 
-- Three interactive device illustrations with cursor tilt, spring motion and individually animated parts.
-- Desktop home is one large stage: hover or focus a name in the list to bring that device onto it. Opening flies the model into the whole left half, opened, with callouts tracking real parts; the right half holds the technical panel. Below 901px the home uses cards and the configuration view is a single column. Models turn on their own; there is no manual rotation.
-- Headphones lists browser-exposed audio outputs; no sound is played and no microphone permission is requested.
-- Selected devices expose read-only identity and capability details.
-- A single device granted in the browser chooser is selected automatically; cancellation preserves an existing selection.
-- A failed 3D module leaves device controls and navigation usable.
-- A compact device picker appears after choosing a category. Back or Escape returns to the three choices and restores keyboard focus.
-- Responsive layouts for phones, tablets and desktops. Reduced-motion preferences suppress decorative movement.
-- Discovery begins only after choosing a category. Device changes refresh the picker while it is open; there is no polling.
-- Selection is held in memory for this session. It does not change hardware settings or the system audio output.
+The first Playwright run needs `npx playwright install chromium`.
 
-MAYA X cable/8K variants get an instrument-style console with four modules (battery, polling rate, sensitivity, buttons). Nothing is sent until **Read all** or a module's **Read**; the module being worked on highlights the matching part of the opened model. A battery reading comes from the explicit **Read battery** action. Read polling rate also retrieves the current hardware profile and frequency. After a valid reading, choose a transport-supported rate and use Apply polling rate; the driver compares fresh state, writes once and verifies readback. Read DPI stages retrieves the actual stored X/Y presets; Apply DPI preset switches the active stage with fresh-state comparison and readback, without rewriting the preset values. The active preset also exposes independent X/Y inputs (50–30,000 in steps of 50). Apply DPI values preserves every other preset and verifies the entire table. Read buttons also shows the five current assignments. Polling rates, DPI presets, buttons and actions are segmented choices; the device's current value is marked. Secondary buttons support basic clicks, Back/Forward and scroll actions through a separate Apply; the left button is protected and existing macros/unknown assignments remain read-only. Selecting or typing a value alone sends no write. Stop operation interrupts waiting and clears stale readings. Stopping an Apply does not undo a command already received by the mouse; read settings again before retrying. Physical verification is pending; see [protocol notes](docs/MAYA_PROTOCOL.md).
+## Inside the project
 
-## Browser limits
+Built with React, TypeScript, Vite, Three.js (React Three Fiber), Zustand, Motion and Tailwind CSS.
 
-Home has one way in: **Connect your device** opens the browser's HID chooser; BROKE recognises the shared device (MAYA X or any mouse → mouse page, keyboards → keyboard page, anything else → a message) and opens its controls. A device shared on an earlier visit is found with `getDevices()` without a prompt, and the button names it. Headphones are not HID: a link under the button opens the audio outputs. While idle, the stage presents each device in turn (not with reduced motion). On a device page, the picker reads already permitted WebHID devices and browser-exposed audio outputs. **Choose in browser** explicitly opens the browser's HID permission chooser. WebHID availability is detected at runtime, and protected standard mouse/keyboard interfaces may be unavailable.
-
-Headphones is a browsing category, not an assertion that every audio output is a headset. Unknown HID types remain labeled as unknown. Illustrations represent categories, not detected physical models. Browser privacy controls may hide device names.
-
-The K3 Pro ANSI/ISO USB driver validates the raw-HID interface and VIA protocol, reads four keymap layers and supports basic key remapping only on explicit Apply, followed by readback. This driver has automated protocol coverage but has not been verified on physical K3 Pro hardware. Standard K3 connections without VIA are unsupported. No microphone recording, system-wide audio control, RGB writes, telemetry, accounts or backend are used. The browser manages device permissions. Legacy demo fixtures are retained for development only and are not exposed by the interface.
-
-## Build and verify
-
-```sh
-npm run check
-npm run format:check
-npx playwright install chromium
-npm run test:e2e
-# After npm run build: test the production build without HMR
-npm run test:e2e:production
-npm run preview
+```text
+src/services/hardware/     device protocol drivers
+src/components/controls/   settings panels
+src/components/lab/        3D viewer
+src/services/browser.ts    device discovery through WebHID
+tests/                     unit tests, with browser tests in tests/e2e/
+docs/                      protocol notes, sources and the work log
 ```
 
-To rebuild and package the local deliverables, run `npm run package` (Python 3.9+ standard library required, no extra packages). It verifies both ZIP archives before replacing `outputs/broke-source.zip` and `outputs/broke-dist.zip`, and writes their SHA-256 hashes to `outputs/broke-archives.json`. This does not publish the site.
+More detail: [hardware support](docs/HARDWARE_SUPPORT.md) · [MAYA X protocol](docs/MAYA_PROTOCOL.md) · [browser APIs](docs/BROWSER_APIS.md) · [3D interaction](docs/SPATIAL_DEVICE_CONTROL.md) · [work log](docs/WORK_LOG.md)
 
-Serve `dist/` with a static HTTP server. Device APIs require HTTPS or localhost; do not open `dist/index.html` with `file://`. The build assumes hosting at the domain root. No external deployment was performed.
+## Feedback
 
-See [verification](docs/VERIFICATION.md) and [browser integration notes](docs/BROWSER_APIS.md). E2E saves screenshots in `outputs/`.
+Tried BROKE on your device? [Open an issue](https://github.com/bbrokersha/broke/issues/new) with the model, how it was connected and the message the panel showed. Leave out serial numbers.
 
-## Project layout
+## License
 
-- `src/app/App.tsx`: home stage with one **Connect your device** button (the device type is recognised, not chosen) and the device pages.
-- `src/components/DeviceSpecs.tsx`: animated readout of what each device's controls support.
-- `src/components/DeviceChoice.tsx`, `DeviceSculpture.tsx`: interactive illustrations.
-- `src/styles/globals.css`: responsive layout and illustration surfaces.
-- `src/stores/devices.ts`: discovery and session selection.
-- `src/services/browser.ts`: read-only browser providers.
-- `tests`: provider, UI and browser scenarios.
+[MIT](LICENSE). Third-party components keep their own licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-MIT license. Third-party components retain their licenses. No repository or release was created.
-
-## Continuous 3D device control
-
-Move near a device to reveal a little of its construction. Click the model or its arrow to expand the same 3D viewer into the configuration layout. Back and browser history return it to its card. No separate lab or manual disassembly controls remain. See [spatial interaction implementation](docs/SPATIAL_DEVICE_CONTROL.md).
-
-## Development instructions and progress
-
-Read [AGENTS.md](AGENTS.md), the [ordered implementation plan](docs/DEVELOPMENT_PLAN.md) and [work log](docs/WORK_LOG.md). Every functional stage includes technical checks and a record of what was actually verified.
-
-## Local storage
-
-The site stores nothing in the browser. Device IDs, selected outputs and input history are never stored. See [hardware integration research](docs/HARDWARE_SUPPORT.md) for the next device-specific work.
+BROKE is an independent project and is not affiliated with any of the brands above. Product names belong to their owners.

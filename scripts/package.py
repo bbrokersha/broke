@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs"
 SOURCE_DIRS = ("src", "public", "scripts", "tests", "docs", "fixtures", ".github")
 SOURCE_FILES = (
-    "AGENTS.md", "README.md", "CONTRIBUTING.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
+    "AGENTS.md", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md",
     "package.json", "package-lock.json", "components.json", "index.html",
     "tsconfig.json", "vite.config.ts", "playwright.config.ts",
     "playwright.production.config.ts", ".editorconfig", ".gitignore", ".prettierignore",
