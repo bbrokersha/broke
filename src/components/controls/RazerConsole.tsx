@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ApplyRow, ConsoleModule, Segmented } from "./console";
+import {
+  RazerDockModule,
+  RazerLogoModule,
+  RazerStagesModule,
+} from "./RazerMouseModules";
 import { findGrantedHid } from "@/services/browser";
 import {
   applyRazer,
@@ -15,6 +20,9 @@ import type { Device } from "@/types/device";
 
 const PART = "B02_GROUP_MainPCB";
 const idleSteps = [60, 120, 180, 300, 600, 900];
+/** Battery levels are 0 to 255; OpenRazer: 0x3F = 25 %, 0x0C = 5 %. */
+const asPercent = (v: number) => Math.round((v / 255) * 100);
+const asLevel = (percent: number) => Math.floor((percent * 255) / 100);
 const minutes = (s: number) => (s % 60 ? `${s} s` : `${s / 60} min`);
 
 /**
@@ -29,7 +37,7 @@ export function RazerConsole({ device }: { device: Device }) {
   const [dy, setDy] = useState("");
   const [hz, setHz] = useState(0);
   const [idle, setIdle] = useState(300);
-  const [low, setLow] = useState(20);
+  const [low, setLow] = useState(15);
   const [bright, setBright] = useState<Record<number, number>>({});
   const [effect, setEffect] = useState(1);
   const [color, setColor] = useState("#00ff66");
@@ -44,7 +52,7 @@ export function RazerConsole({ device }: { device: Device }) {
     }
     if (x.rate) setHz(x.rate.hz);
     if (x.idle !== null) setIdle(x.idle);
-    if (x.lowBattery !== null) setLow(x.lowBattery);
+    if (x.lowBattery !== null) setLow(asPercent(x.lowBattery));
     setBright(Object.fromEntries(x.leds.map((l) => [l.id, l.brightness])));
   };
   const raw = async () => {
@@ -92,9 +100,11 @@ export function RazerConsole({ device }: { device: Device }) {
     read();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device.id]);
+  const maxDpi = s?.model?.dpiMax ?? 50000;
   const x = Number(dx),
     y = Number(dy);
-  const validDpi = (v: number) => Number.isInteger(v) && v >= 100 && v <= 50000;
+  const validDpi = (v: number) =>
+    Number.isInteger(v) && v >= 100 && v <= maxDpi;
   let n = 0;
   const idx = () => String(++n).padStart(2, "0");
   const led = s?.leds[0];
@@ -110,7 +120,7 @@ export function RazerConsole({ device }: { device: Device }) {
             <span className="console-led" data-on={s ? "" : undefined} />
             Razer {s ? `· firmware ${s.firmware}` : ""}
           </p>
-          <h2>{device.name}</h2>
+          <h2>{s?.model?.name ?? device.name}</h2>
         </div>
         {error && !busy && (
           <button type="button" className="console-read" onClick={read}>
@@ -150,7 +160,7 @@ export function RazerConsole({ device }: { device: Device }) {
               <input
                 type="number"
                 min={100}
-                max={50000}
+                max={maxDpi}
                 step={50}
                 value={dx}
                 disabled={busy}
@@ -163,7 +173,7 @@ export function RazerConsole({ device }: { device: Device }) {
               <input
                 type="number"
                 min={100}
-                max={50000}
+                max={maxDpi}
                 step={50}
                 value={dy}
                 disabled={busy}
@@ -183,6 +193,16 @@ export function RazerConsole({ device }: { device: Device }) {
             onApply={() => apply({ kind: "dpi", x, y }, "DPI")}
           />
         </ConsoleModule>
+      )}
+      {s?.stages && (
+        <RazerStagesModule
+          key={JSON.stringify(s.stages)}
+          index={idx()}
+          stages={s.stages}
+          max={maxDpi}
+          busy={busy}
+          onApply={(next) => apply({ kind: "stages", ...next }, "DPI stages")}
+        />
       )}
       {s?.rate && (
         <ConsoleModule
@@ -250,15 +270,16 @@ export function RazerConsole({ device }: { device: Device }) {
           index={idx()}
           title="Low-battery warning"
           part="B02_GROUP_Battery"
-          value={s.lowBattery}
+          value={asPercent(s.lowBattery)}
+          unit="%"
         >
           <label className="via-range">
-            Warn at level <b>{low}</b>
+            Warn at <b>{low}%</b>
             <input
               type="range"
               className="dpi-slider"
-              min={12}
-              max={63}
+              min={5}
+              max={25}
               value={low}
               disabled={busy}
               aria-label="Low-battery warning level"
@@ -266,13 +287,16 @@ export function RazerConsole({ device }: { device: Device }) {
             />
           </label>
           <ApplyRow
-            from={`${s.lowBattery}`}
-            to={`${low}`}
+            from={`${asPercent(s.lowBattery)}%`}
+            to={`${low}%`}
             label="Apply warning level"
-            changed={low !== s.lowBattery}
+            changed={low !== asPercent(s.lowBattery)}
             busy={busy}
             onApply={() =>
-              apply({ kind: "lowBattery", value: low }, "Low-battery warning")
+              apply(
+                { kind: "lowBattery", value: asLevel(low) },
+                "Low-battery warning",
+              )
             }
           />
         </ConsoleModule>
@@ -316,7 +340,13 @@ export function RazerConsole({ device }: { device: Device }) {
           />
         </ConsoleModule>
       ))}
-      {led && (
+      {s?.model && led && (
+        <RazerLogoModule index={idx()} led={led.id} busy={busy} onSend={send} />
+      )}
+      {s?.model?.dock && (
+        <RazerDockModule index={idx()} busy={busy} onSend={send} />
+      )}
+      {led && !s?.model && (
         <ConsoleModule
           index={idx()}
           title="Lighting effect"

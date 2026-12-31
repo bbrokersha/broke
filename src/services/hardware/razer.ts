@@ -58,11 +58,49 @@ export function razerPacket(
 
 const VARSTORE = 0x01;
 const NOSTORE = 0x00;
+const BATTERY_LED = 0x03;
 export const razerLeds = [
   { id: 0x01, name: "Scroll wheel" },
   { id: 0x04, name: "Logo" },
   { id: 0x05, name: "Backlight" },
 ];
+/**
+ * What OpenRazer (master d2ef627, read 2026-12-31) says about one model.
+ * Other mice are still found by trying transaction ids.
+ */
+export interface RazerMouseModel {
+  name: string;
+  /** Transaction id for settings, and the separate one for lighting. */
+  tid: number;
+  lightTid: number;
+  /** Pause before the reply is ready (RAZER_VIPER_MOUSE_RECEIVER_WAIT_US). */
+  waitMs: number;
+  dpiMax: number;
+  leds: number[];
+  /** The receiver sits in the charging dock and sets its light. */
+  dock: boolean;
+}
+const viperUltimate = {
+  name: "Razer Viper Ultimate",
+  tid: 0xff,
+  lightTid: 0x3f,
+  waitMs: 60,
+  dpiMax: 20000,
+  leds: [0x04],
+};
+const models: Record<number, RazerMouseModel> = {
+  0x007a: { ...viperUltimate, dock: false }, // on its cable
+  0x007b: { ...viperUltimate, dock: true }, // through the receiver
+};
+export const razerMouseModel = (d: {
+  vendorId: number | null;
+  productId: number | null;
+}): RazerMouseModel | null =>
+  d.vendorId === RAZER && d.productId !== null
+    ? (models[d.productId] ?? null)
+    : null;
+export const MAX_STAGES = 5;
+
 const rates1: Record<number, number> = { 1: 1000, 2: 500, 8: 125 };
 const rates2: Record<number, number> = {
   0x01: 8000,
@@ -76,10 +114,15 @@ const rates2: Record<number, number> = {
 const code = (table: Record<number, number>, hz: number) =>
   Number(Object.entries(table).find(([, v]) => v === hz)?.[0]);
 
+export type RazerDpi = { x: number; y: number };
+export type RazerStages = { active: number; list: RazerDpi[] };
 export type RazerState = {
+  model: RazerMouseModel | null;
   firmware: string;
   battery: { percent: number; charging: boolean } | null;
-  dpi: { x: number; y: number } | null;
+  dpi: RazerDpi | null;
+  /** DPI stages stored in the mouse; read only for known models. */
+  stages: RazerStages | null;
   rate: { hz: number; choices: number[]; hyper: boolean } | null;
   idle: number | null;
   lowBattery: number | null;
@@ -87,30 +130,44 @@ export type RazerState = {
 };
 export type RazerChange =
   | { kind: "dpi"; x: number; y: number }
+  | ({ kind: "stages" } & RazerStages)
   | { kind: "rate"; hz: number }
   | { kind: "idle"; seconds: number }
   | { kind: "lowBattery"; value: number }
   | { kind: "brightness"; led: number; value: number };
+export type RazerRgb = [number, number, number];
 export type RazerEffect =
   | { kind: "off"; led: number }
-  | { kind: "static"; led: number; rgb: [number, number, number] }
-  | { kind: "spectrum"; led: number };
+  | { kind: "static"; led: number; rgb: RazerRgb }
+  | { kind: "spectrum"; led: number }
+  /** Lights up on a click; speed 1 to 4. */
+  | { kind: "reactive"; led: number; speed: number; rgb: RazerRgb }
+  /** No colour: random colours; one or two: those colours. */
+  | { kind: "breathing"; led: number; colors: RazerRgb[] }
+  /** Dock light while charging: a colour, or null for the mouse's effect. */
+  | { kind: "dock"; rgb: RazerRgb | null };
 
 class Unsupported extends Error {}
 
 export class RazerSession {
   tid = 0;
+  readonly model: RazerMouseModel | null;
   constructor(
     private device: RazerHid,
     private wait = (ms: number) => new Promise((r) => setTimeout(r, ms)),
-  ) {}
+  ) {
+    this.model = razerMouseModel(device);
+  }
   /** One command: send, then read until a final status (busy → wait). */
   async command(cls: number, id: number, size: number, args: number[] = []) {
+    const tid = this.model && cls === 0x0f ? this.model.lightTid : this.tid;
     await this.device.sendFeatureReport(
       0,
-      razerPacket(this.tid, cls, id, size, args),
+      razerPacket(tid, cls, id, size, args),
     );
-    for (const delay of [2, 30, 60, 120, 250, 400]) {
+    for (const delay of this.model
+      ? [this.model.waitMs, 60, 120, 250, 400]
+      : [2, 30, 60, 120, 250, 400]) {
       await this.wait(delay);
       const view = await this.device.receiveFeatureReport(0);
       let r = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
@@ -136,7 +193,7 @@ export class RazerSession {
         "The device connection is busy. Close Razer Synapse and try again.",
       );
     await this.device.open();
-    for (const tid of [0x1f, 0x3f, 0xff]) {
+    for (const tid of this.model ? [this.model.tid] : [0x1f, 0x3f, 0xff]) {
       this.tid = tid;
       try {
         await this.command(0x00, 0x81, 0x02); // firmware version
@@ -175,6 +232,24 @@ const optional = async <T>(read: () => Promise<T>) => {
     throw e;
   }
 };
+/** `[storage, active, count, (number, X, Y, 0, 0) × count]`, big endian. */
+function parseStages(a: Uint8Array): RazerStages | null {
+  const count = a[2];
+  if (count < 1 || count > MAX_STAGES) return null;
+  return {
+    active: a[1],
+    list: Array.from({ length: count }, (_, i) => {
+      const o = 4 + i * 7;
+      return { x: (a[o] << 8) | a[o + 1], y: (a[o + 2] << 8) | a[o + 3] };
+    }),
+  };
+}
+const sameStages = (a: RazerStages | null, b: RazerStages) =>
+  !!a &&
+  a.active === b.active &&
+  a.list.length === b.list.length &&
+  a.list.every((d, i) => d.x === b.list[i].x && d.y === b.list[i].y);
+
 async function snapshot(s: RazerSession): Promise<RazerState> {
   const fw = await s.command(0x00, 0x81, 0x02);
   const battery = await optional(async () => {
@@ -185,24 +260,35 @@ async function snapshot(s: RazerSession): Promise<RazerState> {
     return { percent: Math.round((level / 255) * 100), charging: !!charging };
   });
   const dpi = await optional(async () => {
-    const a = await s.command(0x04, 0x85, 0x07, [VARSTORE]).catch(async (e) => {
-      if (e instanceof Unsupported)
-        return s.command(0x04, 0x85, 0x07, [NOSTORE]);
-      throw e;
-    });
+    // OpenRazer reads the known models' live DPI, not the stored one.
+    const a = s.model
+      ? await s.command(0x04, 0x85, 0x07, [NOSTORE])
+      : await s.command(0x04, 0x85, 0x07, [VARSTORE]).catch(async (e) => {
+          if (e instanceof Unsupported)
+            return s.command(0x04, 0x85, 0x07, [NOSTORE]);
+          throw e;
+        });
     return { x: (a[1] << 8) | a[2], y: (a[3] << 8) | a[4] };
   });
-  let rate: RazerState["rate"] = await optional(async () => {
-    const a = await s.command(0x00, 0xc0, 0x01);
-    const hz = rates2[a[1]];
-    return hz
-      ? {
-          hz,
-          choices: Object.values(rates2).sort((x, y) => x - y),
-          hyper: true,
-        }
-      : null;
-  });
+  const stages = s.model
+    ? await optional(async () =>
+        parseStages(await s.command(0x04, 0x86, 0x26, [VARSTORE])),
+      )
+    : null;
+  // The known models have no HyperPolling: only the classic rate command.
+  let rate: RazerState["rate"] = s.model
+    ? null
+    : await optional(async () => {
+        const a = await s.command(0x00, 0xc0, 0x01);
+        const hz = rates2[a[1]];
+        return hz
+          ? {
+              hz,
+              choices: Object.values(rates2).sort((x, y) => x - y),
+              hyper: true,
+            }
+          : null;
+      });
   rate ??= await optional(async () => {
     const hz = rates1[(await s.command(0x00, 0x85, 0x01))[0]];
     return hz ? { hz, choices: [125, 500, 1000], hyper: false } : null;
@@ -216,15 +302,18 @@ async function snapshot(s: RazerSession): Promise<RazerState> {
   );
   const leds: RazerState["leds"] = [];
   for (const led of razerLeds) {
+    if (s.model && !s.model.leds.includes(led.id)) continue;
     const b = await optional(
       async () => (await s.command(0x0f, 0x84, 0x03, [VARSTORE, led.id]))[2],
     );
     if (b !== null) leds.push({ ...led, brightness: b });
   }
   return {
+    model: s.model,
     firmware: `v${fw[0]}.${fw[1]}`,
     battery,
     dpi,
+    stages,
     rate,
     idle,
     lowBattery,
@@ -244,11 +333,15 @@ export function applyRazer(
     device,
     async (s) => {
       const before = await snapshot(s);
+      const max = s.model?.dpiMax ?? 50000;
+      const checkDpi = (d: RazerDpi) => {
+        for (const v of [d.x, d.y])
+          if (!Number.isInteger(v) || v < 100 || v > max)
+            throw new Error(`DPI is 100 to ${max.toLocaleString("en-US")}.`);
+      };
       if (change.kind === "dpi") {
         if (!before.dpi) throw new Error("No DPI control on this device.");
-        for (const v of [change.x, change.y])
-          if (!Number.isInteger(v) || v < 100 || v > 50000)
-            throw new Error("DPI is 100 to 50,000.");
+        checkDpi(change);
         await s.command(0x04, 0x05, 0x07, [
           VARSTORE,
           change.x >> 8,
@@ -257,6 +350,28 @@ export function applyRazer(
           change.y & 0xff,
           0,
           0,
+        ]);
+      } else if (change.kind === "stages") {
+        if (!before.stages) throw new Error("No DPI stages on this device.");
+        const { list, active } = change;
+        if (list.length < 1 || list.length > MAX_STAGES)
+          throw new Error(`The mouse holds 1 to ${MAX_STAGES} DPI stages.`);
+        if (!Number.isInteger(active) || active < 1 || active > list.length)
+          throw new Error("Choose one of the stages as the active one.");
+        list.forEach(checkDpi);
+        await s.command(0x04, 0x06, 0x26, [
+          VARSTORE,
+          active,
+          list.length,
+          ...list.flatMap((d, i) => [
+            i,
+            d.x >> 8,
+            d.x & 0xff,
+            d.y >> 8,
+            d.y & 0xff,
+            0,
+            0,
+          ]),
         ]);
       } else if (change.kind === "rate") {
         if (!before.rate?.choices.includes(change.hz))
@@ -289,14 +404,16 @@ export function applyRazer(
       const ok =
         change.kind === "dpi"
           ? after.dpi?.x === change.x && after.dpi?.y === change.y
-          : change.kind === "rate"
-            ? after.rate?.hz === change.hz
-            : change.kind === "idle"
-              ? after.idle === change.seconds
-              : change.kind === "lowBattery"
-                ? after.lowBattery === change.value
-                : after.leds.find((l) => l.id === change.led)?.brightness ===
-                  change.value;
+          : change.kind === "stages"
+            ? sameStages(after.stages, change)
+            : change.kind === "rate"
+              ? after.rate?.hz === change.hz
+              : change.kind === "idle"
+                ? after.idle === change.seconds
+                : change.kind === "lowBattery"
+                  ? after.lowBattery === change.value
+                  : after.leds.find((l) => l.id === change.led)?.brightness ===
+                    change.value;
       if (!ok)
         throw new Error(
           "The device did not confirm the change. Read it again before retrying.",
@@ -317,7 +434,46 @@ export function sendRazerEffect(
     device,
     async (s) => {
       for (const effect of effects) {
-        if (effect.kind === "off")
+        if (effect.kind === "dock") {
+          if (!s.model?.dock) throw new Error("No charging dock light here.");
+          await s.command(0x03, 0x10, 0x01, [effect.rgb ? 1 : 0]);
+          if (effect.rgb)
+            await s.command(0x03, 0x01, 0x05, [
+              NOSTORE,
+              BATTERY_LED,
+              ...effect.rgb,
+            ]);
+          continue;
+        }
+        if (effect.kind === "reactive" || effect.kind === "breathing") {
+          if (!s.model?.leds.includes(effect.led))
+            throw new Error("This effect is not known for this device.");
+        }
+        if (effect.kind === "reactive") {
+          if (![1, 2, 3, 4].includes(effect.speed))
+            throw new Error("Reactive speed is 1 to 4.");
+          await s.command(0x0f, 0x02, 0x09, [
+            VARSTORE,
+            effect.led,
+            0x05,
+            0,
+            effect.speed,
+            0x01,
+            ...effect.rgb,
+          ]);
+        } else if (effect.kind === "breathing") {
+          const n = effect.colors.length;
+          if (n > 2) throw new Error("Breathing takes up to two colours.");
+          await s.command(0x0f, 0x02, 6 + 3 * n, [
+            VARSTORE,
+            effect.led,
+            0x02,
+            n,
+            0,
+            n,
+            ...effect.colors.flat(),
+          ]);
+        } else if (effect.kind === "off")
           await s.command(0x0f, 0x02, 0x06, [
             VARSTORE,
             effect.led,

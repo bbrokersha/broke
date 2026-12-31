@@ -41,26 +41,26 @@ What you can change depends on the model. The exact models, product IDs, sources
 <details open>
 <summary><b>Mice</b></summary>
 
-| Brand                | Models                                                                                             |
-| -------------------- | -------------------------------------------------------------------------------------------------- |
-| Logitech             | HID++ 2.0 mice, including onboard profiles; G600; G5, G9, G9x, G500, G500s, G700, G700s            |
-| Razer                | Mice from the OpenRazer list: DeathAdder, Viper, Basilisk, Naga, Cobra and others                  |
-| SteelSeries          | Rival, Sensei, Aerox and Prime models described by rivalcfg                                        |
-| ASUS                 | ROG Chakram, Gladius II, Keris, Harpe, Pugio, Spatha X, Strix; TUF M3 Gen II, M4 Air               |
-| Corsair              | M65, Sabre, Scimitar, Harpoon, Katar, Nightsword, Ironclaw                                         |
-| LAMZU                | MAYA X, Atlantis, Mini, Thorn, Maya, Paro and newer models                                         |
-| ATK / VXE            | R1, MAD R, Dragonfly F1, A9, X1, U2, Z1 and others                                                 |
-| Pulsar, Scyrox       | Pulsar mice on the main configurator; Scyrox V6, V8, V8S                                           |
-| WLmouse, Hitscan     | Models from their web configurators                                                                |
-| Rapoo                | VT series                                                                                          |
-| MCHOSE               | A5, A7, K5, K7, L7, G3, V7 and R7 variants                                                         |
-| Endgame Gear         | OP1 8K, XM2 8K and their v2 versions                                                               |
-| VAXEE, Zaunkoenig    | XE, AX, NP-01, Sora, E1; M2K, M3K                                                                  |
-| Finalmouse, G-Wolves | Ultralight X, Starlight X; G-Wolves mice on the 16-byte protocol                                   |
-| Glorious             | Model O, Model D, Model O Eternal, Model I                                                         |
-| Keychron             | M, G and other wired mice from Keychron Launcher                                                   |
-| Redragon             | M612, M690 PRO, M724, M901                                                                         |
-| Others               | Zaopin Z1 and Z2, AJAZZ, Attack Shark, 8BitDo Retro R8, Dareu A950 PRO Mg, LUNA33, Amkette XS Flow |
+| Brand                | Models                                                                                                     |
+| -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Logitech             | HID++ 2.0 mice, including onboard profiles; G600; G5, G9, G9x, G500, G500s, G700, G700s                    |
+| Razer                | Mice from the OpenRazer list: DeathAdder, Viper including Viper Ultimate, Basilisk, Naga, Cobra and others |
+| SteelSeries          | Rival, Sensei, Aerox and Prime models described by rivalcfg                                                |
+| ASUS                 | ROG Chakram, Gladius II, Keris, Harpe, Pugio, Spatha X, Strix; TUF M3 Gen II, M4 Air                       |
+| Corsair              | M65, Sabre, Scimitar, Harpoon, Katar, Nightsword, Ironclaw                                                 |
+| LAMZU                | MAYA X, Atlantis, Mini, Thorn, Maya, Paro and newer models                                                 |
+| ATK / VXE            | R1, MAD R, Dragonfly F1, A9, X1, U2, Z1 and others                                                         |
+| Pulsar, Scyrox       | Pulsar mice on the main configurator; Scyrox V6, V8, V8S                                                   |
+| WLmouse, Hitscan     | Models from their web configurators                                                                        |
+| Rapoo                | VT series                                                                                                  |
+| MCHOSE               | A5, A7, K5, K7, L7, G3, V7 and R7 variants                                                                 |
+| Endgame Gear         | OP1 8K, XM2 8K and their v2 versions                                                                       |
+| VAXEE, Zaunkoenig    | XE, AX, NP-01, Sora, E1; M2K, M3K                                                                          |
+| Finalmouse, G-Wolves | Ultralight X, Starlight X; G-Wolves mice on the 16-byte protocol                                           |
+| Glorious             | Model O, Model D, Model O Eternal, Model I                                                                 |
+| Keychron             | M, G and other wired mice from Keychron Launcher                                                           |
+| Redragon             | M612, M690 PRO, M724, M901                                                                                 |
+| Others               | Zaopin Z1 and Z2, AJAZZ, Attack Shark, 8BitDo Retro R8, Dareu A950 PRO Mg, LUNA33, Amkette XS Flow         |
 
 </details>
 

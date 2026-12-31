@@ -204,3 +204,196 @@ it("sends a static colour with OpenRazer's byte layout", async () => {
     0x09, 0x0f, 0x02, 1, 0x04, 1, 0, 0, 1, 0, 255, 0,
   ]);
 });
+
+/**
+ * Viper Ultimate as OpenRazer (d2ef627) talks to it: settings answer only to
+ * transaction id 0xFF, lighting only to 0x3F; nothing else is ever sent.
+ */
+class ViperUltimate extends Mouse {
+  productId = 0x007b;
+  productName = "Razer Viper Ultimate Dongle";
+  busyOnce = false;
+  live = [800, 800];
+  active = 2;
+  stages = [
+    [400, 400],
+    [800, 800],
+    [1600, 1600],
+  ];
+  classic = 1;
+  dropStage = false;
+  override async receiveFeatureReport() {
+    const q = this.last;
+    const r = q.slice();
+    const a = q.slice(8);
+    const cmd = (q[6] << 8) | q[7];
+    if (q[1] !== (q[6] === 0x0f ? 0x3f : 0xff)) {
+      r[0] = 0x00;
+      return new DataView(r.buffer);
+    }
+    r[0] = 0x02;
+    const be = (v: number) => [v >> 8, v & 0xff];
+    if (cmd === 0x0081) r.set([1, 6], 8);
+    else if (cmd === 0x0780) r.set([0, 204], 8);
+    else if (cmd === 0x0784) r.set([0, 0], 8);
+    else if (cmd === 0x0485) {
+      expect(a[0]).toBe(0); // live value
+      r.set([0, ...be(this.live[0]), ...be(this.live[1])], 8);
+    } else if (cmd === 0x0405)
+      this.live = [(a[1] << 8) | a[2], (a[3] << 8) | a[4]];
+    else if (cmd === 0x0486)
+      r.set(
+        [
+          1,
+          this.active,
+          this.stages.length,
+          ...this.stages.flatMap((d, i) => [
+            i + 1,
+            ...be(d[0]),
+            ...be(d[1]),
+            0,
+            0,
+          ]),
+        ],
+        8,
+      );
+    else if (cmd === 0x0406) {
+      this.active = a[1];
+      this.stages = Array.from({ length: a[2] }, (_, i) => {
+        const o = 4 + i * 7;
+        return [(a[o] << 8) | a[o + 1], (a[o + 2] << 8) | a[o + 3]];
+      });
+      if (this.dropStage) this.stages.pop();
+    } else if (cmd === 0x0085) r[8] = this.classic;
+    else if (cmd === 0x0005) this.classic = a[0];
+    else if (cmd === 0x0783) r.set(be(this.idle), 8);
+    else if (cmd === 0x0781) r[8] = 0x26;
+    else if (cmd === 0x0f84) {
+      expect(a[1]).toBe(0x04);
+      r[10] = this.logo;
+    } else if (![0x0f02, 0x0310, 0x0301].includes(cmd))
+      throw new Error(`not a Viper Ultimate command: ${cmd.toString(16)}`);
+    return new DataView(r.buffer);
+  }
+}
+
+it("Viper Ultimate: separate ids for settings and lighting, its own stages, no other commands", async () => {
+  const m = new ViperUltimate();
+  const waits: number[] = [];
+  const s = await readRazer(
+    hid(m),
+    new RazerSession(hid(m), async (ms) => void waits.push(ms)),
+  );
+  expect(s).toMatchObject({
+    firmware: "v1.6",
+    battery: { percent: 80, charging: false },
+    dpi: { x: 800, y: 800 },
+    stages: {
+      active: 2,
+      list: [
+        { x: 400, y: 400 },
+        { x: 800, y: 800 },
+        { x: 1600, y: 1600 },
+      ],
+    },
+    rate: { hz: 1000, choices: [125, 500, 1000], hyper: false },
+    idle: 300,
+    lowBattery: 0x26,
+    leds: [{ id: 0x04, name: "Logo", brightness: 200 }],
+  });
+  expect(s.model).toMatchObject({ dpiMax: 20000, dock: true });
+  expect(waits.every((ms) => ms === 60)).toBe(true); // every first reply counted
+  expect(waits).toHaveLength(m.sent.length);
+  const wired = new ViperUltimate();
+  wired.productId = 0x007a;
+  expect((await readRazer(hid(wired), fast(wired))).model?.dock).toBe(false);
+});
+it("Viper Ultimate: writes the DPI stage table once with OpenRazer's layout and reads it back", async () => {
+  const m = new ViperUltimate();
+  const list = [
+    { x: 800, y: 800 },
+    { x: 20000, y: 1600 },
+  ];
+  const s = await applyRazer(
+    hid(m),
+    { kind: "stages", active: 1, list },
+    fast(m),
+  );
+  expect(s.stages).toEqual({ active: 1, list });
+  const writes = m.sent.filter((p) => p[6] === 0x04 && p[7] === 0x06);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].slice(1, 26)).toEqual([
+    0xff, 0, 0, 0, 0x26, 0x04, 0x06, 1, 1, 2, 0, 0x03, 0x20, 0x03, 0x20, 0, 0,
+    1, 0x4e, 0x20, 0x06, 0x40, 0, 0, 0,
+  ]);
+  m.dropStage = true;
+  await expect(
+    applyRazer(hid(m), { kind: "stages", active: 1, list }, fast(m)),
+  ).rejects.toThrow("did not confirm");
+});
+it("Viper Ultimate: refuses values outside its range without writing", async () => {
+  const m = new ViperUltimate();
+  const one = { x: 800, y: 800 };
+  const refuse = (change: Parameters<typeof applyRazer>[1], why: string) =>
+    expect(applyRazer(hid(m), change, fast(m))).rejects.toThrow(why);
+  await refuse({ kind: "dpi", x: 20050, y: 800 }, "100 to 20,000");
+  await refuse({ kind: "stages", active: 3, list: [one] }, "active one");
+  await refuse({ kind: "stages", active: 1, list: [] }, "1 to 5");
+  await refuse(
+    { kind: "stages", active: 1, list: Array(6).fill(one) },
+    "1 to 5",
+  );
+  await refuse({ kind: "rate", hz: 8000 }, "not offered");
+  expect(m.sent.filter((p) => !(p[7] & 0x80))).toEqual([]);
+  // Other Razer mice are not offered what is only known for this one.
+  const other = new Mouse();
+  await expect(
+    applyRazer(
+      hid(other),
+      { kind: "stages", active: 1, list: [one] },
+      fast(other),
+    ),
+  ).rejects.toThrow("No DPI stages");
+  await expect(
+    sendRazerEffect(hid(other), [{ kind: "dock", rgb: null }], fast(other)),
+  ).rejects.toThrow("No charging dock");
+});
+it("Viper Ultimate: logo effects and the dock light use OpenRazer's bytes and ids", async () => {
+  const m = new ViperUltimate();
+  await sendRazerEffect(
+    hid(m),
+    [
+      { kind: "reactive", led: 0x04, speed: 3, rgb: [1, 2, 3] },
+      { kind: "breathing", led: 0x04, colors: [] },
+      { kind: "breathing", led: 0x04, colors: [[1, 2, 3]] },
+      {
+        kind: "breathing",
+        led: 0x04,
+        colors: [
+          [1, 2, 3],
+          [4, 5, 6],
+        ],
+      },
+      { kind: "dock", rgb: [7, 8, 9] },
+      { kind: "dock", rgb: null },
+    ],
+    fast(m),
+  );
+  const sent = m.sent.slice(1).map((p) => [p[1], ...p.slice(5, 8 + p[5])]);
+  expect(sent).toEqual([
+    [0x3f, 0x09, 0x0f, 0x02, 1, 4, 5, 0, 3, 1, 1, 2, 3],
+    [0x3f, 0x06, 0x0f, 0x02, 1, 4, 2, 0, 0, 0],
+    [0x3f, 0x09, 0x0f, 0x02, 1, 4, 2, 1, 0, 1, 1, 2, 3],
+    [0x3f, 0x0c, 0x0f, 0x02, 1, 4, 2, 2, 0, 2, 1, 2, 3, 4, 5, 6],
+    [0xff, 0x01, 0x03, 0x10, 1],
+    [0xff, 0x05, 0x03, 0x01, 0, 3, 7, 8, 9],
+    [0xff, 0x01, 0x03, 0x10, 0],
+  ]);
+  await expect(
+    sendRazerEffect(
+      hid(m),
+      [{ kind: "reactive", led: 0x04, speed: 5, rgb: [0, 0, 0] }],
+      fast(m),
+    ),
+  ).rejects.toThrow("1 to 4");
+});
