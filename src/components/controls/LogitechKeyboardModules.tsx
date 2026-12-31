@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ApplyRow, ConsoleModule, Segmented } from "./console";
+import { ApplyRow, ConsoleModule, Segmented, SendRow } from "./console";
 import type { LogiChange, LogiState } from "@/services/hardware/logitech";
 import {
   BLOCKABLE,
@@ -13,6 +13,7 @@ import {
 } from "@/services/hardware/logitechLighting";
 
 const PART = "B03_GRP_KEYCAPS";
+const MOUSE_PART = "B02_GROUP_MainPCB";
 const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 const LOCATION: Record<number, string> = {
   0: "Zone",
@@ -40,38 +41,56 @@ type Values = Partial<Record<FieldKey, number>>;
 
 function Zone({
   zone,
+  mouse,
   busy,
   apply,
 }: {
   zone: LedZone;
+  mouse: boolean;
   busy: boolean;
   apply: (c: LogiChange, label: string) => void;
 }) {
-  const title = LOCATION[zone.location] ?? `Zone ${zone.index + 1}`;
-  const cur = zone.current!;
-  const [id, setId] = useState(cur.id);
-  const [values, setValues] = useState<Values>(cur.values);
-  useEffect(() => {
-    setId(zone.current!.id);
-    setValues(zone.current!.values);
-  }, [zone]);
+  const place = LOCATION[zone.location] ?? `Zone ${zone.index + 1}`;
+  const title = mouse ? place.replace("Keys", "Main") : place;
   // Only effects whose parameters are known can be written.
   const known = zone.effects.filter(
     (e) => e.id === 0 || effectFields(e.id).length,
   );
+  /** Null on a device that does not report its effect. */
+  const cur = zone.current;
+  const [id, setId] = useState(
+    () => cur?.id ?? known.find((e) => e.id)?.id ?? 0,
+  );
+  const [values, setValues] = useState<Values>(
+    () => cur?.values ?? effectDefaults(id),
+  );
+  useEffect(() => {
+    if (!zone.current) return; // keep the draft: nothing was read
+    setId(zone.current.id);
+    setValues(zone.current.values);
+  }, [zone]);
   const pick = (next: number) => {
     setId(next);
-    setValues(next === cur.id ? cur.values : effectDefaults(next));
+    setValues(cur && next === cur.id ? cur.values : effectDefaults(next));
   };
   const fields = effectFields(id);
   const changed =
-    id !== cur.id || fields.some((f) => values[f] !== cur.values[f]);
+    !!cur && (id !== cur.id || fields.some((f) => values[f] !== cur.values[f]));
   const name = (e: number) => zone.effects.find((x) => x.id === e)?.name ?? "—";
+  const send = () => {
+    const sent: Values = {};
+    for (const f of fields) sent[f] = values[f];
+    apply(
+      { kind: "ledEffect", zone: zone.index, id, values: sent },
+      `${title} lighting`,
+    );
+  };
+  if (!known.length) return null;
   return (
     <>
       <Segmented
         label={`${title} effect`}
-        columns={Math.min(known.length, 4)}
+        columns={known.length > 4 && mouse ? 3 : Math.min(known.length, 4)}
         value={id}
         disabled={busy}
         onChange={pick}
@@ -79,7 +98,7 @@ function Zone({
           value: e.id,
           label: e.name,
           name: `${title} ${e.name}`,
-          live: e.id === cur.id,
+          live: e.id === cur?.id,
         }))}
       />
       {fields.map((f) => {
@@ -106,7 +125,7 @@ function Zone({
             <Segmented
               key={f}
               label={`${title} direction`}
-              columns={3}
+              columns={Math.min(Object.keys(directionNames(id)).length, 3)}
               value={values.direction ?? 1}
               disabled={busy}
               onChange={(v) => setValues({ ...values, direction: v })}
@@ -114,7 +133,7 @@ function Zone({
                 value: Number(v),
                 label,
                 name: `${title} ${label}`,
-                live: id === cur.id && Number(v) === cur.values.direction,
+                live: id === cur?.id && Number(v) === cur.values.direction,
               }))}
             />
           );
@@ -138,26 +157,76 @@ function Zone({
           </label>
         );
       })}
-      <ApplyRow
-        from={name(cur.id)}
-        to={name(id)}
-        label={`Apply ${title.toLowerCase()} lighting`}
-        changed={changed}
-        busy={busy}
-        onApply={() => {
-          const sent: Values = {};
-          for (const f of fields) sent[f] = values[f];
-          apply(
-            { kind: "ledEffect", zone: zone.index, id, values: sent },
-            `${title} lighting`,
-          );
-        }}
-      />
+      {cur ? (
+        <ApplyRow
+          from={name(cur.id)}
+          to={name(id)}
+          label={`Apply ${title.toLowerCase()} lighting`}
+          changed={changed}
+          busy={busy}
+          onApply={send}
+        />
+      ) : (
+        <SendRow
+          label={`Send ${title.toLowerCase()} lighting`}
+          busy={busy}
+          onSend={send}
+        />
+      )}
     </>
   );
 }
 
-/** Lighting, brightness and key blocking: what HID++ 2.0 keyboards report. */
+/** One colour for each LED of a G102 / G203 Lightsync. */
+function LedColors({
+  busy,
+  index,
+  apply,
+}: {
+  busy: boolean;
+  index: string;
+  apply: (c: LogiChange, label: string) => void;
+}) {
+  const [colors, setColors] = useState([0xff0000, 0x00ff00, 0x0000ff]);
+  return (
+    <ConsoleModule
+      index={index}
+      title="LED colours"
+      part={MOUSE_PART}
+      value="—"
+    >
+      <p className="module-caption">
+        A still colour for each of the three LEDs. If the mouse keeps playing an
+        effect, send Static first.
+      </p>
+      {["Left", "Centre", "Right"].map((side, i) => (
+        <label className="via-range" key={side}>
+          {side}
+          <input
+            type="color"
+            value={hex(colors[i])}
+            disabled={busy}
+            aria-label={`${side} LED colour`}
+            onChange={(e) =>
+              setColors(
+                colors.map((c, j) =>
+                  j === i ? parseInt(e.target.value.slice(1), 16) : c,
+                ),
+              )
+            }
+          />
+        </label>
+      ))}
+      <SendRow
+        label="Send LED colours"
+        busy={busy}
+        onSend={() => apply({ kind: "ledColors", colors }, "LED colours")}
+      />
+    </ConsoleModule>
+  );
+}
+
+/** Lighting, brightness and key blocking: what HID++ 2.0 devices report. */
 export function LogitechKeyboardModules({
   s,
   busy,
@@ -177,14 +246,16 @@ export function LogitechKeyboardModules({
     if (s.brightness) setLevel(s.brightness.value);
     if (s.keyBlock) setMask(s.keyBlock.mask);
   }, [s]);
+  const mouse = !!s.dpi;
+  const own = mouse ? "Mouse" : "Keyboard";
   return (
     <>
       {s.lighting && (
         <ConsoleModule
           index={idx()}
           title="Lighting"
-          part={PART}
-          value={s.lighting.host ? "BROKE controls" : "Keyboard controls"}
+          part={mouse ? MOUSE_PART : PART}
+          value={s.lighting.host ? "BROKE controls" : `${own} controls`}
         >
           <Segmented
             label="Lighting control"
@@ -195,8 +266,8 @@ export function LogitechKeyboardModules({
             options={[
               {
                 value: 0,
-                label: "Keyboard",
-                name: "Lighting handled by the keyboard",
+                label: own,
+                name: `Lighting handled by the ${own.toLowerCase()}`,
                 live: !s.lighting.host,
               },
               {
@@ -208,8 +279,8 @@ export function LogitechKeyboardModules({
             ]}
           />
           <ApplyRow
-            from={s.lighting.host ? "BROKE" : "Keyboard"}
-            to={host ? "BROKE" : "Keyboard"}
+            from={s.lighting.host ? "BROKE" : own}
+            to={host ? "BROKE" : own}
             label="Apply lighting control"
             changed={!!host !== s.lighting.host}
             busy={busy}
@@ -217,17 +288,27 @@ export function LogitechKeyboardModules({
               apply({ kind: "ledHost", on: !!host }, "Lighting control")
             }
           />
-          {s.lighting.readable ? (
-            s.lighting.zones.map((z) => (
-              <Zone key={z.index} zone={z} busy={busy} apply={apply} />
-            ))
-          ) : (
+          {!s.lighting.readable && (
             <p className="module-caption">
-              This keyboard does not report its current lighting, so BROKE
-              cannot confirm an effect change and does not send one.
+              {s.lighting.sendOnly
+                ? "The mouse does not report its current effect. BROKE sends the one you choose and cannot confirm it."
+                : `This ${own.toLowerCase()} does not report its current lighting, so BROKE cannot confirm an effect change and does not send one.`}
             </p>
           )}
+          {(s.lighting.readable || s.lighting.sendOnly) &&
+            s.lighting.zones.map((z) => (
+              <Zone
+                key={z.index}
+                zone={z}
+                mouse={mouse}
+                busy={busy}
+                apply={apply}
+              />
+            ))}
         </ConsoleModule>
+      )}
+      {!!s.lighting?.leds && (
+        <LedColors index={idx()} busy={busy} apply={apply} />
       )}
       {s.brightness && (
         <ConsoleModule

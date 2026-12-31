@@ -622,3 +622,133 @@ test("a Logitech mouse: onboard profiles are read, a DPI stage and a button are 
   });
   expect(await page.evaluate(() => (window as any).prof.active)).toBe(2);
 });
+
+test("a Logitech G102 Lightsync: effects and LED colours are sent, control is read back", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const FEATURES = [0x0000, 0x0005, 0x2201, 0x8060, 0x8071, 0x8081];
+    const ids = [0x00, 0x01, 0x03, 0x04, 0x0a, 0x07, 0x99];
+    const name = "G102 LIGHTSYNC";
+    const st: any = { mode: [0, 0], sent: [] as number[][] };
+    const m: any = Object.assign(new EventTarget(), {
+      vendorId: 0x046d,
+      productId: 0xc092,
+      productName: "G102 LIGHTSYNC Gaming Mouse",
+      opened: false,
+      collections: [
+        {
+          usagePage: 0xff00,
+          usage: 2,
+          outputReports: [
+            { reportId: 0x11, items: [{ reportSize: 8, reportCount: 19 }] },
+          ],
+        },
+      ],
+      async open() {
+        this.opened = true;
+      },
+      async close() {
+        this.opened = false;
+      },
+      async sendReport(_id: number, p: Uint8Array) {
+        const [slot, index, address, ...a] = p;
+        const fn = address >> 4;
+        const send = (bytes: number[]) => {
+          const d = new Uint8Array(19);
+          d.set(bytes);
+          queueMicrotask(() =>
+            m.dispatchEvent(
+              Object.assign(new Event("inputreport"), {
+                reportId: 0x11,
+                data: new DataView(d.buffer),
+              }),
+            ),
+          );
+        };
+        const ok = (x: number[]) => send([slot, index, address, ...x]);
+        const f = FEATURES[index];
+        if (index === 0 && fn === 0)
+          return ok([Math.max(0, FEATURES.indexOf((a[0] << 8) | a[1]))]);
+        if (index === 0 && fn === 1) return ok([4, 2, a[2]]);
+        if (f === 0x0005)
+          return fn === 0
+            ? ok([name.length])
+            : ok([...name.slice(a[0])].map((c) => c.charCodeAt(0)));
+        if (f === 0x2201 && fn === 1)
+          return ok([0, 0x00, 0xc8, 0xe0, 0x32, 0x1f, 0x40, 0, 0]);
+        if (f === 0x2201 && fn === 2) return ok([0, 0x03, 0x20, 0, 0]);
+        if (f === 0x8060 && fn === 0) return ok([0x8b]);
+        if (f === 0x8060 && fn === 1) return ok([1]);
+        if (f === 0x8071 && fn === 0) {
+          if (a[0] === 0xff) return ok([0xff, 0xff, 1]);
+          if (a[1] === 0xff) return ok([0, 0xff, 0, 1, ids.length]);
+          return ok([0, a[1], 0, ids[a[1]]]);
+        }
+        if (f === 0x8071 && fn === 5) {
+          if (a[0] === 1) st.mode = [a[1], a[2]];
+          return ok([a[0], ...st.mode]);
+        }
+        if ((f === 0x8071 && fn === 1) || (f === 0x8081 && fn !== 0)) {
+          st.sent.push([f, fn, ...a.slice(0, 13)]);
+          return ok([]);
+        }
+        send([slot, 0xff, index, address, 2]);
+      },
+    });
+    (window as any).g102 = st;
+    let granted: any[] = [];
+    const hid = Object.assign(new EventTarget(), {
+      getDevices: async () => granted,
+      requestDevice: async () => (granted = [m]),
+    });
+    Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
+  });
+  await page.goto("/");
+  await connectButton(page).click();
+  await expect(page).toHaveURL(/#mouse$/, { timeout: 15000 });
+  const panel = page.getByRole("region", { name: "Logitech controls" });
+  await expect(
+    panel.getByRole("heading", { name: "G102 LIGHTSYNC" }),
+  ).toBeVisible({ timeout: 15000 });
+  const lighting = panel.getByRole("region", { name: "Lighting" });
+  await expect(lighting).toContainText("Mouse controls");
+  await expect(lighting).toContainText("cannot confirm it");
+  // An effect without known parameters is not offered.
+  await expect(lighting.getByRole("radio", { name: /Effect 0x/ })).toHaveCount(
+    0,
+  );
+
+  await lighting.getByRole("radio", { name: "Main Wave" }).click();
+  await lighting.getByRole("radio", { name: "Main Right to left" }).click();
+  await lighting.getByLabel("Main period").fill("3000");
+  await lighting.getByRole("button", { name: "Send main lighting" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Main lighting sent. The mouse does not report its lighting",
+    { timeout: 10000 },
+  );
+  await expect(lighting).toContainText("BROKE controls");
+  // Nothing was read back, so the choice stays as it was made.
+  await expect(
+    lighting.getByRole("radio", { name: "Main Wave" }),
+  ).toHaveAttribute("aria-checked", "true");
+
+  const leds = panel.getByRole("region", { name: "LED colours" });
+  await leds.getByLabel("Left LED colour").fill("#0a0b0c");
+  await leds.getByRole("button", { name: "Send LED colours" }).click();
+  await expect(panel.getByRole("status")).toContainText("LED colours sent", {
+    timeout: 10000,
+  });
+  const g102 = await page.evaluate(() => (window as any).g102);
+  const colours = [0x8081, 1, 1, 10, 11, 12, 2, 0, 255, 0, 3, 0, 0, 255, 0xff];
+  const show = [0x8081, 7, ...Array(13).fill(0)];
+  expect(g102.mode).toEqual([3, 7]);
+  expect(g102.sent).toEqual([
+    [0x8071, 1, 0, 3, 0, 0, 0, 0, 0, 0, 0xb8, 6, 100, 0x0b, 1],
+    colours,
+    show,
+    colours,
+    show,
+  ]);
+  await panel.screenshot({ path: "outputs/broke-g102-panel.png" });
+});

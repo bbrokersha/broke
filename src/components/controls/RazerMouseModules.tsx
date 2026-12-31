@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ApplyRow, ConsoleModule, Segmented } from "./console";
+import { ApplyRow, ConsoleModule, Segmented, SendRow } from "./console";
 import {
   MAX_STAGES,
   type RazerEffect,
@@ -33,30 +33,6 @@ function Colour({
         onChange={(e) => onChange(e.target.value)}
       />
     </label>
-  );
-}
-
-function SendRow({
-  label,
-  busy,
-  onSend,
-}: {
-  label: string;
-  busy: boolean;
-  onSend: () => void;
-}) {
-  return (
-    <div className="apply-row">
-      <span className="apply-diff">Not confirmed by the device</span>
-      <button
-        type="button"
-        className="apply-button"
-        disabled={busy}
-        onClick={onSend}
-      >
-        {label}
-      </button>
-    </div>
   );
 }
 

@@ -22,8 +22,43 @@ import type { LogiSession } from "./logitech";
  *     fn1 → [value hi, lo]   fn2 [hi, lo]   fn3 → [on]   fn4 [on]
  *   0x4521 key blocking
  *     fn0 → [mask of blockable keys]   fn1 → [mask blocked]   fn2 [mask]
+ *
+ * Logitech G102 / G203 mice, read 2026-12-31: OpenRGB a162efbd
+ * (LogitechG203LController, LogitechGLightsyncController), Solaar e7304c4
+ * (`RGBEffectsInfo`, `RGBControl`, `RGBEffectSetting`) and libratbag
+ * (hidpp20.c, 0x8071). Not checked on a physical G102 by BROKE.
+ *
+ *   0x8071 RGB effects (Lightsync model)
+ *     fn0 [0xFF, 0xFF, 0] → [_, _, zone count, …]
+ *     fn0 [zone, 0xFF, 0] → [zone, 0xFF, location hi, lo, effect count]
+ *     fn0 [zone, i, 0]    → [zone, i, id hi, id lo, …]
+ *     fn1 [zone, effect index, 10 parameter bytes, 1]   set effect
+ *     fn5 [0] → [0, mode, flags]   fn5 [1, mode, flags]   mode 3: host
+ *   0x8081 colour of single LEDs
+ *     fn1 [led, r, g, b, …, 0xFF]   fn7 show
  */
-export const LF = { LED: 0x8070, BRIGHTNESS: 0x8040, DISABLE: 0x4521 } as const;
+export const LF = {
+  LED: 0x8070,
+  RGB: 0x8071,
+  LED_COLORS: 0x8081,
+  BRIGHTNESS: 0x8040,
+  DISABLE: 0x4521,
+} as const;
+
+/** G102 / G203 by product id. The older Prodigy uses 0x8070. */
+const PRODIGY = 0xc084;
+const LIGHTSYNC: (number | null)[] = [0xc092, 0xc09d];
+/** Left, centre and right LED of the Lightsync model, as OpenRGB numbers them. */
+const LIGHTSYNC_LEDS = [1, 2, 3];
+/**
+ * Effects whose bytes OpenRGB gives for these mice in particular. The ids are
+ * BROKE's own (above 16 bits), so they never meet an id a device reports.
+ */
+const G102_STATIC = 0x10001;
+const G102_WAVE = 0x10004;
+const G102_MIX = 0x10006;
+/** OpenRGB sends the colour mix as effect index 6 and does not name its id. */
+const MIX_INDEX = 6;
 
 export type FieldKey =
   "color" | "period" | "speed" | "intensity" | "saturation" | "direction";
@@ -112,6 +147,29 @@ const EFFECTS: Record<number, Spec> = {
     ],
     defaults: { color: 0xffffff, saturation: 255, period: 20 },
   },
+  [G102_STATIC]: {
+    name: "Static",
+    fields: [{ key: "color", at: 0, size: 3 }],
+    defaults: { color: 0xffffff },
+  },
+  // Both write the low period byte first; handled in encode below.
+  [G102_WAVE]: {
+    name: "Wave",
+    fields: [
+      { key: "period", at: 6, size: 2 },
+      { key: "intensity", at: 8, size: 1 },
+      { key: "direction", at: 7, size: 1 },
+    ],
+    defaults: { period: 5000, intensity: 100, direction: 1 },
+  },
+  [G102_MIX]: {
+    name: "Colour mix",
+    fields: [
+      { key: "period", at: 6, size: 2 },
+      { key: "intensity", at: 8, size: 1 },
+    ],
+    defaults: { period: 5000, intensity: 100 },
+  },
 };
 export const effectName = (id: number) =>
   EFFECTS[id]?.name ?? `Effect 0x${id.toString(16)}`;
@@ -135,17 +193,19 @@ export const periodRange = (id: number): [number, number] =>
 export const directionNames = (id: number): Record<number, string> =>
   id === 0x04
     ? { 1: "Horizontal", 2: "Vertical", 3: "From the centre" }
-    : {
-        0: "Cycle",
-        1: "Right",
-        2: "Down",
-        3: "Centre out",
-        4: "In",
-        5: "Out",
-        6: "Left",
-        7: "Up",
-        8: "Centre in",
-      };
+    : id === G102_WAVE
+      ? { 1: "Left to right", 6: "Right to left" }
+      : {
+          0: "Cycle",
+          1: "Right",
+          2: "Down",
+          3: "Centre out",
+          4: "In",
+          5: "Out",
+          6: "Left",
+          7: "Up",
+          8: "Centre in",
+        };
 
 export type LedEffectInfo = { index: number; id: number; name: string };
 export type LedZone = {
@@ -157,6 +217,15 @@ export type LedZone = {
 export type LogiLighting = {
   host: boolean;
   readable: boolean;
+  /**
+   * The device does not report its effect, but its commands are known for
+   * this very model: BROKE sends them and says they are not confirmed.
+   */
+  sendOnly: boolean;
+  /** LEDs that take a colour of their own; 0 when there are none. */
+  leds: number;
+  /** The feature that carries the effects. */
+  feature: typeof LF.LED | typeof LF.RGB;
   zones: LedZone[];
 };
 export type LogiBrightness = {
@@ -200,14 +269,21 @@ function encode(id: number, values: Partial<Record<FieldKey, number>>) {
   const spec = EFFECTS[id];
   const out = new Array<number>(10).fill(0);
   const merged = { ...spec.defaults, ...values };
-  if (id === 0x04) {
-    const period = merged.period ?? 5000;
+  const period = merged.period ?? 5000;
+  if (id === 0x04 || id === G102_WAVE) {
     out[6] = period & 0xff;
     out[7] = merged.direction ?? 1;
-    out[8] = 0x64;
+    out[8] = merged.intensity ?? 0x64;
     out[9] = (period >> 8) & 0xff;
     return out;
   }
+  if (id === G102_MIX) {
+    out[6] = period & 0xff;
+    out[7] = (period >> 8) & 0xff;
+    out[8] = merged.intensity ?? 0x64;
+    return out;
+  }
+  if (id === G102_STATIC) out[3] = 0x02; // OpenRGB sends it for both models
   for (const f of spec.fields) {
     const v = merged[f.key] ?? 0;
     for (let i = 0; i < f.size; i++)
@@ -219,8 +295,10 @@ function encode(id: number, values: Partial<Record<FieldKey, number>>) {
 export async function readLighting(
   s: LogiSession,
 ): Promise<LogiLighting | null> {
+  if (LIGHTSYNC.includes(s.productId)) return readLightsync(s);
   const f = await s.feature(LF.LED);
   if (!f) return null;
+  const prodigy = s.productId === PRODIGY;
   const info = await s.call(f, 0);
   const count = info[0];
   const readable = !!(((info[3] << 8) | info[4]) & 1);
@@ -231,7 +309,8 @@ export async function readLighting(
     const effects: LedEffectInfo[] = [];
     for (let e = 0; e < zi[3]; e++) {
       const ei = await s.call(f, 2, [z, e, 0]);
-      const id = (ei[2] << 8) | ei[3];
+      const reported = (ei[2] << 8) | ei[3];
+      const id = prodigy && reported === 0x01 ? G102_STATIC : reported;
       effects.push({ index: ei[1], id, name: effectName(id) });
     }
     let current: LedZone["current"] = null;
@@ -240,16 +319,88 @@ export async function readLighting(
       const hit = effects.find((x) => x.index === r[0]);
       if (!hit)
         throw new Error(
-          "The keyboard reported a lighting effect BROKE cannot identify.",
+          "The device reported a lighting effect BROKE cannot identify.",
         );
       current = { id: hit.id, values: decode(hit.id, r) };
     }
     zones.push({ index: z, location, effects, current });
   }
-  return { host: (await s.call(f, 7))[0] === 1, readable, zones };
+  return {
+    host: (await s.call(f, 7))[0] === 1,
+    readable,
+    sendOnly: prodigy && !readable,
+    leds: 0,
+    feature: LF.LED,
+    zones,
+  };
 }
-export async function writeLedHost(s: LogiSession, on: boolean) {
-  await s.call(await s.feature(LF.LED), 8, [on ? 1 : 0]);
+/** G102 / G203 Lightsync. No known call returns the effect that is running. */
+async function readLightsync(s: LogiSession): Promise<LogiLighting | null> {
+  const f = await s.feature(LF.RGB);
+  if (!f) return null;
+  const count = (await s.call(f, 0, [0xff, 0xff, 0]))[2];
+  const zones: LedZone[] = [];
+  for (let z = 0; z < count; z++) {
+    const zi = await s.call(f, 0, [z, 0xff, 0]);
+    const effects: LedEffectInfo[] = [];
+    for (let e = 0; e < zi[4]; e++) {
+      const ei = await s.call(f, 0, [z, e, 0]);
+      const reported = (ei[2] << 8) | ei[3];
+      let id = reported;
+      if (reported === 0x01) id = G102_STATIC;
+      else if (reported === 0x04) id = G102_WAVE;
+      else if (ei[1] === MIX_INDEX) id = G102_MIX;
+      effects.push({ index: ei[1], id, name: effectName(id) });
+    }
+    const location = (zi[2] << 8) | zi[3];
+    zones.push({ index: z, location, effects, current: null });
+  }
+  return {
+    host: (await s.call(f, 5, [0]))[1] === 3,
+    readable: false,
+    sendOnly: true,
+    leds: (await s.feature(LF.LED_COLORS)) ? LIGHTSYNC_LEDS.length : 0,
+    feature: LF.RGB,
+    zones,
+  };
+}
+export async function writeLedHost(
+  s: LogiSession,
+  lighting: LogiLighting,
+  on: boolean,
+) {
+  const f = await s.feature(lighting.feature);
+  if (lighting.feature === LF.RGB)
+    await s.call(f, 5, on ? [1, 3, 7] : [1, 0, 0]);
+  else await s.call(f, 8, [on ? 1 : 0]);
+}
+/** One colour per LED: left, centre, right. */
+export async function writeLedColors(
+  s: LogiSession,
+  lighting: LogiLighting,
+  colors: number[],
+) {
+  const packet = colors.flatMap((c, i) => [
+    LIGHTSYNC_LEDS[i],
+    c >> 16,
+    (c >> 8) & 0xff,
+    c & 0xff,
+  ]);
+  const f = await s.feature(LF.LED_COLORS);
+  // Twice, as OpenRGB does: otherwise the mouse can lag one colour behind.
+  for (let i = 0; i < 2; i++) {
+    await s.call(f, 1, [...packet, 0xff]);
+    await s.call(f, 7);
+  }
+}
+export function checkLedColors(lighting: LogiLighting, colors: number[]) {
+  if (!lighting.leds)
+    throw new Error("This device has no separately coloured LEDs.");
+  if (
+    colors.length !== lighting.leds ||
+    colors.some((c) => !Number.isInteger(c) || c < 0 || c > 0xffffff)
+  )
+    throw new Error(`Choose ${lighting.leds} colours.`);
 }
 export async function writeLedEffect(
   s: LogiSession,
@@ -270,11 +421,15 @@ export async function writeLedEffect(
     if (!Number.isInteger(v) || v < lo || v > hi)
       throw new Error(`${f.key} must be ${lo} to ${hi}.`);
   }
-  await s.call(await s.feature(LF.LED), 3, [
-    zone,
-    e.index,
-    ...encode(id, values),
-  ]);
+  const f = await s.feature(lighting.feature);
+  if (lighting.feature === LF.LED) {
+    await s.call(f, 3, [zone, e.index, ...encode(id, values)]);
+    return;
+  }
+  // OpenRGB never sends this mouse an intensity of 0; "Off" is an effect.
+  const sent = { ...values };
+  if (sent.intensity === 0) sent.intensity = 1;
+  await s.call(f, 1, [zone, e.index, ...encode(id, sent), 1]);
 }
 
 export async function readBrightness(

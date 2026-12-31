@@ -1,11 +1,13 @@
 import { released } from "./release";
 import type { BrowserHidDevice } from "../browser";
 import {
+  checkLedColors,
   readBrightness,
   readKeyBlock,
   readLighting,
   writeBrightness,
   writeKeyBlock,
+  writeLedColors,
   writeLedEffect,
   writeLedHost,
   type FieldKey,
@@ -118,6 +120,7 @@ export type LogiChange =
       id: number;
       values: Partial<Record<FieldKey, number>>;
     }
+  | { kind: "ledColors"; colors: number[] }
   | { kind: "brightness"; value: number }
   | { kind: "keyBlock"; mask: number };
 
@@ -157,6 +160,9 @@ export class LogiSession {
     private device: LogiHid,
     private timeout = 1500,
   ) {}
+  get productId() {
+    return this.device.productId;
+  }
   private input = (event: Event) => {
     const e = event as Event & { reportId: number; data: DataView };
     const p = this.pending;
@@ -492,16 +498,16 @@ export function applyLogi(device: LogiHid, change: LogiChange) {
     } else if (change.kind === "ledHost") {
       if (!before.lighting)
         throw new Error("No lighting control on this device.");
-      await writeLedHost(s, change.on);
+      await writeLedHost(s, before.lighting, change.on);
     } else if (change.kind === "ledEffect") {
       if (!before.lighting)
         throw new Error("No lighting control on this device.");
-      if (!before.lighting.readable)
+      if (!before.lighting.readable && !before.lighting.sendOnly)
         throw new Error(
           "This device does not report its lighting, so BROKE could not confirm a change.",
         );
       // Effects only take hold under host control.
-      if (!before.lighting.host) await writeLedHost(s, true);
+      if (!before.lighting.host) await writeLedHost(s, before.lighting, true);
       await writeLedEffect(
         s,
         before.lighting,
@@ -509,6 +515,12 @@ export function applyLogi(device: LogiHid, change: LogiChange) {
         change.id,
         change.values,
       );
+    } else if (change.kind === "ledColors") {
+      if (!before.lighting)
+        throw new Error("No lighting control on this device.");
+      checkLedColors(before.lighting, change.colors);
+      if (!before.lighting.host) await writeLedHost(s, before.lighting, true);
+      await writeLedColors(s, before.lighting, change.colors);
     } else if (change.kind === "brightness") {
       if (!before.brightness) throw new Error("No brightness control.");
       await writeBrightness(s, before.brightness, change.value);
@@ -535,7 +547,7 @@ export function applyLogi(device: LogiHid, change: LogiChange) {
                   ? after.onboard?.onboard === change.onboard
                   : change.kind === "ledHost"
                     ? after.lighting?.host === change.on
-                    : change.kind === "ledEffect"
+                    : change.kind === "ledEffect" || change.kind === "ledColors"
                       ? ledConfirmed(after, change)
                       : change.kind === "brightness"
                         ? after.brightness?.value === change.value
@@ -550,11 +562,16 @@ export function applyLogi(device: LogiHid, change: LogiChange) {
   });
 }
 
-/** The zone now reports the requested effect with every value that was sent. */
+/**
+ * The zone now reports the requested effect with every value that was sent.
+ * A send-only device reports just who controls its lighting.
+ */
 function ledConfirmed(
   after: LogiState,
-  change: Extract<LogiChange, { kind: "ledEffect" }>,
+  change: Extract<LogiChange, { kind: "ledEffect" | "ledColors" }>,
 ) {
+  if (after.lighting?.sendOnly) return after.lighting.host;
+  if (change.kind === "ledColors") return false;
   const now = after.lighting?.zones.find(
     (z) => z.index === change.zone,
   )?.current;

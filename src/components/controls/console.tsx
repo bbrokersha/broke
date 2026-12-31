@@ -203,6 +203,31 @@ export function ApplyRow({
   );
 }
 
+/** Sends something the device never reports back, and says so. */
+export function SendRow({
+  label,
+  busy,
+  onSend,
+}: {
+  label: string;
+  busy: boolean;
+  onSend: () => void;
+}) {
+  return (
+    <div className="apply-row">
+      <span className="apply-diff">Not confirmed by the device</span>
+      <button
+        type="button"
+        className="apply-button"
+        disabled={busy}
+        onClick={onSend}
+      >
+        {label}
+      </button>
+    </div>
+  );
+}
+
 /** One setting chosen from a short list: segments plus Apply. */
 export function Choice({
   index,

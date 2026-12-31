@@ -85,8 +85,16 @@ export function LogitechConsole({ device }: { device: Device }) {
   const apply = (change: LogiChange, label: string) =>
     void run(async () => {
       try {
-        adopt(await applyLogi(await raw(), change));
-        setDone(`${label} applied and read back from the device.`);
+        const next = await applyLogi(await raw(), change);
+        adopt(next);
+        const unconfirmed =
+          next.lighting?.sendOnly &&
+          (change.kind === "ledEffect" || change.kind === "ledColors");
+        setDone(
+          unconfirmed
+            ? `${label} sent. The mouse does not report its lighting, so it cannot be confirmed.`
+            : `${label} applied and read back from the device.`,
+        );
       } catch (e) {
         setS(null);
         throw e;
@@ -134,8 +142,8 @@ export function LogitechConsole({ device }: { device: Device }) {
       </header>
       <p className="console-note">
         Only the features this device reports are shown. Each change is sent
-        once and read back. Built from Solaar and libratbag; not yet checked on
-        a physical Logitech device by BROKE.
+        once and read back. Built from Solaar, libratbag and OpenRGB; not yet
+        checked on a physical Logitech device by BROKE.
       </p>
       {s?.battery && (
         <ConsoleModule

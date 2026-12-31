@@ -446,3 +446,179 @@ it("writes brightness, including the on/off switch, and key blocking", async () 
     applyLogi(hid(r), { kind: "keyBlock", mask: 0x20 }),
   ).rejects.toThrow("cannot block");
 });
+
+/** G102 / G203 Lightsync on its cable, as OpenRGB and Solaar describe it. */
+class Lightsync extends Receiver {
+  override productId = 0xc092;
+  override productName = "G102 LIGHTSYNC Gaming Mouse";
+  override slot = 0xff;
+  override name = "G102 LIGHTSYNC";
+  override features = [0x0000, 0x0005, 0x2201, 0x8100, 0x8071, 0x8081];
+  mode = [0, 0];
+  /** Effect ids by index; what index 5 and 6 report is not documented. */
+  ids = [0x00, 0x01, 0x03, 0x04, 0x0a, 0x07, 0x99];
+  override async sendReport(id: number, p: Uint8Array) {
+    const [slot, index, address, ...a] = p;
+    const f = this.features[index];
+    const fn = address >> 4;
+    if (slot !== 0xff || (f !== 0x8071 && f !== 0x8081))
+      return super.sendReport(id, p);
+    this.sent.push([...p]);
+    const ok = (x: number[]) => this.reply(0x11, [0xff, index, address, ...x]);
+    if (f === 0x8071 && fn === 0) {
+      if (a[0] === 0xff) return ok([0xff, 0xff, 1, 0, 0, 0, 1]);
+      if (a[1] === 0xff) return ok([a[0], 0xff, 0, 1, this.ids.length, 0]);
+      const e = this.ids[a[1]];
+      return ok([a[0], a[1], e >> 8, e & 0xff, 0, 0, 0, 0]);
+    }
+    if (f === 0x8071 && fn === 5) {
+      if (a[0] === 1) this.mode = [a[1], a[2]];
+      return ok([a[0], ...this.mode]);
+    }
+    if ((f === 0x8071 && fn === 1) || (f === 0x8081 && (fn === 1 || fn === 7)))
+      return ok([]);
+    this.reply(0x11, [0xff, 0xff, index, address, 0x02]);
+  }
+  /** Lighting writes as [feature, function, parameters…]. */
+  lit() {
+    return this.sent
+      .filter((p) => p[1] === 4 || p[1] === 5)
+      .map((p) => [this.features[p[1]], p[2] >> 4, ...p.slice(3)])
+      .filter(
+        ([f, fn, sub]) => f === 0x8081 || fn === 1 || (fn === 5 && sub === 1),
+      );
+  }
+}
+const pad = (bytes: number[]) => [...bytes, ...Array(16).fill(0)].slice(0, 16);
+const effectId = (s: Awaited<ReturnType<typeof readLogi>>, name: string) =>
+  s.lighting!.zones[0].effects.find((e) => e.name === name)!.id;
+
+it("G102 Lightsync: lists its effects and LEDs without writing anything", async () => {
+  const m = new Lightsync();
+  const s = await readLogi(hid(m));
+  expect(s.lighting).toMatchObject({
+    host: false,
+    readable: false,
+    sendOnly: true,
+    leds: 3,
+  });
+  expect(s.lighting!.zones).toHaveLength(1);
+  expect(s.lighting!.zones[0].current).toBeNull();
+  expect(s.lighting!.zones[0].effects.map((e) => e.name)).toEqual([
+    "Off",
+    "Static",
+    "Cycle",
+    "Wave",
+    "Breathe",
+    "Effect 0x7",
+    "Colour mix",
+  ]);
+  expect(m.lit()).toEqual([]);
+});
+it("G102 Lightsync: every effect carries OpenRGB's bytes, after taking control once", async () => {
+  const m = new Lightsync();
+  const s = await readLogi(hid(m));
+  const send = (name: string, values = {}) =>
+    applyLogi(hid(m), {
+      kind: "ledEffect",
+      zone: 0,
+      id: effectId(s, name),
+      values,
+    });
+  m.sent = [];
+  const after = await send("Static", { color: 0x112233 });
+  expect(after.lighting!.host).toBe(true);
+  await send("Off");
+  await send("Cycle", { period: 0x1234, intensity: 0 });
+  await send("Breathe", { color: 0x112233, period: 0x1234, intensity: 80 });
+  await send("Wave", { period: 0x1234, intensity: 80, direction: 6 });
+  await send("Colour mix", { period: 0x1234, intensity: 80 });
+  const fx = (...b: number[]) => [0x8071, 1, ...pad([0, ...b])];
+  expect(m.lit()).toEqual([
+    [0x8071, 5, ...pad([1, 3, 7])],
+    fx(1, 0x11, 0x22, 0x33, 2, 0, 0, 0, 0, 0, 0, 1),
+    fx(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+    fx(2, 0, 0, 0, 0, 0, 0x12, 0x34, 1, 0, 0, 1),
+    fx(4, 0x11, 0x22, 0x33, 0x12, 0x34, 0, 80, 0, 0, 0, 1),
+    fx(3, 0, 0, 0, 0, 0, 0, 0x34, 6, 80, 0x12, 1),
+    fx(6, 0, 0, 0, 0, 0, 0, 0x34, 0x12, 80, 0, 1),
+  ]);
+});
+it("G102 Lightsync: colours each LED, and hands control back to the mouse", async () => {
+  const m = new Lightsync();
+  const colors = [0xff0000, 0x00ff00, 0x0000ff];
+  await applyLogi(hid(m), { kind: "ledColors", colors });
+  const set = [
+    0x8081,
+    1,
+    ...pad([1, 255, 0, 0, 2, 0, 255, 0, 3, 0, 0, 255, 0xff]),
+  ];
+  const show = [0x8081, 7, ...pad([])];
+  expect(m.lit()).toEqual([
+    [0x8071, 5, ...pad([1, 3, 7])],
+    set,
+    show,
+    set,
+    show,
+  ]);
+  const s = await applyLogi(hid(m), { kind: "ledHost", on: false });
+  expect(s.lighting!.host).toBe(false);
+  expect(m.mode).toEqual([0, 0]);
+});
+it("G102 Lightsync: refuses what it does not offer before writing, and a control switch that did not take", async () => {
+  const m = new Lightsync();
+  const s = await readLogi(hid(m));
+  const wave = effectId(s, "Wave");
+  const refuse = (change: Parameters<typeof applyLogi>[1], why: string) =>
+    expect(applyLogi(hid(m), change)).rejects.toThrow(why);
+  await refuse({ kind: "ledColors", colors: [1, 2] }, "Choose 3 colours");
+  await refuse(
+    { kind: "ledColors", colors: [1, 2, 0x1000000] },
+    "Choose 3 colours",
+  );
+  await refuse(
+    { kind: "ledEffect", zone: 1, id: wave, values: {} },
+    "not offered",
+  );
+  await refuse(
+    { kind: "ledEffect", zone: 0, id: 0x07, values: {} },
+    "does not know the parameters",
+  );
+  await refuse(
+    { kind: "ledEffect", zone: 0, id: wave, values: { period: 50 } },
+    "period must be",
+  );
+  expect(m.lit().filter(([f, fn]) => f === 0x8081 || fn === 1)).toEqual([]);
+  // The mouse answers but keeps its own control: never reported as done.
+  Object.defineProperty(m, "mode", { get: () => [0, 0], set: () => {} });
+  await refuse({ kind: "ledHost", on: true }, "did not confirm");
+  // Other devices have no such LEDs.
+  await expect(
+    applyLogi(hid(keyboard()), { kind: "ledColors", colors: [1, 2, 3] }),
+  ).rejects.toThrow("no separately coloured LEDs");
+});
+it("G102 Prodigy: sends an effect it cannot read back, other unreadable devices still refuse", async () => {
+  const m = new Receiver();
+  m.productId = 0xc084;
+  m.slot = 0xff;
+  m.features = [0x0000, 0x0005, 0x2201, 0x8070];
+  m.ledReadable = 0;
+  const s = await readLogi(hid(m));
+  expect(s.lighting).toMatchObject({ readable: false, sendOnly: true });
+  await applyLogi(hid(m), {
+    kind: "ledEffect",
+    zone: 0,
+    id: effectId(s, "Static"),
+    values: { color: 0x112233 },
+  });
+  expect(m.ledHost).toBe(1);
+  expect(m.ledCurrent[0]).toEqual({
+    idx: 1,
+    params: [0x11, 0x22, 0x33, 2, 0, 0, 0, 0, 0, 0],
+  });
+  // When it does report its effect, the change is confirmed by reading.
+  m.ledReadable = 1;
+  const read = await readLogi(hid(m));
+  expect(read.lighting!.sendOnly).toBe(false);
+  expect(read.lighting!.zones[0].current?.values).toEqual({ color: 0x112233 });
+});
