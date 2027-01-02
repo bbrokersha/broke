@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { connectButton, noWebGlOnCI } from "./open-device";
+import { g102Profile } from "../g102-profile";
 
 test.beforeEach(({ page }) => noWebGlOnCI(page));
 
@@ -623,14 +624,21 @@ test("a Logitech mouse: onboard profiles are read, a DPI stage and a button are 
   expect(await page.evaluate(() => (window as any).prof.active)).toBe(2);
 });
 
-test("a Logitech G102 Lightsync: effects and LED colours are sent, control is read back", async ({
+test("a Logitech G102 Lightsync: effects and LED colours are sent, and Off is saved in its memory", async ({
   page,
 }) => {
-  await page.addInitScript(() => {
-    const FEATURES = [0x0000, 0x0005, 0x2201, 0x8060, 0x8071, 0x8081];
-    const ids = [0x00, 0x01, 0x03, 0x04, 0x0a, 0x07, 0x99];
+  await page.addInitScript((stored: number[]) => {
+    const FEATURES = [0x0000, 0x0005, 0x2201, 0x8060, 0x8071, 0x8081, 0x8100];
+    const ids = [0x00, 0x01, 0x03, 0x04, 0x0a, 0x0d, 0x0e];
     const name = "G102 LIGHTSYNC";
-    const st: any = { mode: [0, 0], sent: [] as number[][] };
+    const st: any = {
+      mode: [0, 0],
+      sent: [] as number[][],
+      profile: stored,
+      writes: 0,
+    };
+    const list = [0, 1, 1, ...Array(252).fill(0xff)];
+    let incoming: number[] = [];
     const m: any = Object.assign(new EventTarget(), {
       vendorId: 0x046d,
       productId: 0xc092,
@@ -693,6 +701,23 @@ test("a Logitech G102 Lightsync: effects and LED colours are sent, control is re
           st.sent.push([f, fn, ...a.slice(0, 13)]);
           return ok([]);
         }
+        if (f === 0x8100) {
+          if (fn === 0) return ok([1, 4, 1, 1, 1, 6, 16, 0, 255, 0x0a]);
+          if (fn === 2) return ok([1]);
+          if (fn === 4) return ok([0, 1]);
+          if (fn === 5) {
+            const from = a[1] ? st.profile : list;
+            const at = (a[2] << 8) | a[3];
+            return ok(from.slice(at, at + 16));
+          }
+          if (fn === 6) incoming = [];
+          if (fn === 7) incoming.push(...a.slice(0, 16));
+          if (fn === 8) {
+            st.profile = incoming.slice(0, 255);
+            st.writes++;
+          }
+          if (fn >= 6) return ok([]);
+        }
         send([slot, 0xff, index, address, 2]);
       },
     });
@@ -703,7 +728,7 @@ test("a Logitech G102 Lightsync: effects and LED colours are sent, control is re
       requestDevice: async () => (granted = [m]),
     });
     Object.defineProperty(navigator, "hid", { value: hid, configurable: true });
-  });
+  }, g102Profile());
   await page.goto("/");
   await connectButton(page).click();
   await expect(page).toHaveURL(/#mouse$/, { timeout: 15000 });
@@ -719,19 +744,41 @@ test("a Logitech G102 Lightsync: effects and LED colours are sent, control is re
     0,
   );
 
-  await lighting.getByRole("radio", { name: "Main Wave" }).click();
-  await lighting.getByRole("radio", { name: "Main Right to left" }).click();
-  await lighting.getByLabel("Main period").fill("3000");
-  await lighting.getByRole("button", { name: "Send main lighting" }).click();
+  await lighting.getByRole("radio", { name: "Mouse Wave" }).click();
+  await lighting.getByRole("radio", { name: "Mouse Right to left" }).click();
+  await lighting.getByLabel("Mouse period").fill("3000");
+  await lighting.getByRole("button", { name: "Send mouse lighting" }).click();
   await expect(panel.getByRole("status")).toContainText(
-    "Main lighting sent. The mouse does not report its lighting",
+    "Mouse lighting sent. The mouse does not report its lighting",
     { timeout: 10000 },
   );
   await expect(lighting).toContainText("BROKE controls");
   // Nothing was read back, so the choice stays as it was made.
   await expect(
-    lighting.getByRole("radio", { name: "Main Wave" }),
+    lighting.getByRole("radio", { name: "Mouse Wave" }),
   ).toHaveAttribute("aria-checked", "true");
+
+  // Lighting comes before the memory settings, and the numbers follow.
+  await expect(panel.locator(".module-index")).toHaveText([
+    "01",
+    "02",
+    "03",
+    "04",
+    "05",
+    "06",
+  ]);
+  await lighting.getByRole("radio", { name: "Mouse Colour mix" }).click();
+  await expect(lighting).toContainText("Colour mix cannot be saved");
+  await lighting.getByRole("radio", { name: "Mouse Off" }).click();
+  await lighting.getByRole("button", { name: "Save to mouse memory" }).click();
+  await expect(panel.getByRole("status")).toContainText(
+    "Lighting written and read back from the mouse.",
+    { timeout: 10000 },
+  );
+  const memory = await page.evaluate(() => (window as any).g102);
+  expect(memory.writes).toBe(1);
+  expect(memory.profile.slice(208, 230)).toEqual(Array(22).fill(0));
+  expect(memory.profile.slice(0, 208)).toEqual(g102Profile().slice(0, 208));
 
   const leds = panel.getByRole("region", { name: "LED colours" });
   await leds.getByLabel("Left LED colour").fill("#0a0b0c");

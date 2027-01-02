@@ -8,8 +8,10 @@ import {
   effectDefaults,
   effectFields,
   periodRange,
+  storableEffect,
   type FieldKey,
   type LedZone,
+  type SaveLedEffect,
 } from "@/services/hardware/logitechLighting";
 
 const PART = "B03_GRP_KEYCAPS";
@@ -41,17 +43,23 @@ type Values = Partial<Record<FieldKey, number>>;
 
 function Zone({
   zone,
+  only,
   mouse,
   busy,
   apply,
+  save,
 }: {
   zone: LedZone;
+  /** The device has no other zone. */
+  only: boolean;
   mouse: boolean;
   busy: boolean;
   apply: (c: LogiChange, label: string) => void;
+  save?: SaveLedEffect;
 }) {
   const place = LOCATION[zone.location] ?? `Zone ${zone.index + 1}`;
-  const title = mouse ? place.replace("Keys", "Main") : place;
+  // A single zone lights the whole mouse, whatever part the mouse names.
+  const title = !mouse ? place : only ? "Mouse" : place.replace("Keys", "Main");
   // Only effects whose parameters are known can be written.
   const known = zone.effects.filter(
     (e) => e.id === 0 || effectFields(e.id).length,
@@ -77,14 +85,16 @@ function Zone({
   const changed =
     !!cur && (id !== cur.id || fields.some((f) => values[f] !== cur.values[f]));
   const name = (e: number) => zone.effects.find((x) => x.id === e)?.name ?? "—";
-  const send = () => {
+  const chosen = () => {
     const sent: Values = {};
     for (const f of fields) sent[f] = values[f];
+    return sent;
+  };
+  const send = () =>
     apply(
-      { kind: "ledEffect", zone: zone.index, id, values: sent },
+      { kind: "ledEffect", zone: zone.index, id, values: chosen() },
       `${title} lighting`,
     );
-  };
   if (!known.length) return null;
   return (
     <>
@@ -173,6 +183,31 @@ function Zone({
           onSend={send}
         />
       )}
+      {save && !storableEffect(id) && (
+        <p className="module-caption">
+          {name(id)} cannot be saved to the mouse: how a profile stores it is
+          not documented.
+        </p>
+      )}
+      {save && storableEffect(id) && (
+        <>
+          <p className="module-caption">
+            To keep this effect after the mouse is plugged in again, save it to
+            the profile in its memory. BROKE reads the profile back.
+          </p>
+          <div className="apply-row">
+            <span className="apply-diff">{name(id)}</span>
+            <button
+              type="button"
+              className="apply-button"
+              disabled={busy}
+              onClick={() => save(zone.index, id, chosen())}
+            >
+              Save to mouse memory
+            </button>
+          </div>
+        </>
+      )}
     </>
   );
 }
@@ -226,17 +261,26 @@ function LedColors({
   );
 }
 
+/** How many modules `LogitechKeyboardModules` shows for this device. */
+export const moduleCount = (s: LogiState) =>
+  [s.lighting, s.lighting?.leds, s.brightness, s.keyBlock].filter(Boolean)
+    .length;
+
 /** Lighting, brightness and key blocking: what HID++ 2.0 devices report. */
 export function LogitechKeyboardModules({
   s,
   busy,
   apply,
-  idx,
+  save,
+  first,
 }: {
   s: LogiState;
   busy: boolean;
   apply: (c: LogiChange, label: string) => void;
-  idx: () => string;
+  /** Present when the mouse can store an effect in its profile. */
+  save?: SaveLedEffect;
+  /** Number of the first module; `moduleCount` says how many follow. */
+  first: number;
 }) {
   const [host, setHost] = useState(0);
   const [level, setLevel] = useState(0);
@@ -248,6 +292,8 @@ export function LogitechKeyboardModules({
   }, [s]);
   const mouse = !!s.dpi;
   const own = mouse ? "Mouse" : "Keyboard";
+  let n = first;
+  const idx = () => String(n++).padStart(2, "0");
   return (
     <>
       {s.lighting && (
@@ -300,9 +346,11 @@ export function LogitechKeyboardModules({
               <Zone
                 key={z.index}
                 zone={z}
+                only={s.lighting!.zones.length === 1}
                 mouse={mouse}
                 busy={busy}
                 apply={apply}
+                save={save}
               />
             ))}
         </ConsoleModule>

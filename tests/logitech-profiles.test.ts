@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import type { LogiHid } from "@/services/hardware/logitech";
+import { g102Profile } from "./g102-profile";
 import {
   applyProfile,
   buttonLabel,
@@ -317,4 +318,71 @@ it("switches the active profile in onboard mode and confirms it by reading", asy
   await expect(
     applyProfile(hid(m), { kind: "activeProfile", sector: 1 }, LIMITS),
   ).rejects.toThrow("did not confirm");
+});
+
+/** The mouse whose profile was read from a physical G102 LIGHTSYNC. */
+function g102() {
+  const m = new Mouse();
+  m.productId = 0xc092;
+  const list = new Uint8Array(SIZE).fill(0xff);
+  list.set([0, 1, 1]);
+  m.sectors = new Map([
+    [0, list],
+    [1, Uint8Array.from(g102Profile())],
+  ]);
+  return m;
+}
+const OFF = Array(11).fill(0);
+const light = (effect: number[]) => ({ kind: "lighting", effect }) as const;
+
+it("reads the profile of a physical G102 and accepts its checksum", async () => {
+  const p = await readProfiles(hid(g102()));
+  expect(p!.profiles).toHaveLength(1);
+  expect(p!.profiles[0]).toMatchObject({
+    sector: 1,
+    valid: true,
+    writable: true,
+    rateMs: 1,
+    dpis: [400, 800, 1600, 3200, 0],
+  });
+});
+it("G102: stores Off in both lighting entries of the active profile and touches nothing else", async () => {
+  const m = g102();
+  const before = Uint8Array.from(m.sectors.get(1)!);
+  await applyProfile(hid(m), light(OFF), LIMITS);
+  const now = m.sectors.get(1)!;
+  expect(m.writes).toEqual([1]);
+  expect([...now.slice(208, 230)]).toEqual(Array(22).fill(0));
+  for (let i = 0; i < SIZE - 2; i++)
+    if (i < 208 || i >= 230) expect(now[i]).toBe(before[i]);
+  expect((now[SIZE - 2] << 8) | now[SIZE - 1]).toBe(crc16(now, SIZE - 2));
+  // Already stored: the memory is not written a second time.
+  await applyProfile(hid(m), light(OFF), LIMITS);
+  expect(m.writes).toEqual([1]);
+});
+it("G102: refuses to store lighting it should not, and restores a profile that was stored wrongly", async () => {
+  const refuse = async (m: Mouse, effect: number[], text: string) => {
+    await expect(applyProfile(hid(m), light(effect), LIMITS)).rejects.toThrow(
+      text,
+    );
+    expect(m.writes).toEqual([]);
+  };
+  await refuse(new Mouse(), OFF, "cannot store lighting"); // another model
+  await refuse(g102(), [0, 0, 0], "cannot store lighting");
+  const host = g102();
+  host.active = 0;
+  await refuse(host, OFF, "Switch Onboard memory on first");
+  const rom = g102();
+  rom.sectors.get(0)!.set([1, 1, 1]);
+  rom.active = 0x101;
+  await refuse(rom, OFF, "read-only");
+  const bad = g102();
+  bad.sectors.get(1)![254] ^= 0xff;
+  await refuse(bad, OFF, "checksum is wrong");
+  const m = g102();
+  m.corruptOnce = true;
+  await expect(applyProfile(hid(m), light(OFF), LIMITS)).rejects.toThrow(
+    "earlier profile was restored",
+  );
+  expect([...m.sectors.get(1)!]).toEqual(g102Profile());
 });

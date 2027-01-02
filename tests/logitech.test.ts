@@ -5,6 +5,8 @@ import {
   readLogi,
   type LogiHid,
 } from "@/services/hardware/logitech";
+import { storedLedEffect } from "@/services/hardware/logitechLighting";
+import { g102Profile } from "./g102-profile";
 
 it("expands DPI lists with step markers (0xE000 | step) as Solaar does", () => {
   // 200, then every 50 up to 4000, then 8000 — terminated by 0x0000.
@@ -455,8 +457,8 @@ class Lightsync extends Receiver {
   override name = "G102 LIGHTSYNC";
   override features = [0x0000, 0x0005, 0x2201, 0x8100, 0x8071, 0x8081];
   mode = [0, 0];
-  /** Effect ids by index; what index 5 and 6 report is not documented. */
-  ids = [0x00, 0x01, 0x03, 0x04, 0x0a, 0x07, 0x99];
+  /** Effect ids by index, as a physical G102 LIGHTSYNC reports them. */
+  ids = [0x00, 0x01, 0x03, 0x04, 0x0a, 0x0d, 0x0e];
   override async sendReport(id: number, p: Uint8Array) {
     const [slot, index, address, ...a] = p;
     const f = this.features[index];
@@ -510,7 +512,7 @@ it("G102 Lightsync: lists its effects and LEDs without writing anything", async 
     "Cycle",
     "Wave",
     "Breathe",
-    "Effect 0x7",
+    "Effect 0xd",
     "Colour mix",
   ]);
   expect(m.lit()).toEqual([]);
@@ -543,6 +545,31 @@ it("G102 Lightsync: every effect carries OpenRGB's bytes, after taking control o
     fx(3, 0, 0, 0, 0, 0, 0, 0x34, 6, 80, 0x12, 1),
     fx(6, 0, 0, 0, 0, 0, 0, 0x34, 0x12, 80, 0, 1),
   ]);
+});
+it("G102 Lightsync: an effect is stored the way libratbag and the mouse's own profile have it", async () => {
+  const s = await readLogi(hid(new Lightsync()));
+  const stored = (name: string, values = {}) =>
+    storedLedEffect(s.lighting!, 0, effectId(s, name), values);
+  expect(stored("Off")).toEqual(Array(11).fill(0));
+  expect(stored("Static", { color: 0x112233 })).toEqual([
+    1, 0x11, 0x22, 0x33, 0, 0, 0, 0, 0, 0, 0,
+  ]);
+  expect(stored("Cycle", { period: 0x1234, intensity: 80 })).toEqual([
+    3, 0, 0, 0, 0, 0, 0x12, 0x34, 80, 0, 0,
+  ]);
+  expect(
+    stored("Breathe", { color: 0x112233, period: 0x1234, intensity: 80 }),
+  ).toEqual([0x0a, 0x11, 0x22, 0x33, 0x12, 0x34, 0, 80, 0, 0, 0]);
+  // The factory profile holds this wave with 0, which stands for 100 %.
+  const factory = g102Profile().slice(208, 219);
+  factory[9] = 100;
+  expect(
+    stored("Wave", { period: 8000, direction: 1, intensity: 100 }),
+  ).toEqual(factory);
+  expect(() => stored("Colour mix")).toThrow("not documented");
+  expect(() => stored("Cycle", { period: 1 })).toThrow("1000 to 20000");
+  const other = { ...s.lighting!, savable: false };
+  expect(() => storedLedEffect(other, 0, 0, {})).toThrow("cannot store");
 });
 it("G102 Lightsync: colours each LED, and hands control back to the mouse", async () => {
   const m = new Lightsync();
@@ -581,7 +608,7 @@ it("G102 Lightsync: refuses what it does not offer before writing, and a control
     "not offered",
   );
   await refuse(
-    { kind: "ledEffect", zone: 0, id: 0x07, values: {} },
+    { kind: "ledEffect", zone: 0, id: 0x0d, values: {} },
     "does not know the parameters",
   );
   await refuse(

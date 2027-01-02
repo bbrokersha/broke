@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { ApplyRow, ConsoleModule, Segmented } from "./console";
-import { LogitechKeyboardModules } from "./LogitechKeyboardModules";
+import {
+  LogitechKeyboardModules,
+  moduleCount,
+} from "./LogitechKeyboardModules";
 import { LogitechProfilesModule } from "./LogitechProfilesModule";
 import { findGrantedHid } from "@/services/browser";
 import {
@@ -17,6 +20,10 @@ import {
   type LogiProfiles,
   type ProfileChange,
 } from "@/services/hardware/logitechProfiles";
+import {
+  storedLedEffect,
+  type SaveLedEffect,
+} from "@/services/hardware/logitechLighting";
 import type { Device } from "@/types/device";
 
 const PART = "B02_GROUP_MainPCB";
@@ -102,7 +109,10 @@ export function LogitechConsole({ device }: { device: Device }) {
     });
   const loadProfiles = () =>
     void run(async () => setProfiles(await readProfiles(await raw())));
-  const applyP = (change: ProfileChange, label: string) =>
+  const applyP = (
+    change: ProfileChange | (() => ProfileChange),
+    label: string,
+  ) =>
     void run(async () => {
       const limits = {
         dpis: s?.dpi?.choices ?? [],
@@ -110,16 +120,34 @@ export function LogitechConsole({ device }: { device: Device }) {
           .filter((hz) => 1000 % hz === 0)
           .map((hz) => 1000 / hz),
       };
-      const next = await applyProfile(await raw(), change, limits);
+      const next = await applyProfile(
+        await raw(),
+        typeof change === "function" ? change() : change,
+        limits,
+      );
       setProfiles(next);
       setDone(`${label} written and read back from the mouse.`);
     });
+  const saveLighting: SaveLedEffect = (zone, id, values) =>
+    applyP(
+      () => ({
+        kind: "lighting",
+        effect: storedLedEffect(s!.lighting!, zone, id, values),
+      }),
+      "Lighting",
+    );
   useEffect(() => {
     read();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [device.id]);
   let n = 0;
   const idx = () => String(++n).padStart(2, "0");
+  /** Keeps `count` numbers for a component that shows several modules. */
+  const take = (count: number) => {
+    const first = n + 1;
+    n += count;
+    return first;
+  };
   return (
     <section
       className="mouse-console"
@@ -142,8 +170,9 @@ export function LogitechConsole({ device }: { device: Device }) {
       </header>
       <p className="console-note">
         Only the features this device reports are shown. Each change is sent
-        once and read back. Built from Solaar, libratbag and OpenRGB; not yet
-        checked on a physical Logitech device by BROKE.
+        once and read back. Built from Solaar, libratbag and OpenRGB. On a
+        physical device BROKE has checked only a G102 LIGHTSYNC: reading it,
+        taking control of its lighting and saving Off to its memory.
       </p>
       {s?.battery && (
         <ConsoleModule
@@ -375,6 +404,15 @@ export function LogitechConsole({ device }: { device: Device }) {
           />
         </ConsoleModule>
       )}
+      {s && (
+        <LogitechKeyboardModules
+          s={s}
+          busy={busy}
+          apply={apply}
+          save={s.lighting?.savable && s.onboard ? saveLighting : undefined}
+          first={take(moduleCount(s))}
+        />
+      )}
       {s?.onboard && (
         <ConsoleModule
           index={idx()}
@@ -428,9 +466,6 @@ export function LogitechConsole({ device }: { device: Device }) {
           load={loadProfiles}
           apply={applyP}
         />
-      )}
-      {s && (
-        <LogitechKeyboardModules s={s} busy={busy} apply={apply} idx={idx} />
       )}
       <div
         className="console-status"

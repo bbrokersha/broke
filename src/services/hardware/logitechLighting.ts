@@ -207,7 +207,13 @@ export const directionNames = (id: number): Record<number, string> =>
           8: "Centre in",
         };
 
-export type LedEffectInfo = { index: number; id: number; name: string };
+export type LedEffectInfo = {
+  index: number;
+  id: number;
+  /** The id the device itself gives; differs from `id` for G102 effects. */
+  code: number;
+  name: string;
+};
 export type LedZone = {
   index: number;
   location: number;
@@ -222,6 +228,8 @@ export type LogiLighting = {
    * this very model: BROKE sends them and says they are not confirmed.
    */
   sendOnly: boolean;
+  /** An effect can be stored in the mouse's profile (logitechProfiles.ts). */
+  savable: boolean;
   /** LEDs that take a colour of their own; 0 when there are none. */
   leds: number;
   /** The feature that carries the effects. */
@@ -311,7 +319,12 @@ export async function readLighting(
       const ei = await s.call(f, 2, [z, e, 0]);
       const reported = (ei[2] << 8) | ei[3];
       const id = prodigy && reported === 0x01 ? G102_STATIC : reported;
-      effects.push({ index: ei[1], id, name: effectName(id) });
+      effects.push({
+        index: ei[1],
+        id,
+        code: reported,
+        name: effectName(id),
+      });
     }
     let current: LedZone["current"] = null;
     if (readable) {
@@ -329,6 +342,7 @@ export async function readLighting(
     host: (await s.call(f, 7))[0] === 1,
     readable,
     sendOnly: prodigy && !readable,
+    savable: false,
     leds: 0,
     feature: LF.LED,
     zones,
@@ -350,7 +364,12 @@ async function readLightsync(s: LogiSession): Promise<LogiLighting | null> {
       if (reported === 0x01) id = G102_STATIC;
       else if (reported === 0x04) id = G102_WAVE;
       else if (ei[1] === MIX_INDEX) id = G102_MIX;
-      effects.push({ index: ei[1], id, name: effectName(id) });
+      effects.push({
+        index: ei[1],
+        id,
+        code: reported,
+        name: effectName(id),
+      });
     }
     const location = (zi[2] << 8) | zi[3];
     zones.push({ index: z, location, effects, current: null });
@@ -359,6 +378,7 @@ async function readLightsync(s: LogiSession): Promise<LogiLighting | null> {
     host: (await s.call(f, 5, [0]))[1] === 3,
     readable: false,
     sendOnly: true,
+    savable: true,
     leds: (await s.feature(LF.LED_COLORS)) ? LIGHTSYNC_LEDS.length : 0,
     feature: LF.RGB,
     zones,
@@ -402,8 +422,8 @@ export function checkLedColors(lighting: LogiLighting, colors: number[]) {
   )
     throw new Error(`Choose ${lighting.leds} colours.`);
 }
-export async function writeLedEffect(
-  s: LogiSession,
+/** The effect as the zone offers it, after checking every value. */
+function offeredEffect(
   lighting: LogiLighting,
   zone: number,
   id: number,
@@ -421,16 +441,58 @@ export async function writeLedEffect(
     if (!Number.isInteger(v) || v < lo || v > hi)
       throw new Error(`${f.key} must be ${lo} to ${hi}.`);
   }
-  const f = await s.feature(lighting.feature);
-  if (lighting.feature === LF.LED) {
-    await s.call(f, 3, [zone, e.index, ...encode(id, values)]);
-    return;
-  }
-  // OpenRGB never sends this mouse an intensity of 0; "Off" is an effect.
-  const sent = { ...values };
-  if (sent.intensity === 0) sent.intensity = 1;
-  await s.call(f, 1, [zone, e.index, ...encode(id, sent), 1]);
+  return e;
 }
+/** For a G102 / G203 an intensity of 0 means 100 % (libratbag). */
+const g102Values = (values: Partial<Record<FieldKey, number>>) =>
+  values.intensity === 0 ? { ...values, intensity: 1 } : values;
+export async function writeLedEffect(
+  s: LogiSession,
+  lighting: LogiLighting,
+  zone: number,
+  id: number,
+  values: Partial<Record<FieldKey, number>>,
+) {
+  const e = offeredEffect(lighting, zone, id, values);
+  const f = await s.feature(lighting.feature);
+  if (lighting.feature === LF.LED)
+    await s.call(f, 3, [zone, e.index, ...encode(id, values)]);
+  else
+    await s.call(f, 1, [zone, e.index, ...encode(id, g102Values(values)), 1]);
+}
+/**
+ * Effects whose stored form is known: libratbag describes Off, Static, Cycle
+ * and Breathe; Wave was read from the profile of a physical G102 Lightsync.
+ */
+const STORABLE = [0x00, G102_STATIC, 0x03, G102_WAVE, 0x0a];
+export const storableEffect = (id: number) => STORABLE.includes(id);
+/**
+ * The same effect as a profile stores it: `[effect id, 10 parameter bytes]`
+ * (libratbag `hidpp20_internal_led`, Solaar `LEDEffectSetting`).
+ */
+export function storedLedEffect(
+  lighting: LogiLighting,
+  zone: number,
+  id: number,
+  values: Partial<Record<FieldKey, number>>,
+) {
+  if (!lighting.savable)
+    throw new Error("BROKE cannot store lighting in this device.");
+  if (!storableEffect(id))
+    throw new Error("How a profile stores this effect is not documented.");
+  const e = offeredEffect(lighting, zone, id, values);
+  const bytes = encode(id, g102Values(values));
+  if (id === G102_STATIC) bytes[3] = 0; // as libratbag stores it
+  return [e.code, ...bytes];
+}
+/** Called by the panel to store an effect in the mouse. */
+export type SaveLedEffect = (
+  zone: number,
+  id: number,
+  values: Partial<Record<FieldKey, number>>,
+) => void;
+export const storesLighting = (productId: number | null) =>
+  LIGHTSYNC.includes(productId);
 
 export async function readBrightness(
   s: LogiSession,

@@ -23,8 +23,8 @@ import {
  * Sources, read 2026-11-30: Solaar (github.com/pwr-Solaar/Solaar, master:
  * lib/logitech_receiver/base.py, base_usb.py, hidpp20.py,
  * hidpp20_constants.py, settings_templates.py, common.py) and libratbag
- * (src/hidpp20.c/.h). Implemented from them, not copied. Not checked on a
- * physical Logitech device by BROKE.
+ * (src/hidpp20.c/.h). Implemented from them, not copied. The one physical
+ * device BROKE has checked is a G102 LIGHTSYNC (docs/HARDWARE_SUPPORT.md).
  *
  * Long report 0x11 (19 bytes after the id):
  *   [device index, feature index, (function << 4) | software id, params…]

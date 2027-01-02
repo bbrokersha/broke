@@ -1,13 +1,15 @@
 import { F, withLogi, type LogiHid, type LogiSession } from "./logitech";
+import { storesLighting } from "./logitechLighting";
 
 /**
  * Logitech onboard profiles (HID++ 2.0 feature 0x8100).
  *
  * Sources, read 2026-12-12: Solaar (hidpp20.py `OnboardProfiles`,
  * `OnboardProfile`, `Button`, `ButtonFunctions`; common.py `crc16`;
- * special_keys.py `MOUSE_BUTTONS`). Implemented from them, not copied. Not
- * checked on a physical Logitech mouse by BROKE. Macros are neither read nor
- * written.
+ * special_keys.py `MOUSE_BUTTONS`). Implemented from them, not copied. On a
+ * physical G102 LIGHTSYNC BROKE has read the profile and stored a lighting
+ * effect in it; no other edit is checked on a physical mouse. Macros are
+ * neither read nor written.
  *
  *   fn0 → [memory (1 = flash), profile format, macro format, profile count,
  *          out-of-box count, buttons, sectors, size hi, size lo, shift flags]
@@ -192,15 +194,25 @@ export type ProfilePatch = {
   shiftIndex?: number;
   rateMs?: number;
   buttons?: { index: number; action: ButtonAction }[];
+  /** Written to both lighting entries. */
+  effect?: number[];
 };
 export type ProfileChange =
   | { kind: "profile"; sector: number; patch: ProfilePatch }
-  | { kind: "activeProfile"; sector: number };
+  | { kind: "activeProfile"; sector: number }
+  /** Lighting of the active profile: 11 bytes from `storedLedEffect`. */
+  | { kind: "lighting"; effect: number[] };
 export type ProfileLimits = { dpis: number[]; ratesMs: number[] };
 
 const DPI_AT = 3;
 const BUTTON_AT = 32;
 const NAME_AT = 160;
+/**
+ * The first two of the four lighting effects, 11 bytes each. The other two
+ * belong to other models (libratbag `alt_leds`) and are left alone.
+ */
+const LED_AT = [208, 219];
+const LED_SIZE = 11;
 
 async function info(s: LogiSession, f: number) {
   const r = await s.call(f, 0);
@@ -321,6 +333,7 @@ function patched(bytes: Uint8Array, patch: ProfilePatch) {
   if (patch.rateMs !== undefined) next[0] = patch.rateMs;
   for (const b of patch.buttons ?? [])
     next.set(encodeButton(b.action), BUTTON_AT + b.index * 4);
+  if (patch.effect) for (const at of LED_AT) next.set(patch.effect, at);
   const crc = crc16(next, next.length - 2);
   next[next.length - 2] = crc >> 8;
   next[next.length - 1] = crc & 0xff;
@@ -359,28 +372,36 @@ export function applyProfile(
     const i = await info(s, f);
     if (!i) throw new Error("This mouse's profile memory is not supported.");
     const list = await headers(s, f);
-    const entry = list.find((h) => h.sector === change.sector);
-    if (!entry) throw new Error("That profile does not exist.");
+    let sector: number;
+    if (change.kind === "lighting") {
+      if (!storesLighting(s.productId) || change.effect.length !== LED_SIZE)
+        throw new Error("BROKE cannot store lighting in this device.");
+      const act = await s.call(f, 4);
+      sector = (act[0] << 8) | act[1];
+    } else sector = change.sector;
+    const entry = list.find((h) => h.sector === sector);
+    if (!entry)
+      throw new Error(
+        change.kind === "lighting"
+          ? "The mouse is not using a profile from its memory. Switch Onboard memory on first."
+          : "That profile does not exist.",
+      );
     if (change.kind === "activeProfile") {
       if (!entry.enabled) throw new Error("That profile is switched off.");
       await s.call(f, 1, [1]);
-      await s.call(f, 3, [change.sector >> 8, change.sector & 0xff]);
+      await s.call(f, 3, [sector >> 8, sector & 0xff]);
       const now = await snapshot(s);
-      if (now?.active !== change.sector || now.mode !== "onboard")
+      if (now?.active !== sector || now.mode !== "onboard")
         throw new Error(
           "The mouse did not confirm the profile switch. Read it again before retrying.",
         );
       return now;
     }
-    if (
-      change.sector <= 0 ||
-      change.sector >= i.sectors ||
-      change.sector >= SECTOR_RO
-    )
+    if (sector <= 0 || sector >= i.sectors || sector >= SECTOR_RO)
       throw new Error("That profile is stored in read-only memory.");
-    const original = await readSector(s, f, change.sector, i.size);
+    const original = await readSector(s, f, sector, i.size);
     const current = parse(
-      change.sector,
+      sector,
       entry.enabled,
       original,
       i.buttons,
@@ -390,7 +411,8 @@ export function applyProfile(
       throw new Error(
         "This profile's checksum is wrong, so BROKE will not rewrite it.",
       );
-    const patch = change.patch;
+    const patch: ProfilePatch =
+      change.kind === "lighting" ? { effect: change.effect } : change.patch;
     if (patch.dpis) {
       if (patch.dpis.length !== 5)
         throw new Error("Five DPI stages are needed.");
@@ -412,18 +434,18 @@ export function applyProfile(
         );
     }
     const next = patched(original, patch);
-    if (same(next, original)) throw new Error("Nothing would change.");
-    await writeSector(s, f, change.sector, next);
-    const stored = await readSector(s, f, change.sector, i.size);
+    if (same(next, original)) {
+      if (change.kind === "lighting") return snapshot(s); // already stored
+      throw new Error("Nothing would change.");
+    }
+    await writeSector(s, f, sector, next);
+    const stored = await readSector(s, f, sector, i.size);
     if (!same(stored, next)) {
       // Put the earlier profile back before reporting the failure.
       let restored = false;
       try {
-        await writeSector(s, f, change.sector, original);
-        restored = same(
-          await readSector(s, f, change.sector, i.size),
-          original,
-        );
+        await writeSector(s, f, sector, original);
+        restored = same(await readSector(s, f, sector, i.size), original);
       } catch {
         restored = false;
       }
